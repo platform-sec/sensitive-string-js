@@ -47,11 +47,11 @@
   "devDependencies": {
     "@platform-sec/sensitive-string-core": "workspace:*",
     "@platform-sec/sensitive-string-data": "workspace:*",
-    "@prisma/adapter-better-sqlite3": "^7.10.0",
-    "@prisma/client": "^7.10.0",
-    "@types/node": "^22.20.1",
-    "prisma": "^7.10.0",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@types/node": "^22.20.5",
+    "prisma": "^7.10.1",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

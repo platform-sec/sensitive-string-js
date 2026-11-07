@@ -7,12 +7,14 @@ import {
   composeQueryObfuscation,
   planHeaderCapture,
 } from '../config.js';
-import { AGENT_VERSION, agentRequire } from './fixtures.js';
+import { agentRequire } from './fixtures.js';
 
 /**
  * The two lists a hook cannot reach.
  *
- * Measured against `dd-trace` 6.14.0 on Node 22.15.0.
+ * Measured against `dd-trace` 6.14.0 on Node 22.15.0. The reproduced default
+ * was re-taken from 6.24.0, and its pin compares against whichever agent is
+ * installed.
  */
 
 const policy = resolveScrubPolicy();
@@ -40,7 +42,11 @@ function shippedDefault(): string {
   return value;
 }
 
-describe(`the reproduced obfuscator against dd-trace ${AGENT_VERSION}`, () => {
+/** The installed agent, which is what the reproduction is pinned against. */
+const INSTALLED_AGENT_VERSION = (agentRequire()('dd-trace/package.json') as { version: string })
+  .version;
+
+describe(`the reproduced obfuscator against dd-trace ${INSTALLED_AGENT_VERSION}`, () => {
   it('is exactly what the agent ships', () => {
     // A vendor widening its own default fails here rather than being silently
     // narrowed by this package.
@@ -78,7 +84,9 @@ describe('composeQueryObfuscation', () => {
     expect(composed as string).toContain(DD_QUERY_OBFUSCATION_DEFAULT);
   });
 
-  it.each(['cookie', 'set-cookie', 'x-api-key', 'x-goog-api-key', 'session_id'])(
+  // `x-api-key` and `x-goog-api-key` were here until 6.20.1 widened the
+  // default's `api_?key` to `api[-_]?key`, which covers both.
+  it.each(['cookie', 'set-cookie', 'x-functions-key', 'credentials', 'session_id'])(
     'adds %s, which the agent default does not cover',
     (key) => {
       const base = new RegExp(DD_QUERY_OBFUSCATION_DEFAULT, 'gi');

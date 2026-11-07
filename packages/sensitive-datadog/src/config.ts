@@ -10,17 +10,26 @@ import type { ResolvedScrubPolicy } from '@platform-sec/sensitive-string-scrub';
  */
 
 /**
- * `dd-trace` 6.14.0's default query-string obfuscator, reproduced.
+ * `dd-trace` 6.24.0's default query-string obfuscator, reproduced.
  *
  * The default value of `DD_TRACE_OBFUSCATION_QUERY_STRING_REGEXP`, read off
  * `supported-configurations.json`. It matches on key name for the `pwd`,
- * `passwd`, `pword` and `password` spellings, `pass`, `passphrase`, `secret`,
- * `api_key`, `private_key`, `public_key`, `access_key`, `secret_key` (each
- * also with an `_id` suffix), `token`, `consumer_id`, `consumer_key`,
- * `consumer_secret`, `sign`, `signed`, `signature`, `auth`, `authentication`
- * and `authorization`. It matches on value shape for `bearer <token>`, a
- * 13-character value under a `token:` key, JWTs, GitHub tokens, PEM private
- * key blocks and `ssh-rsa` keys.
+ * `passwd`, `pword` and `password` spellings (each optionally prefixed `old`
+ * or `new` and suffixed `1` or `2`), `pass`, `passphrase`, `secret`, `token`,
+ * a `key` after `api`, `private`, `public`, `access`, `secret`, `app` or
+ * `application` (each also with an `id` suffix), `consumer_id`,
+ * `consumer_key`, `consumer_secret`, `sign`, `signed`, `signature`, `auth`,
+ * `authentication` and `authorization`, with `-`, `_` or nothing between the
+ * parts. It matches on value shape for `bearer <token>`, a 13-character value
+ * under a `token:` key, GitHub tokens, JWTs that do not start mid-word, PEM
+ * private key blocks, and `ssh-rsa`, `ssh-dss` and `ecdsa` keys.
+ *
+ * The copy has to follow the agent's security fixes as well as its widenings.
+ * The 6.14.0 pattern this replaced is the one GHSA-x94g-w73q-hpcw fixed in
+ * 6.20.1: its JWT branch could start at every `eyJ` in a run of them, which
+ * is quadratic in the query's length. Because `composeQueryObfuscation()`
+ * installs this copy in place of the agent's own default, a stale copy puts
+ * a fixed ReDoS back into a patched agent.
  *
  * Reproduced rather than imported, the same reason
  * `@platform-sec/sensitive-string-scrub` reproduces Rollbar's lists:
@@ -40,7 +49,7 @@ import type { ResolvedScrubPolicy } from '@platform-sec/sensitive-string-scrub';
  * the same as turning value matching on for every tag.
  */
 export const DD_QUERY_OBFUSCATION_DEFAULT =
-  '(?:p(?:ass)?w(?:or)?d|pass(?:_?phrase)?|secret|(?:api_?|private_?|public_?|access_?|secret_?)key(?:_?id)?|token|consumer_?(?:id|key|secret)|sign(?:ed|ature)?|auth(?:entication|orization)?)(?:(?:\\s|%20)*(?:=|%3D)[^&]+|(?:"|%22)(?:\\s|%20)*(?::|%3A)(?:\\s|%20)*(?:"|%22)(?:%2[^2]|%[^2]|[^"%])+(?:"|%22))|bearer(?:\\s|%20)+[a-z0-9\\._\\-]+|token(?::|%3A)[a-z0-9]{13}|gh[opsu]_[0-9a-zA-Z]{36}|ey[I-L](?:[\\w=-]|%3D)+\\.ey[I-L](?:[\\w=-]|%3D)+(?:\\.(?:[\\w.+\\/=-]|%3D|%2F|%2B)+)?|[\\-]{5}BEGIN(?:[a-z\\s]|%20)+PRIVATE(?:\\s|%20)KEY[\\-]{5}[^\\-]+[\\-]{5}END(?:[a-z\\s]|%20)+PRIVATE(?:\\s|%20)KEY|ssh-rsa(?:\\s|%20)*(?:[a-z0-9\\/\\.+]|%2F|%5C|%2B){100,}';
+  '(?:(?:"|%22)?)(?:(?:old[-_]?|new[-_]?)?p(?:ass)?w(?:or)?d(?:1|2)?|pass(?:[-_]?phrase)?|secret|(?:api[-_]?|private[-_]?|public[-_]?|access[-_]?|secret[-_]?|app(?:lication)?[-_]?)key(?:[-_]?id)?|token|consumer[-_]?(?:id|key|secret)|sign(?:ed|ature)?|auth(?:entication|orization)?)(?:(?:\\s|%20)*(?:=|%3D)[^&]+|(?:"|%22)(?:\\s|%20)*(?::|%3A)(?:\\s|%20)*(?:"|%22)(?:%2[^2]|%[^2]|[^"%])+(?:"|%22))|(?:bearer(?:\\s|%20)+[a-z0-9._\\-]+|token(?::|%3A)[a-z0-9]{13}|gh[opsu]_[0-9a-zA-Z]{36}|(^|[^\\w%-]|%[0-9a-f]{2})ey[I-L][\\w-]+(?:=|%3D)*\\.ey[I-L][\\w-]+(?:=|%3D)*(?:\\.(?:[\\w.+/=-]|%3D|%2F|%2B)+)?|-{5}BEGIN(?:[a-z\\s]|%20)+PRIVATE(?:\\s|%20)KEY-{5}[^\\-]+-{5}END(?:[a-z\\s]|%20)+PRIVATE(?:\\s|%20)KEY(?:-{5})?(?:\\n|%0A)?|(?:ssh-(?:rsa|dss)|ecdsa-[a-z0-9]+-[a-z0-9]+)(?:\\s|%20|%09)+(?:[a-z0-9/.+]|%2F|%5C|%2B){100,}(?:=|%3D)*(?:(?:\\s|%20|%09)+[a-z0-9._-]+)?)';
 
 /**
  * What the agent's own `queryStringObfuscation` option accepts.

@@ -37,17 +37,17 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
+    "@google-cloud/secret-manager": "^5.0.0 || ^6.0.0 || ^7.0.0",
     "@platform-sec/sensitive-string-core": "^0.6.0",
-    "@platform-sec/sensitive-string-secrets": "^0.2.0",
-    "@google-cloud/secret-manager": "^5.0.0 || ^6.0.0 || ^7.0.0"
+    "@platform-sec/sensitive-string-secrets": "^0.2.0"
   },
   "devDependencies": {
+    "@google-cloud/secret-manager": "^7.2.0",
     "@platform-sec/sensitive-string-core": "workspace:*",
     "@platform-sec/sensitive-string-secrets": "workspace:*",
     "@platform-sec/sensitive-string-testing": "workspace:*",
-    "@types/node": "^22.20.1",
+    "@types/node": "^22.20.5",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.11",
-    "@google-cloud/secret-manager": "^7.0.0"
+    "vitest": "^4.1.12"
   }
 }

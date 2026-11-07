@@ -45,10 +45,10 @@
     "@platform-sec/sensitive-string-core": "workspace:*",
     "@platform-sec/sensitive-string-http": "workspace:*",
     "@platform-sec/sensitive-string-testing": "workspace:*",
-    "@types/node": "^22.20.1",
-    "got": "^16.0.0",
-    "got14": "npm:got@^14.4.0",
+    "@types/node": "^22.20.5",
+    "got": "^16.2.0",
+    "got14": "npm:got@^14.6.6",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

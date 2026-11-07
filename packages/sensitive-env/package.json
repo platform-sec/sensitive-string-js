@@ -49,12 +49,12 @@
     "@platform-sec/sensitive-string-testing": "workspace:*",
     "@types/config": "^3.3.5",
     "@types/convict": "^6.1.6",
-    "@types/node": "^22.20.1",
+    "@types/node": "^22.20.5",
     "config": "^5.0.1",
     "convict": "^6.2.5",
     "dotenv": "^17.4.2",
     "dotenv-expand": "^1000.0.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

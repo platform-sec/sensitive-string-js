@@ -173,12 +173,15 @@ describe('sensitiveErrorMap', () => {
     // full, which is the hazard: reading it here would put the secret in every
     // message. This pins the hazard as well as the fix.
     let sawInput: unknown;
-    Strict.safeParse(strictInput, {
+    const raw = Strict.safeParse(strictInput, {
       error: (issue) => {
         sawInput = issue.input;
         return sensitiveErrorMap(issue);
       },
     });
+    // Zod 4.6 builds a failed result's error on the first read of `error`, and
+    // the error function runs then, not during the parse.
+    expect(raw.error).toBeDefined();
 
     expect(sawInput).toEqual(strictInput);
     expect(JSON.stringify(sawInput)).toContain(CANARY);

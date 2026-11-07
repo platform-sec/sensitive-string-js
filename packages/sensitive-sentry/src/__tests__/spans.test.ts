@@ -18,6 +18,12 @@ import { createCapture, runIsolated } from './fixtures.js';
  * leak these tests now guard: one `http.get` put the query token into
  * `url.full`, `http.url`, `http.target`, `http.query` and `url.query`, and an
  * earlier version of the URL key list carried only the second of those.
+ *
+ * The requests below carry `passphrase` rather than `token`. From 10.78.0 the
+ * SDK filters a query value itself when its key contains `token`, `key`,
+ * `secret` or a dozen other snippets, so a `token` canary stopped reaching the
+ * spans at all and the bare case below stopped proving anything. `passphrase`
+ * is denied by this package's policy and missed by the SDK's list.
  */
 
 /** Run one real outbound request under tracing and return every envelope. */
@@ -50,7 +56,7 @@ async function traceRequest(
       async () => {
         await Sentry.startSpan({ name: 'root' }, async () => {
           await new Promise<void>((resolve) => {
-            http.get(`http://127.0.0.1:${port}/pay?token=${canary}&page=2`, (res) => {
+            http.get(`http://127.0.0.1:${port}/pay?passphrase=${canary}&page=2`, (res) => {
               res.resume();
               res.on('end', resolve);
             });
@@ -92,7 +98,7 @@ describe('span URL attributes', () => {
         async () => {
           await Sentry.startSpan({ name: 'root' }, async () => {
             await new Promise<void>((resolve) => {
-              http.get(`http://127.0.0.1:${port}/pay?token=${canary}&page=2`, (res) => {
+              http.get(`http://127.0.0.1:${port}/pay?passphrase=${canary}&page=2`, (res) => {
                 res.resume();
                 res.on('end', resolve);
               });
@@ -121,7 +127,8 @@ describe('pinning: which span attributes carry a URL', () => {
   it('names the attributes the SDK puts a query string into', async () => {
     // The canary tests above fail if the SDK starts using an attribute this
     // package does not cover. This one says which attribute, so the failure is
-    // diagnosable instead of just red. Measured on @sentry/node 10.73.0.
+    // diagnosable instead of just red. Measured on @sentry/node 10.73.0 and
+    // 10.78.0.
     const canary = createCanary('spanattrs');
     const { capture, transport } = createCapture();
     const server = http.createServer((_req, res) => res.end('ok'));
@@ -137,7 +144,7 @@ describe('pinning: which span attributes carry a URL', () => {
         async () => {
           await Sentry.startSpan({ name: 'root' }, async () => {
             await new Promise<void>((resolve) => {
-              http.get(`http://127.0.0.1:${port}/pay?token=${canary}&page=2`, (res) => {
+              http.get(`http://127.0.0.1:${port}/pay?passphrase=${canary}&page=2`, (res) => {
                 res.resume();
                 res.on('end', resolve);
               });
