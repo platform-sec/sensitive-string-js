@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,6 +35,22 @@ beforeEach(async () => {
 afterEach(async () => {
   await Promise.all([server.close(), second.close()]);
 });
+
+/**
+ * A loopback port with nothing listening, which refuses at once.
+ *
+ * Not port 1: under WSL's mirrored networking a connect to a closed port below
+ * 1024 on 127.0.0.1 is dropped rather than refused, so the request hangs past
+ * the test timeout instead of failing. A port the kernel just released was
+ * refused there in 10 ms, as it is on a CI runner.
+ */
+async function closedPort(): Promise<number> {
+  const listener = createServer();
+  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+  const { port } = listener.address() as AddressInfo;
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
+  return port;
+}
 
 describe('what reaches the wire', () => {
   it('reveals the header, the query and the JSON body, and leaves no marker', async () => {
@@ -134,7 +151,7 @@ describe('both settlement paths', () => {
   });
 
   it('keeps a query credential out of a network failure’s message', async () => {
-    const error = await sensitiveFetch('https://127.0.0.1:1/x', {
+    const error = await sensitiveFetch(`https://127.0.0.1:${await closedPort()}/x`, {
       searchParams: { token: token() },
       headers: { authorization: bearer(token()) },
     }).catch((caught: unknown) => caught);
