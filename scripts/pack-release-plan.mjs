@@ -3,9 +3,10 @@
  * Pack the exact packages in a Changesets v3 publish plan with pnpm 9.
  *
  * Changesets v3's experimental pack command uses newer pnpm flags. This small
- * compatibility boundary produces the same v1 packed-plan shape that
- * `changeset publish --from-pack-dir` consumes, while keeping pnpm 9 as the
- * repository's declared package manager.
+ * compatibility boundary produces the v1 packed-plan shape, while keeping pnpm 9
+ * as the repository's declared package manager. `publish-release-bundle.mjs`
+ * publishes from it, not `changeset publish --from-pack-dir`, whose pnpm path
+ * repacks the package directory instead of uploading the tarball.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';

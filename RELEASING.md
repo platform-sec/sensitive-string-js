@@ -142,9 +142,13 @@ Merge the Version Packages pull request, then manually dispatch the Release work
 2. Validates manifests, internal ranges, package changelogs, and the publish plan, and refuses a plan
    entry that is not allowlisted. The publish job repeats this on the signed bundle, so the filter is
    not the only thing keeping a held package off npm.
-3. Builds and packs the exact tarballs in dependency order.
+3. Builds and packs the exact tarballs in dependency order, and has npm dry-run the upload of each
+   one, which must report that tarball's own integrity.
 4. Signs those tarballs with keyless Cosign and verifies the signatures.
-5. In a real run, publishes those same signed bytes with npm provenance.
+5. In a real run, publishes those same signed bytes with npm provenance
+   (`scripts/publish-release-bundle.mjs`), then reads each version back from the registry and fails
+   unless its integrity is the signed tarball's. A re-run skips a version npm already holds with
+   matching bytes and fails on one whose bytes differ.
 6. Creates package-specific git tags and one GitHub release for the publication batch.
 
 The workflow never calculates or writes a version. If a version, range, changelog, or lockfile is

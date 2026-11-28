@@ -148,6 +148,13 @@ jobs:
             --require-releases \
             --require-tarballs
 
+      # npm's own dry run of the exact upload, required to report each
+      # tarball's integrity. The first release published packages with no
+      # `dist` because the publish tool repacked the directory, and only a
+      # byte comparison sees that.
+      - name: Check npm would upload the packed tarballs
+        run: node scripts/publish-release-bundle.mjs --bundle release-bundle --dry-run
+
       - name: Record artifact checksums
         shell: bash
         run: |
@@ -331,7 +338,11 @@ jobs:
             '!gh auth git-credential'
           trap 'git config --local --unset-all credential.https://github.com.helper || true' EXIT
 
-          pnpm changeset publish --from-pack-dir signed-release-bundle
+          # Not `changeset publish --from-pack-dir`: it runs `pnpm publish
+          # <tarball>`, which pnpm 9.0.0 answers by packing the directory.
+          # The script uploads each signed tarball with npm, fails unless the
+          # registry then holds those bytes, and creates the tags pushed below.
+          node scripts/publish-release-bundle.mjs --bundle signed-release-bundle
 
           while IFS= read -r tag; do
             git rev-parse --verify "refs/tags/$tag" >/dev/null
@@ -352,6 +363,7 @@ jobs:
             echo
             echo '- npm provenance: enabled'
             echo '- Cosign signatures: verified before publication'
+            echo '- Registry integrity: matches each signed tarball'
           } >> "$GITHUB_STEP_SUMMARY"
 
   create-release:
@@ -391,6 +403,8 @@ jobs:
             echo
             echo "This batch publishes independently versioned packages from commit $GITHUB_SHA."
           } > release-notes.md
+          cp release-notes.md release-header.md
+          : > release-links.md
 
           # jq and awk use their own $name and $0 variables in literal programs.
           # shellcheck disable=SC2016
@@ -412,6 +426,9 @@ jobs:
               printing && /^## / && $0 != heading { exit }
               printing { print }
             ' "$changelog" >> release-notes.md
+
+            # The anchor GitHub gives "## 0.6.0" is "060".
+            echo "- [$name@$version](https://github.com/$GITHUB_REPOSITORY/blob/$name@$version/$changelog#${version//./})" >> release-links.md
           done < <(
             jq -r '
               .plan
@@ -421,6 +438,20 @@ jobs:
               | @tsv
             ' signed-release-bundle/publish-plan.json
           )
+
+          # GitHub refuses a release body over 125000 characters, and a first
+          # release's changelog sections run past that (core 0.6.0 alone was
+          # 107 KB). The packages are already on npm by now, so a body that
+          # does not fit falls back to a link per changelog instead of failing.
+          if [ "$(wc -m < release-notes.md)" -gt 120000 ]; then
+            {
+              cat release-header.md
+              echo
+              echo 'The changelog sections are too long for a release body. Each one is linked at its tag:'
+              echo
+              cat release-links.md
+            } > release-notes.md
+          fi
 
           shopt -s nullglob
           assets=(
