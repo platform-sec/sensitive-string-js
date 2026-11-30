@@ -132,6 +132,62 @@ A package that is not named is held by default, so a new package stays off npm u
 it. One cost follows from holding a package: if it changes again before its wave, npm never sees
 the version that was committed while it waited, and its changelog keeps an entry nobody can install.
 
+## Trusted publishing
+
+A package npm already has is published with no token. It names a trusted publisher on npmjs.com,
+and npm accepts an OIDC upload for it only from a GitHub Actions run that matches. Until tokens are
+disallowed on the package (below), npm also still accepts one from a token.
+
+| Field | Value |
+|---|---|
+| Organization or user | `platform-sec` |
+| Repository | `sensitive-string-js` |
+| Workflow filename | `release.yml` |
+| Environment | `npm-publish` |
+| Allowed actions | `npm publish` on; `npm dist-tag` off, since the pipeline never moves a tag |
+
+Every field is case-sensitive and must match exactly, and npm cannot edit a trusted publisher once
+created. Renaming the workflow file or the environment therefore breaks publication for every
+package until each trusted publisher is deleted and recreated, within 2 days of the next release.
+Each manifest's `repository.url` must also name this repository exactly, which `pnpm release:check`
+enforces. The exchange needs npm 11.5.1 or newer, which the release workflow installs (`NPM_VERSION`)
+because Node 22 bundles npm 10; the dry run uses the same npm as the upload.
+
+A trusted publisher can only be attached to a package that already exists, so a name npm has never
+seen gets its first version from the `NPM_TOKEN` secret instead. `scripts/publish-release-bundle.mjs`
+asks the registry which case each package is in and hands the token to the one npm process that
+publishes a new name. Every other publish runs with no token, because npm falls back to one when the
+OIDC exchange fails, and a fallback would turn a missing trusted publisher into a green run. The
+script rebuilds npm's environment for that, so a token the job sets in `NODE_AUTH_TOKEN` or an
+`npm_config_*` variable never reaches it. A token written into an npmrc file would, which is what
+disallowing tokens on the package closes. A dry run prints which route each package would take.
+
+Three properties of a trusted publisher decide when to create one:
+
+- **It stages by default.** A configuration may only run `npm stage publish` unless direct
+  publishing is enabled on it. The publish job runs `npm publish`, so enable direct publishing, or the job is
+  refused for that package.
+- **A new one expires.** npm requires the first successful publish through a newly created
+  configuration within 2 days, and one that misses the window can be neither used nor edited: delete
+  it and create another. So create a package's trusted publisher in the same two days as a release
+  that publishes a new version of it, not in advance. npm does not check a configuration when it is
+  saved, so that release is also the first test of it.
+- **It cannot precede the package.** `npm trust` refuses a package with no versions, and the website
+  configures one from the package's own settings page.
+
+Once a package has published through its trusted publisher, set its publishing access to require
+two-factor authentication and disallow tokens. `NPM_TOKEN` can then no longer upload a version of
+it, so for publishing the token is left able to create new names only.
+
+A package's life, then: its wave publishes its first version on the token. Before its next version
+is released, and within two days of that release, create its trusted publisher with direct
+publishing enabled. After that release succeeds, disallow tokens on it. A package released again
+with no trusted publisher fails the publish job with a message naming the fields to check.
+
+npm ends direct publishing with granular tokens in January 2027. The first-publication route must
+move to a stage-only token with a maintainer's 2FA approval by then. Packages already on trusted
+publishing are unaffected.
+
 ## Publishing
 
 Merge the Version Packages pull request, then manually dispatch the Release workflow. Start with
@@ -155,9 +211,11 @@ The workflow never calculates or writes a version. If a version, range, changelo
 wrong, repair it through the Version Packages pull request before publishing. A release also refuses
 to proceed while any unconsumed changeset remains on `main`.
 
-The `npm-publish` GitHub environment should require maintainer approval. The workflow currently
-expects an `NPM_TOKEN` secret and requests an OIDC identity for npm provenance and Cosign signing.
-Real publication is additionally restricted to a workflow dispatched from `main`; dry runs may be
+The `npm-publish` GitHub environment should require maintainer approval and holds the `NPM_TOKEN`
+secret, which the publish job uses only for a package's first version (see
+[Trusted publishing](#trusted-publishing)). Every other version authenticates through trusted
+publishing. The publish job's OIDC identity also signs the npm provenance, and the sign job's, from
+the same workflow, signs the Cosign signatures. Real publication is additionally restricted to a workflow dispatched from `main`; dry runs may be
 used on another ref while testing release automation.
 
 Changesets v3 is pinned exactly. Its release-plan and version behavior are used directly, while the

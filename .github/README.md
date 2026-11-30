@@ -113,8 +113,9 @@ pnpm release:check
 ```
 
 Merge the Version Packages pull request, then dispatch `release.yml` with `dry_run` enabled before a
-real publication. The `npm-publish` environment should require maintainer approval and expose the
-`NPM_TOKEN` secret only to the publish job. See [RELEASING.md](../RELEASING.md).
+real publication. The `npm-publish` environment should require maintainer approval and hold the
+`NPM_TOKEN` secret, which is used only to publish a package's first version. Every later version
+goes through npm trusted publishing. See [RELEASING.md](../RELEASING.md#trusted-publishing).
 
 **Responding to security alerts:**
 

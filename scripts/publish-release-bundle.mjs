@@ -24,6 +24,22 @@
  *
  * A real run also creates the annotated `<name>@<version>` tag for every
  * entry, `tag-only` ones included, which the workflow then pushes.
+ *
+ * Authentication is chosen per package, by whether npm has the name at all:
+ *
+ * - A package npm already has publishes through trusted publishing, with no
+ *   token in npm's environment. npm keeps a token as its fallback when the
+ *   OIDC exchange fails, so withholding one is what makes a missing or wrong
+ *   trusted publisher fail the run instead of publishing green on the token.
+ *   The environment is rebuilt rather than trusted: whatever the job put in
+ *   NODE_AUTH_TOKEN or in an `npm_config_*` credential is replaced or dropped.
+ *   A token written literally into an npmrc file is the one route this cannot
+ *   close. Disallowing tokens on the package closes it on npm's side.
+ * - A name npm has never seen cannot have a trusted publisher, because npm
+ *   attaches one only to an existing package. Its first version is published
+ *   with NPM_FIRST_PUBLISH_TOKEN, handed to that one npm process and to no
+ *   other. Its trusted publisher is configured afterwards, and from its next
+ *   version on it takes the first path.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,6 +49,13 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const registry = 'https://registry.npmjs.org';
+const firstPublishToken = process.env['NPM_FIRST_PUBLISH_TOKEN'] ?? '';
+// What setup-node exports when nothing else set NODE_AUTH_TOKEN. It authenticates nothing.
+const placeholderToken = 'XXXXX-XXXXX-XXXXX-XXXXX';
+// npm reads any `npm_config_<key>` variable as config, and leaves a registry-scoped key such as
+// `npm_config_//registry.npmjs.org/:_authToken` unnormalized, so match the credential names
+// anywhere in the key and in any case.
+const npmCredentialVariable = /^npm_config_.*(auth|token|password)/i;
 
 function parseArguments(argv) {
   const options = { bundle: null, dryRun: false };
@@ -57,9 +80,24 @@ async function sha512(filename) {
   return `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 }
 
+function registryUrl(name) {
+  return `${registry}/${encodeURIComponent(name).replace('%40', '@')}`;
+}
+
+/** Whether npm has ever published this name, which decides how it is authenticated. */
+async function packageExists(name) {
+  const url = registryUrl(name);
+  const response = await fetch(url, {
+    headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' },
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  return true;
+}
+
 /** The registry's record of one version, or null while it does not exist. */
 async function registryVersion(name, version) {
-  const url = `${registry}/${encodeURIComponent(name).replace('%40', '@')}/${version}`;
+  const url = `${registryUrl(name)}/${version}`;
   const response = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
@@ -76,10 +114,31 @@ async function awaitRegistryVersion(name, version) {
   throw new Error(`${name}@${version} was published but the registry never served it`);
 }
 
-async function npmPublish(tarball, entry, dryRun) {
+/**
+ * npm's environment for one publish. The first-publication token never reaches
+ * npm under its own name, and reaches it as NODE_AUTH_TOKEN only for a first
+ * publication. Every other npm process gets setup-node's placeholder there,
+ * whatever the job set: the `.npmrc` setup-node writes reads its token from
+ * that variable, so the placeholder is what npm falls back to, and it is
+ * refused.
+ */
+function npmEnvironment(firstPublication) {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key === 'NPM_FIRST_PUBLISH_TOKEN' || npmCredentialVariable.test(key)) continue;
+    env[key] = value;
+  }
+  env['NODE_AUTH_TOKEN'] = firstPublication ? firstPublishToken : placeholderToken;
+  return env;
+}
+
+async function npmPublish(tarball, entry, { dryRun, firstPublication }) {
   const args = ['publish', tarball, '--json', '--access', entry.access, '--tag', entry.tag];
   if (dryRun) args.push('--dry-run');
-  const { stdout } = await run('npm', args, { maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await run('npm', args, {
+    env: npmEnvironment(firstPublication),
+    maxBuffer: 64 * 1024 * 1024,
+  });
   return JSON.parse(stdout);
 }
 
@@ -107,9 +166,16 @@ async function main() {
       if (entry.kind === 'publish') {
         const tarball = path.resolve(bundle, entry.tarball.path);
         const expected = await sha512(tarball);
+        const firstPublication = !(await packageExists(entry.name));
+        const route = firstPublication
+          ? 'first publication, with NPM_FIRST_PUBLISH_TOKEN'
+          : 'trusted publishing';
 
         if (options.dryRun) {
-          const report = await npmPublish(tarball, entry, true);
+          const report = await npmPublish(tarball, entry, {
+            dryRun: true,
+            firstPublication: false,
+          });
           if (report.integrity !== expected) {
             problems.push(
               `${key}: npm would upload ${report.integrity} (${report.entryCount} files), ` +
@@ -117,7 +183,8 @@ async function main() {
             );
           } else {
             console.log(
-              `ok    ${key} would upload the packed tarball (${report.entryCount} files)`
+              `ok    ${key} would upload the packed tarball (${report.entryCount} files) ` +
+                `through ${route}`
             );
           }
           continue;
@@ -125,7 +192,26 @@ async function main() {
 
         const existing = await registryVersion(entry.name, entry.version);
         if (existing === null) {
-          await npmPublish(tarball, entry, false);
+          if (firstPublication && firstPublishToken === '') {
+            problems.push(
+              `${key}: ${entry.name} is not on npm, so no trusted publisher can exist for it, ` +
+                'and NPM_FIRST_PUBLISH_TOKEN is not set'
+            );
+            continue;
+          }
+          try {
+            await npmPublish(tarball, entry, { dryRun: false, firstPublication });
+          } catch (error) {
+            if (firstPublication) throw error;
+            throw new Error(
+              `${key}: npm refused the publish through trusted publishing. Check that ` +
+                `${entry.name} has a trusted publisher naming this repository, release.yml and ` +
+                'the npm-publish environment, with direct publishing allowed, and that a newly ' +
+                'created one has not passed its 2 days.',
+              { cause: error }
+            );
+          }
+          console.log(`      ${key} uploaded through ${route}`);
         }
 
         const record = existing ?? (await awaitRegistryVersion(entry.name, entry.version));

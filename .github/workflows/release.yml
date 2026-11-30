@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Trusted publishing needs npm 11.5.1 or newer, and Node 22 bundles npm 10.
+  # The dry run in `prepare` and the upload in `publish` both use this one, so
+  # the byte check runs on the binary that uploads.
+  NPM_VERSION: 11.21.3
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -122,6 +128,20 @@ jobs:
 
       - name: Build packages
         run: pnpm build
+
+      # Node 22 bundles npm 10, which never attempts the trusted-publishing
+      # exchange. Only the npm on PATH changes; the Node pin stays where it is.
+      - name: Install the publishing npm
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global "npm@$NPM_VERSION"
+          version=$(npm --version)
+          echo "npm $version"
+          if [[ "$version" != "$NPM_VERSION" ]]; then
+            echo "::error::expected npm $NPM_VERSION on PATH, found $version"
+            exit 1
+          fi
 
       - name: Create publish plan
         run: |
@@ -292,6 +312,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Node 22 bundles npm 10, which never attempts the trusted-publishing
+      # exchange. Only the npm on PATH changes; the Node pin stays where it is.
+      - name: Install the publishing npm
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global "npm@$NPM_VERSION"
+          version=$(npm --version)
+          echo "npm $version"
+          if [[ "$version" != "$NPM_VERSION" ]]; then
+            echo "::error::expected npm $NPM_VERSION on PATH, found $version"
+            exit 1
+          fi
+
       - name: Download signed release bundle
         uses: actions/download-artifact@v4
         with:
@@ -326,9 +360,17 @@ jobs:
 
       - name: Publish and push package tags
         shell: bash
+        # Never NODE_AUTH_TOKEN. A package npm already has authenticates through
+        # its trusted publisher, which names this workflow file and the
+        # npm-publish environment, and npm keeps a token as its fallback: one
+        # here would let a broken trust configuration publish green on the
+        # token instead of failing. The token is for a name npm has never seen,
+        # which cannot have a trusted publisher yet, and the script hands it to
+        # that one npm process only. setup-node's registry-url leaves a
+        # placeholder in NODE_AUTH_TOKEN, which authenticates nothing.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_FIRST_PUBLISH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
         run: |
           set -euo pipefail
@@ -361,6 +403,7 @@ jobs:
               '.plan | flatten | .[] | "- **\(.name)** \(.version)"' \
               signed-release-bundle/publish-plan.json
             echo
+            echo '- npm authentication: trusted publishing (OIDC); a token only for a first publication'
             echo '- npm provenance: enabled'
             echo '- Cosign signatures: verified before publication'
             echo '- Registry integrity: matches each signed tarball'

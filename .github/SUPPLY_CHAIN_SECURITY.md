@@ -426,11 +426,15 @@ gh api /repos/:owner/:repo/dependabot/alerts
 ### Required Secrets
 
 - `CODECOV_TOKEN` - For coverage reporting (optional)
-- `NPM_TOKEN` - For the publish job in `release.yml`; store it in the protected `npm-publish`
-  environment
+- `NPM_TOKEN` - Only for the first version of a package npm has never seen; store it in the
+  protected `npm-publish` environment. Every later version is published through npm trusted
+  publishing, which exchanges the job's OIDC identity for a short-lived credential, and runs with
+  no token at all, so a missing trusted publisher fails rather than falling back. A package set to
+  disallow tokens cannot be published with this one. See
+  [RELEASING.md](../RELEASING.md#trusted-publishing).
 
-Cosign, SLSA, and GitHub attestations use short-lived GitHub OIDC identities rather than committed
-signing keys.
+Cosign, SLSA, GitHub attestations, and npm publication of an existing package use short-lived
+GitHub OIDC identities rather than stored tokens or committed signing keys.
 
 ### Required Permissions
 
@@ -439,7 +443,8 @@ Workflows use least-privilege permissions:
 - `security-events: write` - Upload CodeQL results
 - `pull-requests: write` - Maintain the Version Packages pull request
 - `contents: write` - Update that pull-request branch, push package tags, and create releases
-- `id-token: write` - Sign artifacts, create npm provenance, and produce attestations
+- `id-token: write` - Publish to npm, sign artifacts, create npm provenance, and produce
+  attestations
 - `attestations: write` - Publish GitHub-native build and SBOM attestations
 
 Write permissions are scoped to the jobs that need them. Repository settings must also allow GitHub

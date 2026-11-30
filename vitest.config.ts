@@ -39,7 +39,8 @@ export default defineConfig({
         test: {
           ...shared,
           name: 'default',
-          include: ['packages/*/src/**/*.test.ts'],
+          // scripts/ holds release tooling, tested where it guards a credential.
+          include: ['packages/*/src/**/*.test.ts', 'scripts/**/*.test.ts'],
           exclude: [...shared.exclude, NESTJS_TESTS],
         },
       },
