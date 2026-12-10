@@ -19,6 +19,14 @@ This is a pnpm workspace for Node.js 22.12+ and TypeScript. Packages live under 
   redaction down with it. `src/__tests__/hostile-objects.test.ts` drives every one
   of those hooks against every walk; extend that table rather than assuming it is complete, because
   each of the three rounds of this defect was found by widening it and none by reading the code.
+  `sealing.ts` (`{ sealed: true }`, `setSealing()`, `SensitiveString.fromBuffer()`) holds the value
+  as AES-256-GCM ciphertext in a `Buffer`. It is not encryption at rest, since the key lives in the
+  same process. `revealBytes()` and `equals()` leave no plaintext behind, but every string-returning
+  `reveal()` of a sealed value leaves one copy that GC never removes, so seal a credential loaded
+  once, not a value wrapped per request. `klass` and `label` are bound into the GCM additional data,
+  and the redacted rendering is fixed at construction. `hygiene.ts`'s `clear()` drops the library's
+  reference and does not zero a string. `redaction-observer.ts` fires from the private `#render`,
+  the one emission point. `dev-mode.ts` costs production a single `enabled` check.
 - `packages/sensitive-zod/src/` contains the Zod integration and depends on the core package.
 - `packages/sensitive-testing/src/` contains the test utilities: canary secrets, leak and redaction
   assertions, matchers, and audit mocks. It depends on the core package and on no test framework.
@@ -276,11 +284,20 @@ Use pnpm 9; the preinstall hook rejects other package managers.
   anything: breaking the dependency on purpose and rerunning proves nothing without the rebuild,
   because the run still exercises the old `dist`, passes, and leaves a vacuous test looking exactly
   like a load bearing one.
+- Run the HTTP row's suites from the repo root, with `pnpm test` or with `pnpm exec vitest run`
+  naming the package directories. `no-bypass.test.ts` resolves source paths from the process cwd,
+  so `pnpm --filter` on the http package fails it with ENOENT on a doubled
+  `packages/sensitive-http/packages/...` path. That is an invocation artefact, not a regression.
+- `pnpm verify` runs every check CI gates a push on, with `CI=true` as CI sets it, and the pre-push
+  hook in `.githooks` runs it. For a failure only CI shows, rerun the suite locally with `CI=true`
+  before suspecting runners or caches: typescript-eslint switches to single-run programs under it.
+  Push CI pins Node through `.nvmrc` and `NODE_24`, while the nightly run floats, so a Node release
+  breaks the nightly first (22.16.0 rewrote `util.parseEnv` that way).
 - The `http-client-compat` job installs `axios@latest`, `got@latest`, `ky@latest` and
   `undici@latest` over the lockfile and reruns the six HTTP client suites. It is informational, like
   the two live tiers, and it writes the resolved versions into the run summary so the measurement
   tables in `packages/sensitive-http/README.md` can say which versions they last held for.
-- A provider package's unit suite runs against fixtures and never a live service. Three of them have
+- A provider package's unit suite runs against fixtures and never a live service. Four of them have
   a second tier under `src/__tests__/live.test.ts`, each self-skipping on an environment variable:
   `sensitive-vault` (`VAULT_ADDR`), `sensitive-k8s` (`K8S_KUBECONFIG`), `sensitive-sops`
   (`SOPS_BINARY` or `sops` on `PATH`) and `sensitive-aws-secrets` (`AWS_SECRETS_ENDPOINT`, an
@@ -297,7 +314,27 @@ Use pnpm 9; the preinstall hook rejects other package managers.
   `packages/*/src/__benchmarks__/*.bench.ts`, are excluded from every package build so they ship
   nowhere, and take several minutes. Like the timing analysis they measure the wall clock, so they
   gate nothing; a benchmark is written with a control in its `describe` group, because the ratio
-  between the two is what carries across machines while the absolute figures do not.
+  between the two is what carries across machines while the absolute figures do not. Traps that
+  have each produced a plausible wrong number:
+  - `bench(name, fn, opts)` hands `opts` to tinybench's `Bench`, so `setup`/`teardown` run and
+    `beforeAll`/`beforeEach` are silently ignored. Install per-task state in `setup` and undo it in
+    `teardown`, since bench files can share a worker.
+  - `bench()` only registers, so code below the registrations runs before any body. Never put
+    cleanup at module scope. A summary reading `NaNx faster than` means the body threw, usually
+    for that reason.
+  - Time each payload size in its own process: sizes run back to back share a call site and a heap,
+    which once inflated a 1 KB case 15x.
+  - `vitest bench` reads about 2x a warmed tight loop for the same work, so quote ratios. A single
+    addition to the raw-value gate (about 20 ns) is below tinybench's 80 to 95 ns floor: price it
+    by timing a tight loop over two copies of core's `dist`, one with the call commented out,
+    interleaved, median of a dozen rounds.
+- `pnpm test:timing` runs the `*.timing.test.ts` suites (constant-time comparison, heap and
+  `/proc/<pid>/mem` retention probes) through `vitest.timing.config.ts`. `pnpm test` excludes them
+  and CI runs them with `continue-on-error`. Keep `--expose-gc` in the top-level `execArgv`: Vitest
+  4 accepts and ignores it under `poolOptions`, so the flag never reaches the fork. A test that
+  needs `global.gc` must skip when it is absent, never return early, or the run reports a pass for
+  a measurement it never took. The memory scan also needs Linux, ptrace rights over a child and a
+  built `dist`, and skips without them.
 - `pnpm lint` runs type-aware ESLint; `pnpm lint:fix` applies safe fixes. Both set a 6 GB Node heap,
   because they need it: type-aware linting follows imports into the vendor type declarations, and the
   secrets manager providers pull in the AWS SDK, the Kubernetes client and the generated GCP
@@ -313,6 +350,29 @@ Use pnpm 9; the preinstall hook rejects other package managers.
 
 Before opening a PR, run build, lint, tests, the root type-check, and the packaging check.
 
+## Dependencies & Releases
+
+[`RELEASING.md`](RELEASING.md) is the release process. What it does not say:
+
+- The pinned pnpm 9.0.0 will not move a transitive dependency with `pnpm update -r` (even with
+  `--depth Infinity`) or with `pnpm.overrides` alone. Set the override, delete the package's
+  `packages:` and `snapshots:` entries from `pnpm-lock.yaml`, `pnpm install`, then remove the
+  override and install again. Deleting the entries without an override resolves to the highest
+  version in range, which can be a new major. A stale `~/.cache/pnpm` metadata cache can also hide
+  new versions, which `--config.cache-dir=<tmp>` rules out.
+- ESLint stays on 9 on purpose. ESLint 10 removes eslintrc, which ends the real-linter run of the
+  plugin's `legacy-recommended` and `legacy-strict` presets (`lintLegacy` in
+  `packages/sensitive-eslint-plugin/src/index.test.ts`). Moving is a maintainer decision: drop the
+  legacy presets and raise the peer floor to `>=9`, or keep a pinned ESLint 9 for those tests.
+- `updateInternalDependencies` in `.changeset/config.json` has no effect here: the experimental
+  `updateInternalDependents: "out-of-range"` pair decides the cascade. A core minor therefore gives
+  each dependent a patch that narrows its peer range. A new package authored at `0.1.0` with a
+  `minor` changeset ships as `0.2.0`, and it should peer on the current core version, which
+  Changesets rewrites before publishing.
+- `changeset version` in the real tree rewrites dozens of tracked manifests and creates changelogs.
+  Do not undo a trial run with `git checkout -- .`, which also reverts your own uncommitted work.
+  Commit or copy the tree first.
+
 ## Coding Style & Naming Conventions
 
 Write strict ES2022 TypeScript using NodeNext modules. Prettier enforces two-space indentation, single quotes, semicolons, trailing commas, and a 100-column width. Use `camelCase` for values/functions, `PascalCase` for types/classes, and kebab-case filenames such as `sensitive-string.ts`. Prefix intentionally unused parameters with `_`. Add JSDoc to public APIs.
@@ -320,6 +380,61 @@ Write strict ES2022 TypeScript using NodeNext modules. Prettier enforces two-spa
 ## Testing & Security Guidelines
 
 Use Vitest `describe`/`it` blocks and name files `*.test.ts`. New behavior requires positive, edge-case, and adversarial coverage; maintain the documented target above 90%. Sensitive-value tests must use a conspicuous `CANARY` value and assert that logs, errors, inspection, and serialization do not contain it. Preserve ES `#private` fields and default redaction. Treat changes to reveal, serialization, redaction rendering and its observers, policies, comparison, or context propagation as security-impacting.
+
+Review rules for core, each enforced by a test that fails when the rule is broken:
+
+- Dev mode and memory hygiene sit in the raw-value gate. Dev mode can render part of a value, and
+  the snapshot `clear()` takes is a rendering that outlives its value.
+- A new `'safe'` reader must answer a sealed value without decrypting (`sealing-security.test.ts`).
+  A new deriving method must route through `#derived`, or it hands back a plaintext copy of a
+  sealed value.
+- A new renderer must go through `#render`, and a walker must render through
+  `renderStructureRedaction` rather than `String(value)`, which is an overridable `toString`
+  (`redaction-observer-security.test.ts`).
+- A new exposing operation must reach the value through the gate, or it is a reveal toward nowhere
+  that destination binding never checks (`destination-security.test.ts`).
+- Classification wrapping decides from key names, never values. A change that makes the walk skip
+  a leaf, an array element or a dotted key is under-protection that fails silently.
+
+Traps that have each shipped behind a green suite:
+
+- **A test is trusted once reverting its fix turns it red.** Rebuild first (see `pnpm test`). Where
+  a guard is layered, revert the inner layer alone with a fixture whose partial success is visible.
+  Pick mutations from the invariants rather than the diff: a mutation that survives everything is
+  often an invariant nothing asserts.
+- **An explicit context replaces the ambient one.** `reveal(ctx)` does not merge, so an integration
+  passing a literal `{ name, reason, tags }` silences the application's `auditReveal`. Build it with
+  `createChildContext()` and test that a hook installed through `withRevealContext` still fires, as
+  `packages/sensitive-llm/src/external.test.ts` does.
+- **`Error.stack` is a lazy accessor.** V8 formats it on first read from whatever `message` says
+  then, so a sanitizer that rewrites only `message` (or reads `stack` through a descriptor's
+  `value`) passes a test that reads `stack` afterwards and leaks whenever a logger read it first.
+  Read `stack` through the getter before moving `message`, replace the message text inside it rather
+  than splitting at the first frame, and read `error.stack` before sanitizing in the test.
+  `packages/sensitive-data/src/driver-error.ts` is the reference.
+- **A process-global preference must not decide an invariant that closes a bypass.** Sealing's
+  `strict` flag once reached the derivation path, so `strict: false` could re-open `map(v => v)`.
+  When one flag reaches two call sites, give each its own answer, name the parameter for the
+  outcome, and test with the permissive flag set and the failure forced.
+- **Enumerating guards fail on new API by design.** `reveal-budget-security.test.ts` filters
+  `SensitiveString.prototype` names by pattern and `error-taxonomy.test.ts` needs a `SAMPLES` row
+  per `*Error` export. Add the new name to the expected list plus a positive assertion of what the
+  guard protects. Never widen the regex or drop the assertion.
+- **One driver tests one shape.** An integration suite runs on one driver, so every shape branch is
+  tested only for that driver's shapes. Handle every arm of the vendor's declared union (TypeORM's
+  `any[] | ObjectLiteral`), call the vendor's binding function directly where its driver cannot run
+  (`driver-bypass.test.ts`), and distrust a resource-count or heap assertion on a single-instance
+  driver.
+- **Probe a new integration's vendor before designing on it**, for reachability as well as
+  behaviour: a hook can run where core cannot be bundled (Temporal's workflow isolate bans
+  `node:async_hooks` and `node:crypto`), or on a vendored instance the application cannot reach
+  (Trigger.dev's own superjson). Test a design's "this fails loudly" claims hardest.
+- **Heap retention.** Use `rss` or `v8.getHeapSpaceStatistics()`, not `used_heap_size` or
+  `heapUsed`, which missed a live 32 MB string. Build fixtures inside a function that has returned,
+  from `crypto.randomBytes(n).toString('hex')` rather than the lazy `'x'.repeat(n)`, and always run
+  a control that holds nothing and must read freed. A snapshot needle for a concatenated string is
+  `Buffer.concat` of its operands, because `Buffer.from` on the cons string flattens it into the
+  heap.
 
 ## Commits & Pull Requests
 

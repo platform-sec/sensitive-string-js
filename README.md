@@ -312,10 +312,11 @@ instead of writing to `tags`.
 
 | Limitation | Reason | Mitigation |
 |------------|--------|------------|
-| Memory dumps | JavaScript lacks secure memory primitives | Use `crypto.subtle` for encryption keys |
+| Memory dumps | JavaScript cannot overwrite a string's backing store, so an unsealed value's plaintext outlives the instance | Seal a long-lived credential (`{ sealed: true }` or `SensitiveString.fromBuffer()`): `clear()` erases it, and `revealBytes()` and `equals()` leave no copy. Each string-returning `reveal()` of a sealed value still leaves one copy that GC never removes |
 | Malicious code | Attacker with code execution can extract values | This is defense-in-depth, not a security boundary |
 | Spoofing the environment | `setEnvironmentInfo()` is process-global and any code can call it before the lock | `lockEnvironmentInfo()` early in startup, from a source you trust; the restriction guards a config mistake, not a caller who wants the value |
 | Worker threads and child processes | `AsyncLocalStorage` is per isolate, and `structuredClone` strips an instance to `{ klass, label }` | [`toWorkerPayload` / `fromWorkerPayload`](#worker-threads-and-child-processes) carry the values and the context explicitly |
+| Revocation across a boundary | A value that crosses `serialize()` or a worker handoff leaves the reach of the sender's `revoke()`, the process-global lists and its `revocationRegistry`, and a receiver cannot bind a registry to a rebuilt value | Revoke by label in the receiving worker as well: its own label list is the one source that still reaches the copy |
 | V8 heap persistence | Raw values may persist until GC, and a derived value can [retain the original](#derived-values-can-retain-the-original) | Consider WASM-based secure memory for highest sensitivity |
 
 ### Derived values can retain the original
