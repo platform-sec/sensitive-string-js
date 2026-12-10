@@ -1,5 +1,5 @@
 import type { SensitiveStringOptions } from './types.js';
-import { SensitiveStringError } from './errors.js';
+import { GuardRefusal } from './errors.js';
 
 /**
  * Describe a rejected option without disclosing it.
@@ -14,8 +14,9 @@ function describeType(value: unknown): string {
  * The condition is permanent: nothing resets the count, so a caller that sees
  * this fetches a fresh secret rather than retrying.
  */
-export class RevealLimitExceededError extends SensitiveStringError {
+export class RevealLimitExceededError extends GuardRefusal {
   override readonly name = 'RevealLimitExceededError';
+  override readonly slot = 'budget' as const;
   override readonly code = 'reveal-limit-exceeded';
 
   constructor(
@@ -38,8 +39,9 @@ export class RevealLimitExceededError extends SensitiveStringError {
  * The condition is temporary, and `retryAfter` says how temporary, so a caller
  * that means to continue can back off rather than fetch a new secret.
  */
-export class RevealRateLimitError extends SensitiveStringError {
+export class RevealRateLimitError extends GuardRefusal {
   override readonly name = 'RevealRateLimitError';
+  override readonly slot = 'budget' as const;
   override readonly code = 'reveal-rate-limited';
 
   constructor(

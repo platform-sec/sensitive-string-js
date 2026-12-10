@@ -92,6 +92,21 @@ import {
 } from './sealing.js';
 import { ClearedSensitiveValueError, hygiene, trackInstance } from './hygiene.js';
 import {
+  BEFORE_BUDGET,
+  BUDGET_ONLY,
+  NO_RESOLVED_GUARDS,
+  UnserializableGuardError,
+  checkSlot,
+  commitGuards,
+  createGuards,
+  hooksFor,
+  orderGuards,
+  type Guard,
+  type GuardEntry,
+  type GuardSlot,
+  type ResolvedGuard,
+} from './guard.js';
+import {
   notifyRedaction,
   redactionObservers,
   type RedactionSurface,
@@ -254,6 +269,12 @@ interface SensitiveStringState {
    * are still using.
    */
   clearedAt: number | undefined;
+  /**
+   * The guards created for the value this state belongs to, from the specs its
+   * constructor was given. Shared with every derivative, like everything else
+   * here, so a budget a guard keeps is spent for the source through a substring.
+   */
+  readonly guards: readonly Guard[];
 }
 
 /** A state that carries reveal limits. */
@@ -339,6 +360,15 @@ function boundStates(states: readonly SensitiveStringState[]): readonly Resolved
  * a caller, so the only way onto this path is from inside the class.
  */
 const DERIVED_CONSTRUCTION = Symbol('SensitiveString.derived');
+
+/** The slots `renew()` checks after the environment, in gate order. */
+const RENEWAL_SLOTS: readonly GuardSlot[] = [
+  'environment',
+  'destination',
+  'release',
+  'custom',
+  'budget',
+];
 
 /**
  * Package-internal derivation of a value from one or more existing values.
@@ -435,6 +465,23 @@ export type RenderStructureRedaction = (value: object) => string | undefined;
  * @internal
  */
 export let renderStructureRedaction: RenderStructureRedaction;
+
+/**
+ * Renew through one of a value's own guards. Exported from `index.ts` as
+ * `renewGuard`; assigned from the class's static block, like the bindings above.
+ */
+export let renewGuard: (
+  value: SensitiveString<SensitivityClass>,
+  guard: Guard,
+  request: unknown,
+  ctx: RevealContext | undefined
+) => void;
+
+/** A value's guards, in gate order, each marked with whether the value owns it. */
+export let guardsOf: (value: SensitiveString<SensitivityClass>) => readonly GuardEntry[];
+
+/** A frozen copy of the policy a value is read under. */
+export let policyOf: (value: SensitiveString<SensitivityClass>) => Readonly<SensitivityPolicy>;
 
 /**
  * Secure wrapper for sensitive string data.
@@ -553,6 +600,13 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   #own: SensitiveStringState | undefined;
 
   /**
+   * Every guard of every state, in gate order, computed once when the value
+   * adopts its states. Empty for the common value, which pays one length check
+   * per slot group for the feature.
+   */
+  #guards: readonly ResolvedGuard[] = NO_RESOLVED_GUARDS;
+
+  /**
    * This instance's own clear, epoch milliseconds, or `undefined`.
    *
    * Set on any instance, owner or derivative. The shared `clearedAt` beside it
@@ -652,6 +706,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       destinations: planDestinations(options),
       release: planRelease(options),
       clearedAt: undefined,
+      guards: createGuards(options?.guards),
     };
 
     this.#own = state;
@@ -762,12 +817,14 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     states: readonly SensitiveStringState[],
     constrained?: readonly ConstrainedState[],
     restricted?: readonly ResolvedRestrictions[],
-    bound?: readonly ResolvedDestination[]
+    bound?: readonly ResolvedDestination[],
+    guards?: readonly ResolvedGuard[]
   ): void {
     this.#states = states;
     this.#constrained = constrained ?? constrainedStates(states);
     this.#restrictions = restricted ?? restrictedStates(states);
     this.#destinations = bound ?? boundStates(states);
+    this.#guards = guards ?? orderGuards(states.map((state) => state.guards));
   }
 
   /**
@@ -981,6 +1038,14 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     // to be told when both are true.
     this.#refuseIfCleared();
 
+    // Resolved ahead of the checks rather than after the environment, where it
+    // used to be, because a guard in any slot is handed it. Reading the ambient
+    // store has no effect of its own, so no check sees a different answer.
+    const effectiveCtx = ctx ?? getCurrentRevealContext();
+    const guards = this.#guards;
+    const guarded = guards.length !== 0;
+    const guardCtx = effectiveCtx ?? undefined;
+
     // Ahead of the deadline, because when both refuse, the revocation is the
     // one worth reporting: expiry invites a renewal and a retry, and a revoked
     // value must never look renewable. It is also the check that can consult
@@ -997,11 +1062,19 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
+    if (guarded) {
+      checkSlot(guards, 'revoked', access, guardCtx, this.label);
+    }
+
     // Before authorization and before the audit hook: a denied read is not a
     // reveal, and must not be logged as one.
     const expired = this.#expiredDeadline(true);
     if (expired !== undefined) {
       throw new ExpiredSensitiveValueError(new Date(expired), new Date(), this.label);
+    }
+
+    if (guarded) {
+      checkSlot(guards, 'expired', access, guardCtx, this.label);
     }
 
     // After the deadline and before the budget, which is the order the
@@ -1015,7 +1088,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       checkEnvironmentRestrictions(this.#restrictions, this.label);
     }
 
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
+    if (guarded) {
+      checkSlot(guards, 'environment', access, guardCtx, this.label);
+    }
 
     // Beside the environment restrictions, because it is the other "where"
     // check: that one asks where the process is, this one asks where the
@@ -1027,6 +1102,10 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     // toward a stated destination, hashing and a worker handoff included.
     if (access === 'expose' && this.#destinations.length !== 0) {
       checkDestinations(this.#destinations, effectiveCtx, this.label);
+    }
+
+    if (guarded) {
+      checkSlot(guards, 'destination', access, guardCtx, this.label);
     }
 
     // After the destination, because it is the destination's own second
@@ -1048,6 +1127,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       }
     }
 
+    if (guarded) {
+      checkSlot(guards, 'release', access, guardCtx, this.label);
+      checkSlot(guards, 'custom', access, guardCtx, this.label);
+    }
+
     // The same rule one step later, and the same reason the budget is decided
     // here but charged below: a refusal is not a reveal, and neither is a read
     // an audit hook stopped. A comparison is not charged and so is not refused
@@ -1055,6 +1139,10 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     // it is the operation the library wants used in place of a reveal.
     if (access === 'expose' && this.#constrained.length !== 0) {
       checkRevealBudget(this.#constrained, this.label);
+    }
+
+    if (guarded) {
+      checkSlot(guards, 'budget', access, guardCtx, this.label);
     }
 
     // `access` is 'compare' or 'expose' by this function's signature: a `'safe'`
@@ -1069,7 +1157,20 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       // is counted, charged, and recorded is what actually reached the caller.
       // The two callers record what they materialized, after this returns and
       // after the decryption a sealed value still has to do.
+      if (guarded) {
+        commitGuards(guards, access, BEFORE_BUDGET);
+      }
+
       chargeReveal(this.#states);
+    } else if (guarded) {
+      commitGuards(guards, access, BEFORE_BUDGET);
+    }
+
+    // The built-in budget is charged first within its slot, as it is checked
+    // first. A commit is not expected to throw; one that does fails the access
+    // with every commit before it already made.
+    if (guarded) {
+      commitGuards(guards, access, BUDGET_ONLY);
     }
 
     return effectiveCtx;
@@ -1116,7 +1217,13 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     // what the derivative needs. `#states` is assigned once and never mutated,
     // and the state objects are shared between derivatives by design.
     if (only !== undefined) {
-      derived.#adopt(only.#states, only.#constrained, only.#restrictions, only.#destinations);
+      derived.#adopt(
+        only.#states,
+        only.#constrained,
+        only.#restrictions,
+        only.#destinations,
+        only.#guards
+      );
       return derived;
     }
 
@@ -1156,8 +1263,69 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
         names.push('restrictions');
       }
 
+      if (value.#guards.length !== 0) {
+        names.push('guards');
+      }
+
       return names;
     };
+    renewGuard = (value, guard, request, ctx) => {
+      value.#renewGuard(guard, request, ctx);
+    };
+    guardsOf = (value) => {
+      const own = value.#own?.guards ?? [];
+      return Object.freeze(
+        value.#guards.map(({ handle }) =>
+          Object.freeze({ guard: handle, owned: own.includes(handle) })
+        )
+      );
+    };
+    policyOf = (value) => Object.freeze({ ...value.policy });
+  }
+
+  /**
+   * Renew through one of this value's own guards, in `renew()`'s order:
+   * refuse a cleared value, then a guard the value does not own, then run every
+   * guard's `'renew'` check, then the guard's own plan, then the policy, then
+   * the audit hook, and only then make the renewal.
+   *
+   * The plan comes from the guard's own hook, so no caller can make the audit
+   * hook record a renewal that does not happen.
+   */
+  #renewGuard(guard: Guard, request: unknown, ctx: RevealContext | undefined): void {
+    this.#refuseIfCleared();
+
+    const hooks = hooksFor(guard);
+
+    if (hooks === undefined || !this.#guards.some(({ handle }) => handle === guard)) {
+      throw new TypeError(
+        "renewGuard: the guard is not one of this value's guards; pass a handle from guardsOf(value)"
+      );
+    }
+
+    // A derivative shares its sources' guards and owns none, which is how a
+    // renewal of a derivative is refused, as `renew()` refuses one.
+    if (!(this.#own?.guards.includes(guard) ?? false)) {
+      throw new RenewalNotAllowedError('derived', this.label);
+    }
+
+    if (hooks.planRenewal === undefined) {
+      throw new TypeError(`renewGuard: a guard of kind '${guard.kind}' has nothing to renew`);
+    }
+
+    const effectiveCtx = ctx ?? getCurrentRevealContext();
+    this.#checkRenewal(effectiveCtx ?? undefined);
+
+    const plan = hooks.planRenewal(request);
+
+    if (typeof plan !== 'object' || plan === null || typeof plan.commit !== 'function') {
+      throw new TypeError(
+        `renewGuard: the '${guard.kind}' guard's planRenewal() must return { details, commit }`
+      );
+    }
+
+    this.#authorizeRenewal(effectiveCtx, plan.details);
+    plan.commit();
   }
 
   /**
@@ -1651,6 +1819,26 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       throw new RenewalNotAllowedError('derived', this.label);
     }
 
+    const effectiveCtx = ctx ?? getCurrentRevealContext();
+    this.#checkRenewal(effectiveCtx ?? undefined);
+
+    const { expiry } = own;
+    const plan = planRenewal(expiry, additionalTtl, options, this.label);
+
+    this.#authorizeRenewal(effectiveCtx, renewAuditDetails(expiry, plan));
+
+    expiry.deadline = plan.next;
+    expiry.renewalCount++;
+    // The new deadline is a new expiration, so its own notification is due.
+    expiry.notified = false;
+  }
+
+  /**
+   * The checks a renewal runs before its plan: the ones that refuse whatever
+   * the plan would be. Shared by `renew()` and `renewGuard()`, so a guard's
+   * renewal cannot skip what the deadline's own renewal is held to.
+   */
+  #checkRenewal(ctx: RevealContext | undefined): void {
     // Renewal does not read the value, so it does not go through the gate, and
     // without this a revoked value could still have its deadline extended. It
     // would stay unreadable, but a lifecycle control that keeps working on a
@@ -1667,6 +1855,13 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
+    const guards = this.#guards;
+
+    if (guards.length !== 0) {
+      checkSlot(guards, 'revoked', 'renew', ctx, this.label);
+      checkSlot(guards, 'expired', 'renew', ctx, this.label);
+    }
+
     // The same reason, one restriction along: renewal does not read the value,
     // so nothing else here consults the environment, and without this a process
     // the value forbids could keep extending its life. Reading it is the thing
@@ -1676,19 +1871,25 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       checkEnvironmentRestrictions(this.#restrictions, this.label);
     }
 
-    const { expiry } = own;
-    const plan = planRenewal(expiry, additionalTtl, options, this.label);
+    // Every remaining slot, in order. A guard on reading passes a renewal, which
+    // reads nothing; a guard that decides who may extend a value refuses here.
+    if (guards.length !== 0) {
+      for (const slot of RENEWAL_SLOTS) {
+        checkSlot(guards, slot, 'renew', ctx, this.label);
+      }
+    }
+  }
 
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
+  /**
+   * Ask the policy under `'renew'`, then audit. Runs after the plan, so a
+   * refused plan is never audited, and before the renewal is made, so a sink
+   * that throws stops it.
+   */
+  #authorizeRenewal(effectiveCtx: RevealContext | null, details: RevealDetails): void {
     // Renewal reads no value, so it does not go through the gate, but it is
     // still an operation a policy may refuse.
     refuseHookReturn(this.policy.checkRevealAllowed?.(effectiveCtx, this, 'renew'), this.klass);
-    effectiveCtx?.auditReveal?.(this, renewAuditDetails(expiry, plan), effectiveCtx);
-
-    expiry.deadline = plan.next;
-    expiry.renewalCount++;
-    // The new deadline is a new expiration, so its own notification is due.
-    expiry.notified = false;
+    effectiveCtx?.auditReveal?.(this, details, effectiveCtx);
   }
 
   /**
@@ -2568,6 +2769,15 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     // believes it has fully checked.
     if (carriesCustomRestriction(this.#restrictions)) {
       throw new UnserializableRestrictionError(this.label);
+    }
+
+    // Beside the custom restriction and for its reason: a constraint with no
+    // wire form is refused before the read, so the refusal is not a reveal.
+    if (this.#guards.length !== 0) {
+      throw new UnserializableGuardError(
+        [...new Set(this.#guards.map(({ handle }) => handle.kind))],
+        this.label
+      );
     }
 
     const value = this.#readRawValue('expose', ctx, details);

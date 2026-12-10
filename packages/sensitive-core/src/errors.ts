@@ -1,3 +1,5 @@
+import type { GuardSlot } from './guard.js';
+
 /**
  * The base every refusal this library raises extends.
  *
@@ -19,4 +21,19 @@ export abstract class SensitiveStringError extends Error {
    * Safe to log: it names the condition and never carries a value.
    */
   abstract readonly code: string;
+}
+
+/**
+ * A guard's refusal to let a value be read: the value is revoked, expired, in
+ * the wrong place, bound for the wrong destination, unreleased, or out of
+ * budget.
+ *
+ * `slot` says which of the gate's checks refused, so a caller can branch on the
+ * kind of refusal without naming every class, including a guard's from another
+ * package. The refusals the package raises today keep their own classes, names,
+ * codes and fields under this one.
+ */
+export abstract class GuardRefusal extends SensitiveStringError {
+  /** The slot of the gate whose guard refused. */
+  abstract readonly slot: GuardSlot;
 }

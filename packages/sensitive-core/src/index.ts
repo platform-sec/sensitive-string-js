@@ -75,7 +75,18 @@ export { SENSITIVITY_PRECEDENCE } from './types.js';
 export { SensitiveString } from './sensitive-string.js';
 
 // The base every refusal extends, so a caller can catch any of them at once
-export { SensitiveStringError } from './errors.js';
+export { SensitiveStringError, GuardRefusal } from './errors.js';
+export { defineGuard, GUARD_SLOTS, UnserializableGuardError } from './guard.js';
+export type {
+  Guard,
+  GuardAccess,
+  GuardEntry,
+  GuardHooks,
+  GuardSlot,
+  GuardSpec,
+  RenewalPlan,
+} from './guard.js';
+export { guardsOf, policyOf, renewGuard } from './sensitive-string.js';
 
 // Expiration
 export { ExpiredSensitiveValueError, RenewalNotAllowedError } from './ttl.js';

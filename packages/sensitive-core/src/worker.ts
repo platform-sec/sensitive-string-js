@@ -353,7 +353,7 @@ export class UnshareableConstraintError extends SensitiveStringError {
     readonly key: string,
     readonly constraints: readonly (keyof SensitiveStringOptions)[]
   ) {
-    const limits = constraints.filter((name) => name !== 'restrictions');
+    const limits = constraints.filter((name) => name !== 'restrictions' && name !== 'guards');
     const carried: string[] = [];
 
     if (limits.length !== 0) {
@@ -363,10 +363,17 @@ export class UnshareableConstraintError extends SensitiveStringError {
       );
     }
 
-    if (limits.length !== constraints.length) {
+    if (constraints.includes('restrictions')) {
       carried.push(
         'a custom restriction, which is a function rather than data: a handoff would leave the ' +
           'receiving thread enforcing only the declarative half of it'
+      );
+    }
+
+    if (constraints.includes('guards')) {
+      carried.push(
+        'a guard, which has no wire form: a handoff would give the receiving thread the value ' +
+          'without the constraint'
       );
     }
 

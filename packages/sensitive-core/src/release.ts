@@ -1,5 +1,5 @@
 import type { SensitiveStringOptions } from './types.js';
-import { SensitiveStringError } from './errors.js';
+import { GuardRefusal } from './errors.js';
 
 /**
  * A reveal that waits on a verification.
@@ -38,8 +38,9 @@ export type ReleaseStatus = 'pending' | 'released' | 'refused';
  * check rejected. `label` is developer text; the message carries no part of
  * the value.
  */
-export class UnreleasedSensitiveValueError extends SensitiveStringError {
+export class UnreleasedSensitiveValueError extends GuardRefusal {
   override readonly name = 'UnreleasedSensitiveValueError';
+  override readonly slot = 'release' as const;
   override readonly code = 'unreleased-value';
 
   constructor(

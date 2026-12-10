@@ -1,4 +1,4 @@
-import { SensitiveStringError } from './errors.js';
+import { GuardRefusal } from './errors.js';
 import { getGlobalSingleton } from './global-state.js';
 import { snapshotStatelessRegExp } from './regexp.js';
 import type {
@@ -40,8 +40,9 @@ export interface RevocationRecord {
  * `reason` and `label` are developer-supplied text and appear in the message.
  * Neither may carry any part of the protected value.
  */
-export class RevokedSensitiveValueError extends SensitiveStringError {
+export class RevokedSensitiveValueError extends GuardRefusal {
   override readonly name = 'RevokedSensitiveValueError';
+  override readonly slot = 'revoked' as const;
   override readonly code = 'revoked-value';
 
   readonly scope: RevocationScope;

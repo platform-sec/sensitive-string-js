@@ -1405,6 +1405,59 @@ What none of this does is the same thing nothing in the gate does: it does not p
 in the process that writes the tag itself. That is inside the stated threat model, and it is also
 visible, because the audit record the lie has to be written into is the one an audit sink reads.
 
+### Custom Guards
+
+A guard is a constraint on reading a value that the library does not ship: a geofence, a
+business-hours window, a lease kept somewhere else. `defineGuard()` gives it a slot in the gate, and
+the `guards` option attaches it:
+
+```typescript
+import { GuardRefusal, SensitiveString, defineGuard } from '@platform-sec/sensitive-string-core';
+
+class OutsideHoursError extends GuardRefusal {
+  override readonly name = 'OutsideHoursError';
+  override readonly code = 'outside-hours';
+  override readonly slot = 'custom' as const;
+}
+
+const businessHours = defineGuard('custom', 'business-hours', () => ({
+  check(access) {
+    const hour = new Date().getUTCHours();
+    if (access === 'expose' && (hour < 8 || hour >= 18)) {
+      throw new OutsideHoursError('Readable between 08:00 and 18:00 UTC only');
+    }
+  },
+}));
+
+const token = new SensitiveString(raw, 'credential', 'payroll_token', { guards: [businessHours] });
+```
+
+The rules a guard runs under:
+
+- **The slots run in a fixed order**, whatever order the guards were passed in: `revoked`, `expired`,
+  `environment`, `destination`, `release`, `custom`, `budget`. A guard runs after the built-in check
+  of its slot, and guards within one slot run in the order the value adopted them. `custom` is the
+  slot for a constraint that is none of the others.
+- **`check(access, ctx, label)` runs for every access** and refuses by throwing, preferably a
+  `GuardRefusal`, whose `slot` lets a caller branch without naming the class. `access` is
+  `'expose'`, `'compare'` for `equals()`, or `'renew'`, and the guard decides what each means to it.
+  The built-in refusals (`ExpiredSensitiveValueError`, `RevokedSensitiveValueError` and the rest)
+  extend `GuardRefusal` too.
+- **`commit(access)` runs after the policy and the audit hook**, and only for an access nothing
+  refused. Charge a budget there, never in `check()`, or a refused read spends it.
+- **Each value gets its own guard** from a spec, so one spec shared by many values gives each its own
+  state. A derivative shares its sources' guards and owns none of them.
+- **A guarded value refuses `serialize()` and the worker handoff** with `UnserializableGuardError`
+  and `UnshareableConstraintError`. A guard has no wire form yet, and one that vanished on the wire
+  would leave the receiver holding an unconstrained value.
+
+`guardsOf(value)` lists a value's guards as frozen handles, each marked with whether the value owns
+it. A handle has no hooks on it and no constructor accepts one, so holding it grants nothing.
+`renewGuard(value, guard, request, ctx)` renews through a guard that defines `planRenewal()`, in
+`renew()`'s order: a cleared value, a guard the value does not own, every guard's `'renew'` check
+and the revocation and environment checks, the guard's plan, the policy, the audit hook, and only
+then the renewal. `policyOf(value)` is a frozen copy of the policy the value is read under.
+
 ### Memory Hygiene
 
 `clear()` drops the library's reference to the plaintext and refuses every later read. It is not

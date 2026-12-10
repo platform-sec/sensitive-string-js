@@ -1,0 +1,330 @@
+/**
+ * The guard contracts: how a constraint on reading a value plugs into the gate
+ * without the class importing it.
+ *
+ * A guard is one value's instance of a constraint, such as an expiry or a reveal
+ * budget. It runs in a slot of the gate, and the slots run in an order this
+ * module owns, never in the order guards were passed: a refusal from one slot
+ * must keep reporting ahead of a refusal from a later one however the guards
+ * were written. Within a slot, guards run in the order the value adopted them.
+ *
+ * Three objects, and the split between them is the security property:
+ *
+ * - A `GuardSpec` is a recipe. `defineGuard()` makes one, and a constructor
+ *   creates a fresh guard from it for each value it builds, so one spec used for
+ *   many values gives each its own state.
+ * - A `Guard` is an opaque handle. Anyone may hold one, and holding one grants
+ *   nothing: it has no hooks on it, and no constructor adopts one.
+ * - `GuardHooks` are what the guard does. This module keeps them in a `WeakMap`
+ *   that only the class reads, so nobody who holds a value can run a guard's
+ *   `commit()` and spend its budget without the policy and the audit hook.
+ *
+ * Today's built-in constraints still run inside the class, each in the slot
+ * named after it. A guard passed through `guards` runs after the built-in check
+ * of its slot.
+ */
+
+import { SensitiveStringError } from './errors.js';
+import type { RevealContext, RevealDetails } from './types.js';
+
+/** What the gate is being asked for. A renewal reads no value. */
+export type GuardAccess = 'compare' | 'expose' | 'renew';
+
+/**
+ * The slots of the gate, in the order they run. Closed: a guard picks one of
+ * these, never a position.
+ *
+ * `custom` is for a guard this package does not ship. It runs after the checks
+ * of where and by whom, and before the budget, so a spent budget is still the
+ * last refusal reported.
+ */
+export const GUARD_SLOTS = Object.freeze([
+  'revoked',
+  'expired',
+  'environment',
+  'destination',
+  'release',
+  'custom',
+  'budget',
+] as const);
+
+export type GuardSlot = (typeof GUARD_SLOTS)[number];
+
+/** A renewal a guard has decided on and not yet made. */
+export interface RenewalPlan {
+  /** What the audit hook records for the renewal. */
+  readonly details: RevealDetails;
+  /** Make the renewal. Runs after the policy and the audit hook, and only then. */
+  commit(): void;
+}
+
+/** What a guard does. Kept where only the class reads it. */
+export interface GuardHooks {
+  /**
+   * Refuse by throwing, preferably a `GuardRefusal`. Runs for every access,
+   * and the guard decides what each one means to it: most constraints on
+   * reading pass a `'renew'`, and most constraints on disclosure pass a
+   * `'compare'`.
+   */
+  check(access: GuardAccess, ctx: RevealContext | undefined, label: string | undefined): void;
+  /**
+   * After the policy and the audit hook have let the access through: charge a
+   * budget, record a use. Not run for an access any check refused.
+   */
+  commit?(access: GuardAccess): void;
+  /**
+   * Decide a renewal without making it. May throw to refuse, and must change
+   * nothing: the policy and the audit hook have not been asked yet.
+   */
+  planRenewal?(request: unknown): RenewalPlan;
+}
+
+// Type-only brands. The two objects have the same runtime shape, and without
+// these a handle would type-check wherever a spec is expected; the constructor
+// refuses one at runtime either way, and this moves the mistake into the editor.
+declare const guardBrand: unique symbol;
+declare const specBrand: unique symbol;
+
+/** An opaque handle on one value's guard. Carries no hooks and grants nothing. */
+export interface Guard {
+  readonly slot: GuardSlot;
+  readonly kind: string;
+  readonly [guardBrand]: true;
+}
+
+/** A recipe for a guard. A constructor creates a fresh guard from it per value. */
+export interface GuardSpec {
+  readonly slot: GuardSlot;
+  readonly kind: string;
+  readonly [specBrand]: true;
+}
+
+/** A guard on a value, as `guardsOf()` lists it. */
+export interface GuardEntry {
+  readonly guard: Guard;
+  /** Whether the value owns the guard, rather than sharing it with a source it was derived from. */
+  readonly owned: boolean;
+}
+
+/** A guard with its hooks, as the class holds it. Never handed out. */
+export interface ResolvedGuard {
+  readonly handle: Guard;
+  readonly hooks: GuardHooks;
+}
+
+const creators = new WeakMap<GuardSpec, (handle: Guard) => GuardHooks>();
+const hooksOf = new WeakMap<Guard, GuardHooks>();
+
+const SLOT_ORDER: ReadonlyMap<GuardSlot, number> = new Map(
+  GUARD_SLOTS.map((slot, index) => [slot, index])
+);
+
+const KIND = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * Define a guard: a slot, a kind and a function that creates one value's hooks.
+ *
+ * `create` runs once for every value built from the spec, with that value's
+ * handle, so a module can keep the value's state in a `WeakMap` keyed by it.
+ *
+ * @param slot - Where in the gate the guard runs.
+ * @param kind - A stable, loggable name for this kind of guard, such as `ttl`.
+ * @param create - Builds the hooks for one value's guard.
+ */
+export function defineGuard(
+  slot: GuardSlot,
+  kind: string,
+  create: (handle: Guard) => GuardHooks
+): GuardSpec {
+  if (!SLOT_ORDER.has(slot)) {
+    throw new TypeError(
+      `defineGuard: slot must be one of ${GUARD_SLOTS.join(', ')}, received ${String(slot)}`
+    );
+  }
+
+  if (typeof kind !== 'string' || !KIND.test(kind)) {
+    throw new TypeError(
+      'defineGuard: kind must be a lowercase slug such as "ttl" or "geo-fence", received ' +
+        (typeof kind === 'string' ? JSON.stringify(kind) : typeof kind)
+    );
+  }
+
+  if (typeof create !== 'function') {
+    throw new TypeError('defineGuard: create must be a function that returns the guard hooks');
+  }
+
+  const spec = Object.freeze({ slot, kind }) as unknown as GuardSpec;
+  creators.set(spec, create);
+  return spec;
+}
+
+/** Whether `value` is a spec `defineGuard()` made. */
+export function isGuardSpec(value: unknown): value is GuardSpec {
+  return typeof value === 'object' && value !== null && creators.has(value as GuardSpec);
+}
+
+/**
+ * Create one value's guards from the specs its constructor was given.
+ *
+ * Refuses anything that is not a spec, a handle included: only derivation
+ * adopts a guard that already exists, because a constructor that adopted a
+ * handle would let whoever held it share the guard's budget with a value of
+ * their own making.
+ */
+export function createGuards(specs: unknown): readonly Guard[] {
+  if (specs === undefined) {
+    return NO_GUARDS;
+  }
+
+  if (!Array.isArray(specs)) {
+    throw new TypeError('SensitiveString: guards must be an array of guard specs');
+  }
+
+  if (specs.length === 0) {
+    return NO_GUARDS;
+  }
+
+  const guards: Guard[] = [];
+
+  for (const spec of specs as readonly unknown[]) {
+    if (!isGuardSpec(spec)) {
+      throw new TypeError(
+        hooksOf.has(spec as Guard)
+          ? 'SensitiveString: guards takes specs from defineGuard(), not a guard handle; ' +
+              'a guard belongs to the value it was created for and its derivatives'
+          : 'SensitiveString: every entry in guards must be a spec from defineGuard()'
+      );
+    }
+
+    const create = creators.get(spec)!;
+    const handle = Object.freeze({ slot: spec.slot, kind: spec.kind }) as unknown as Guard;
+    hooksOf.set(handle, requireHooks(create(handle), spec.kind));
+    guards.push(handle);
+  }
+
+  return Object.freeze(guards);
+}
+
+function requireHooks(hooks: unknown, kind: string): GuardHooks {
+  if (typeof hooks !== 'object' || hooks === null) {
+    throw new TypeError(`defineGuard('${kind}'): create must return an object of hooks`);
+  }
+
+  const { check, commit, planRenewal } = hooks as Partial<Record<keyof GuardHooks, unknown>>;
+
+  if (typeof check !== 'function') {
+    throw new TypeError(`defineGuard('${kind}'): the hooks need a check() function`);
+  }
+
+  for (const [name, hook] of [
+    ['commit', commit],
+    ['planRenewal', planRenewal],
+  ] as const) {
+    if (hook !== undefined && typeof hook !== 'function') {
+      throw new TypeError(`defineGuard('${kind}'): ${name} must be a function when given`);
+    }
+  }
+
+  // A copy, so a guard module that kept the object cannot swap a hook after
+  // the value adopted it.
+  return Object.freeze({
+    check: check as GuardHooks['check'],
+    ...(commit === undefined ? {} : { commit: commit as NonNullable<GuardHooks['commit']> }),
+    ...(planRenewal === undefined
+      ? {}
+      : { planRenewal: planRenewal as NonNullable<GuardHooks['planRenewal']> }),
+  });
+}
+
+export const NO_GUARDS: readonly Guard[] = Object.freeze([]);
+export const NO_RESOLVED_GUARDS: readonly ResolvedGuard[] = Object.freeze([]);
+
+/**
+ * The guards of a value, in the order the gate runs them: by slot, then in the
+ * order the value adopted them. Computed once, when a value adopts its states.
+ *
+ * Takes the guards of each state. No deduplication here: a guard belongs to the
+ * one state it was created for, and a derivative already holds each state once.
+ */
+export function orderGuards(groups: readonly (readonly Guard[])[]): readonly ResolvedGuard[] {
+  let resolved: ResolvedGuard[] | undefined;
+
+  for (const group of groups) {
+    for (const handle of group) {
+      (resolved ??= []).push({ handle, hooks: hooksOf.get(handle)! });
+    }
+  }
+
+  if (resolved === undefined) {
+    return NO_RESOLVED_GUARDS;
+  }
+
+  // Stable, so guards within a slot keep the order the value adopted them in.
+  resolved.sort((a, b) => SLOT_ORDER.get(a.handle.slot)! - SLOT_ORDER.get(b.handle.slot)!);
+  return Object.freeze(resolved);
+}
+
+/** Run the checks of one slot. */
+export function checkSlot(
+  guards: readonly ResolvedGuard[],
+  slot: GuardSlot,
+  access: GuardAccess,
+  ctx: RevealContext | undefined,
+  label: string | undefined
+): void {
+  for (const guard of guards) {
+    if (guard.handle.slot === slot) {
+      guard.hooks.check(access, ctx, label);
+    }
+  }
+}
+
+/** Which commits a call runs: the class charges its own budget between the two. */
+export type CommitPhase = (slot: GuardSlot) => boolean;
+
+export const BEFORE_BUDGET: CommitPhase = (slot) => slot !== 'budget';
+export const BUDGET_ONLY: CommitPhase = (slot) => slot === 'budget';
+
+/** Run the commits of the guards a phase selects, in gate order. */
+export function commitGuards(
+  guards: readonly ResolvedGuard[],
+  access: GuardAccess,
+  phase: CommitPhase
+): void {
+  for (const guard of guards) {
+    if (phase(guard.handle.slot)) {
+      guard.hooks.commit?.(access);
+    }
+  }
+}
+
+/** The hooks of one guard, for `renewGuard()`. */
+export function hooksFor(guard: Guard): GuardHooks | undefined {
+  return hooksOf.get(guard);
+}
+
+/**
+ * Raised by `serialize()` and the worker handoff for a value carrying a guard
+ * that has no wire form here.
+ *
+ * Refused rather than dropped: a guard that vanished on the wire would hand the
+ * receiver the value without the constraint the sender put on it, and a
+ * receiver cannot tell a value that never had one from one that lost it.
+ */
+export class UnserializableGuardError extends SensitiveStringError {
+  override readonly name = 'UnserializableGuardError';
+  override readonly code = 'unserializable-guard';
+
+  constructor(
+    readonly kinds: readonly string[],
+    readonly label?: string
+  ) {
+    super(
+      `Sensitive value${label !== undefined ? ` '${label}'` : ''} cannot be serialized: it ` +
+        `carries ${kinds.length === 1 ? 'a guard' : 'guards'} of kind ${kinds.join(', ')}, ` +
+        'with no wire form in this process. Sending it without the guard would hand the ' +
+        'receiver the value without the constraint. Do not transmit the value, or transmit ' +
+        'one built without the guard.'
+    );
+  }
+}

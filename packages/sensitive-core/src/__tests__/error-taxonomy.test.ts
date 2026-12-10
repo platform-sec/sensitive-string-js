@@ -30,6 +30,17 @@ const EXPORTED_ERROR_NAMES = Object.keys(core)
  * arguments and a generic `new C()` would assert on errors built out of
  * nothing. The completeness check below is what keeps it honest.
  */
+/** The refusals of the gate's slots, which sit under `GuardRefusal`. */
+const GUARD_REFUSALS: ReadonlySet<string> = new Set([
+  'RevokedSensitiveValueError',
+  'ExpiredSensitiveValueError',
+  'EnvironmentRestrictedError',
+  'DestinationRestrictedError',
+  'UnreleasedSensitiveValueError',
+  'RevealLimitExceededError',
+  'RevealRateLimitError',
+]);
+
 const SAMPLES: readonly (readonly [string, SensitiveStringError, string])[] = [
   [
     'ExpiredSensitiveValueError',
@@ -79,6 +90,11 @@ const SAMPLES: readonly (readonly [string, SensitiveStringError, string])[] = [
     'UnshareableConstraintError',
     new core.UnshareableConstraintError('boot', ['maxReveals']),
     'unshareable-constraint',
+  ],
+  [
+    'UnserializableGuardError',
+    new core.UnserializableGuardError(['geo-fence'], 'api_key'),
+    'unserializable-guard',
   ],
   [
     'EnvironmentRestrictedError',
@@ -144,15 +160,40 @@ describe('the error taxonomy', () => {
   });
 
   it.each(EXPORTED_ERROR_NAMES.filter((name) => name !== 'SensitiveStringError'))(
-    '%s extends SensitiveStringError',
+    '%s extends SensitiveStringError, directly or through GuardRefusal',
     (name) => {
       // Read off the export rather than off the sample, so a class that is
       // exported but somehow absent from the table is still checked.
       const constructor = (core as unknown as Record<string, unknown>)[name];
 
-      expect(Object.getPrototypeOf(constructor)).toBe(SensitiveStringError);
+      expect(Object.getPrototypeOf(constructor)).toBe(
+        GUARD_REFUSALS.has(name) ? core.GuardRefusal : SensitiveStringError
+      );
     }
   );
+
+  it('puts every refusal of the gate under GuardRefusal, with the slot that refused', () => {
+    // An explicit list rather than a pattern, so a refusal moved out from under
+    // the base fails here instead of quietly joining the other branch above.
+    expect(Object.getPrototypeOf(core.GuardRefusal)).toBe(SensitiveStringError);
+
+    const slots = Object.fromEntries(
+      SAMPLES.filter(([name]) => GUARD_REFUSALS.has(name)).map(([name, error]) => {
+        expect(error).toBeInstanceOf(core.GuardRefusal);
+        return [name, (error as core.GuardRefusal).slot];
+      })
+    );
+
+    expect(slots).toEqual({
+      RevokedSensitiveValueError: 'revoked',
+      ExpiredSensitiveValueError: 'expired',
+      EnvironmentRestrictedError: 'environment',
+      DestinationRestrictedError: 'destination',
+      UnreleasedSensitiveValueError: 'release',
+      RevealLimitExceededError: 'budget',
+      RevealRateLimitError: 'budget',
+    });
+  });
 
   it.each(SAMPLES)('%s is an Error, its own type, and carries its code', (name, error, code) => {
     // `instanceof Error` and the class's own `instanceof` both held before

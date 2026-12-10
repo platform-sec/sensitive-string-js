@@ -4,7 +4,7 @@ import type {
   SensitiveStringOptions,
   SerializedDestinationBinding,
 } from './types.js';
-import { SensitiveStringError } from './errors.js';
+import { GuardRefusal } from './errors.js';
 
 /**
  * Destination binding: a value says where it may go, and the gate checks the
@@ -51,8 +51,9 @@ export type DestinationKind = 'sink' | 'host' | 'principal' | 'proxy';
  * configuration and none of it is any part of the protected value, so the
  * message is safe to log.
  */
-export class DestinationRestrictedError extends SensitiveStringError {
+export class DestinationRestrictedError extends GuardRefusal {
   override readonly name = 'DestinationRestrictedError';
+  override readonly slot = 'destination' as const;
   override readonly code = 'destination-restricted';
 
   constructor(

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added custom guards to core: `defineGuard()`, the `guards` option, `guardsOf()`, `renewGuard()`
+  and `policyOf()`. A guard is a constraint the library does not ship, run by the gate in one of
+  seven slots whose order the library owns, so a revocation still reports ahead of an expiry however
+  guards were passed. A refused read reaches neither the policy nor the audit hook and commits
+  nothing; each value gets its own guard from a spec; a derivative shares its sources' guards; a
+  handle grants nothing. A guarded value refuses `serialize()` and the worker handoff, with the new
+  `UnserializableGuardError` and with `UnshareableConstraintError`, rather than lose the guard on the
+  wire. The seven built-in refusals now extend the new `GuardRefusal`, which extends
+  `SensitiveStringError`, and carry a `slot`; their names, codes and fields are unchanged.
+
 - Added the metrics package, `@platform-sec/sensitive-string-metrics`. It subscribes to core's
   `observeRedactions()` and puts `sensitive_redactions_total{class, label, surface}` first in its
   catalog, because a redaction is the place a plain string would have been written and a reveal is

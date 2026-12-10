@@ -5,7 +5,7 @@ import type {
   SensitivityPolicy,
   SensitiveStringOptions,
 } from './types.js';
-import { SensitiveStringError } from './errors.js';
+import { GuardRefusal, SensitiveStringError } from './errors.js';
 
 /**
  * The intrinsic `getTime`, so a deadline is read from a Date's internal slot.
@@ -41,8 +41,9 @@ function describeType(value: unknown): string {
  * Callers distinguish this from a policy denial to decide whether to fetch a
  * fresh secret or to fail the request outright.
  */
-export class ExpiredSensitiveValueError extends SensitiveStringError {
+export class ExpiredSensitiveValueError extends GuardRefusal {
   override readonly name = 'ExpiredSensitiveValueError';
+  override readonly slot = 'expired' as const;
   override readonly code = 'expired-value';
 
   /**

@@ -1,3 +1,5 @@
+import type { GuardSpec } from './guard.js';
+
 /**
  * Sensitivity classification for data protection.
  *
@@ -190,6 +192,18 @@ export interface SensitiveStringOptions {
    * Defaults to the process setting from `setSealing()`, which is off.
    */
   sealed?: boolean;
+
+  /**
+   * Constraints from outside the built-in options, as specs from
+   * `defineGuard()`. The value creates a fresh guard from each spec, so one spec
+   * shared by many values gives each its own state. A derivative shares its
+   * sources' guards and can only be tighter than they are.
+   *
+   * A value carrying a guard refuses `serialize()` and the worker handoff: a
+   * guard has no wire form yet, and one that vanished on the wire would leave
+   * the receiver holding an unconstrained value.
+   */
+  guards?: readonly GuardSpec[];
 }
 
 /**

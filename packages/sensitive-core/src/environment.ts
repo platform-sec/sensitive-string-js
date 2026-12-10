@@ -4,7 +4,7 @@ import type {
   SerializedEnvironmentRestrictions,
   SensitiveStringOptions,
 } from './types.js';
-import { SensitiveStringError } from './errors.js';
+import { GuardRefusal, SensitiveStringError } from './errors.js';
 import { getGlobalSingleton } from './global-state.js';
 
 /**
@@ -69,8 +69,9 @@ export type RestrictionKind = 'environment' | 'region' | 'datacenter' | 'custom'
  * the value was constructed with. All four are configuration, never any part
  * of the protected value, so the message is safe to log.
  */
-export class EnvironmentRestrictedError extends SensitiveStringError {
+export class EnvironmentRestrictedError extends GuardRefusal {
   override readonly name = 'EnvironmentRestrictedError';
+  override readonly slot = 'environment' as const;
   override readonly code = 'environment-restricted';
 
   constructor(
