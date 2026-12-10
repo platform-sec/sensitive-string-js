@@ -71,8 +71,14 @@ export type {
 
 export { SENSITIVITY_PRECEDENCE } from './types.js';
 
-// Main class
-export { SensitiveString } from './sensitive-string.js';
+// Main class, bound to the policy registry
+export { SensitiveString } from './facade.js';
+
+// A class bound to a fixed set of policies instead, and the package's builders
+// for a class other than `SensitiveString`
+export type { Sensitive, PolicySource, BoundClass } from './sensitive-string.js';
+export { createSensitive } from './factory.js';
+export type { CreateSensitiveOptions } from './factory.js';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from './errors.js';
@@ -151,8 +157,10 @@ export {
   UnauditedWorkerError,
   UnportableDataError,
   UnshareableConstraintError,
+  workerFor,
 } from './worker.js';
 export type {
+  WorkerFor,
   WorkerTransport,
   SensitiveValues,
   AnySensitiveValues,
@@ -253,8 +261,14 @@ export {
 export type { DeterministicRedactorOptions } from './deterministic.js';
 
 // Template literals
-export { sensitiveTemplate, st } from './template.js';
-export type { TemplateValue, SensitiveTemplateOptions, SensitiveTemplateTag } from './template.js';
+export { sensitiveTemplate, st, templateFor } from './template.js';
+export type {
+  TemplateValue,
+  SensitiveTemplateOptions,
+  SensitiveTemplateTag,
+  SensitiveTemplate,
+  TemplateFor,
+} from './template.js';
 
 // Policy management
 export {
@@ -327,8 +341,10 @@ export {
   checkSensitiveFieldsWrapped,
   wrapSensitiveByClassification,
   checkClassifiedFieldsWrapped,
+  wrapFor,
 } from './wrap.js';
 export type {
+  WrapFor,
   SensitiveFieldConfig,
   SensitiveFieldOptions,
   WrappedResult,

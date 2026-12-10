@@ -10,7 +10,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { getDefaultPolicy, getPolicy, hasPolicy, getRegisteredClasses } from '../policy.js';
 import { st } from '../template.js';
 import { benchFloor, consume, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';

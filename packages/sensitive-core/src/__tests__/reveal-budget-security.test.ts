@@ -257,19 +257,26 @@ describe('reveal budget security', () => {
       const key = new SensitiveString(CANARY, 'credential', 'bootstrap', { maxReveals: 1 });
       key.reveal();
 
-      // Everything a caller can reach: own properties, the prototype's members,
-      // and assignment through the accessors. Nothing among them writes a count.
+      // Everything a caller can reach: own properties, the members of every
+      // prototype on the chain, and assignment through the accessors. Nothing
+      // among them writes a count.
       //
       // The three memory hygiene members match on `clear` and are listed rather
       // than excluded from the pattern, so a future member that matches has to
       // be looked at here before it can ship. None of them touches a count, and
       // the assertion below is what says so rather than this list.
       expect(Object.getOwnPropertyNames(key)).toEqual(['klass', 'label']);
+      const members = new Set<string>();
+      for (
+        let proto: object | null = SensitiveString.prototype;
+        proto !== null && proto !== Object.prototype;
+        proto = Object.getPrototypeOf(proto) as object | null
+      ) {
+        for (const name of Object.getOwnPropertyNames(proto)) members.add(name);
+      }
       expect(
-        Object.getOwnPropertyNames(SensitiveString.prototype).filter((name) =>
-          /reset|clear|reveals|revealCount/i.test(name)
-        )
-      ).toEqual(['clear', 'isCleared', 'clearedAt', 'revealCount', 'revealsRemaining']);
+        [...members].filter((name) => /reset|clear|reveals|revealCount/i.test(name)).sort()
+      ).toEqual(['clear', 'clearedAt', 'isCleared', 'revealCount', 'revealsRemaining']);
 
       expect(() => {
         (key as unknown as { revealCount: number }).revealCount = 0;

@@ -113,7 +113,7 @@ export interface RegisterPolicyOptions {
  *
  * @throws Error if the redact function returns or contains the original value
  */
-function validateRedactFunction(redact: (value: string) => string): void {
+export function validateRedactFunction(redact: (value: string) => string): void {
   // Test with multiple canary values to catch various bypass attempts
   const canaries = [
     'VALIDATION_CANARY_' + Math.random().toString(36).slice(2),
@@ -203,4 +203,12 @@ export function resetPolicies(): void {
     policyRegistry.set(policy.name, policy);
   }
   registryVersion.value += 1;
+}
+
+/**
+ * The built-in policy for a class, as the registry holds it before anything is
+ * registered. For a factory given no policy of its own for that class.
+ */
+export function defaultPolicyFor(name: SensitivityClass): SensitivityPolicy | undefined {
+  return DEFAULT_POLICIES.find((policy) => policy.name === name);
 }

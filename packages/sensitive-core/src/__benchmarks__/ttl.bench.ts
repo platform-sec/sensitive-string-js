@@ -10,7 +10,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { benchFloor, consume, consumeFlag, TOKEN } from './fixtures.js';
 
 const plain = new SensitiveString(TOKEN, 'sensitive', 'access_token');

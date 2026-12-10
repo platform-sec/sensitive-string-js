@@ -1,4 +1,4 @@
-import { SensitiveString, renderStructureRedaction } from './sensitive-string.js';
+import { Sensitive, renderStructureRedaction } from './sensitive-string.js';
 import { UNREADABLE, probeEntries, probePrototype, probeProperty } from './probe.js';
 import { carriesSerializedMarker, redactSerialized } from './serialized.js';
 import { assignOwn } from './own-property.js';
@@ -87,7 +87,7 @@ function copyRedacted(value: unknown, copies: WeakMap<object, unknown>): unknown
   // `instanceof` through the prototype it forwards and then fails the brand
   // check. The marker loses nothing, since the redaction is the whole of what
   // the copy keeps.
-  if (value instanceof SensitiveString) {
+  if (value instanceof Sensitive) {
     return renderStructureRedaction(value) ?? UNREADABLE;
   }
 

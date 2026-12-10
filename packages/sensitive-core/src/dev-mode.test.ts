@@ -362,6 +362,7 @@ describe('development mode', () => {
 
         expect(frames[0]).toContain('dev-mode.test.ts');
         expect(frames[0]).not.toContain('sensitive-string.ts');
+        expect(frames[0]).not.toContain('facade.ts');
         expect(frames[0]).not.toContain('dev-mode.ts:');
       });
     });

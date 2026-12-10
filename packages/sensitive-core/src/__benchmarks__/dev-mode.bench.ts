@@ -37,7 +37,7 @@
 import { bench, describe } from 'vitest';
 import type { BenchOptions } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { setDevMode } from '../dev-mode.js';
 import type { DevModeConfig } from '../dev-mode.js';
 import { benchFloor, consume, TOKEN } from './fixtures.js';

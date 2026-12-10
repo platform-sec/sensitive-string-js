@@ -1,4 +1,5 @@
-import { SensitiveString } from './sensitive-string.js';
+import { resolveBinding, Sensitive, type BoundClass } from './sensitive-string.js';
+import { SensitiveString } from './facade.js';
 import type { SensitivityClass, RevealContext, SensitiveStringOptions } from './types.js';
 import { getCurrentRevealContext } from './context.js';
 import { assignOwn } from './own-property.js';
@@ -55,6 +56,24 @@ export type WrappedResult<T> = T extends object ? { [K in keyof T]: WrappedResul
  * @param path - Dot-notation path (e.g., 'user.email' or 'additionalData.cardBin')
  * @returns The value at the path, or undefined if not found
  */
+/**
+ * Build one wrapped leaf under the bound class: the base constructor alone, so a
+ * subclass constructor never runs for a value the package builds.
+ */
+function build(
+  cls: BoundClass,
+  value: string,
+  klass: SensitivityClass,
+  label: string | undefined,
+  options: SensitiveStringOptions | undefined
+): Sensitive<SensitivityClass> {
+  return Reflect.construct(
+    Sensitive,
+    [value, klass, label, options],
+    cls
+  ) as Sensitive<SensitivityClass>;
+}
+
 function getByPath(obj: unknown, path: string): unknown {
   const parts = path.split('.');
   let current: unknown = obj;
@@ -117,7 +136,7 @@ function setByPath(obj: Record<string, unknown>, path: string, value: unknown): 
  * reveal. A value that is already protected has nothing here to do.
  */
 function refuseInstanceRoot(obj: unknown, where: string): void {
-  if (obj instanceof SensitiveString) {
+  if (obj instanceof Sensitive) {
     throw new TypeError(
       `${where}: expected a parsed object, received a SensitiveString. The value is already ` +
         'protected; wrap the object that holds it.'
@@ -142,7 +161,7 @@ function deepClone<T>(obj: T): T {
     return new Date(obj.getTime()) as unknown as T;
   }
 
-  if (obj instanceof SensitiveString) {
+  if (obj instanceof Sensitive) {
     return obj; // Don't clone SensitiveString instances
   }
 
@@ -200,6 +219,10 @@ function deepClone<T>(obj: T): T {
  * ```
  */
 export function wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig): T {
+  return wrapByPath(FACADE, obj, config);
+}
+
+function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: SensitiveFieldConfig): T {
   refuseInstanceRoot(obj, 'wrapSensitiveByPath');
 
   // Deep clone to avoid mutating the original
@@ -212,14 +235,14 @@ export function wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveF
       typeof fieldConfig === 'string' ? { klass: fieldConfig } : fieldConfig;
 
     if (typeof value === 'string') {
-      const wrapped = new SensitiveString(value, resolved.klass, resolved.label, resolved.options);
+      const wrapped = build(cls, value, resolved.klass, resolved.label, resolved.options);
       setByPath(result, path, wrapped);
     } else if (Array.isArray(value)) {
       // The clone's own array, so wrapping in place mutates nothing the caller
       // holds. Each element gets the class, the label and the options the path
       // declared: one declaration is one classification, however many values
       // stand at it.
-      wrapElements(value, resolved);
+      wrapElements(cls, value, resolved);
     }
     // If already a SensitiveString, leave it alone
     // If undefined/null/other type, skip
@@ -234,12 +257,12 @@ export function wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveF
  * the leaf walk leaves them: a path names values of one class, and an object
  * inside the list is addressed by a deeper path or left alone.
  */
-function wrapElements(list: unknown[], resolved: SensitiveFieldOptions): void {
+function wrapElements(cls: BoundClass, list: unknown[], resolved: SensitiveFieldOptions): void {
   list.forEach((item, index) => {
     if (typeof item === 'string') {
-      list[index] = new SensitiveString(item, resolved.klass, resolved.label, resolved.options);
+      list[index] = build(cls, item, resolved.klass, resolved.label, resolved.options);
     } else if (Array.isArray(item)) {
-      wrapElements(item, resolved);
+      wrapElements(cls, item, resolved);
     }
   });
 }
@@ -247,7 +270,7 @@ function wrapElements(list: unknown[], resolved: SensitiveFieldOptions): void {
 /** The reverse, for `unwrapSensitiveByPath`: every instance in the list is revealed. */
 function unwrapElements(list: unknown[], ctx: RevealContext | undefined): void {
   list.forEach((item, index) => {
-    if (item instanceof SensitiveString) {
+    if (item instanceof Sensitive) {
       list[index] = item.reveal(ctx);
     } else if (Array.isArray(item)) {
       unwrapElements(item, ctx);
@@ -264,7 +287,7 @@ function isWrappableArray(list: unknown[]): boolean {
   return list.every(
     (item) =>
       typeof item === 'string' ||
-      item instanceof SensitiveString ||
+      item instanceof Sensitive ||
       (Array.isArray(item) && isWrappableArray(item))
   );
 }
@@ -276,7 +299,7 @@ function isWrappableArray(list: unknown[]): boolean {
  */
 function isWrappedArray(list: unknown[]): boolean {
   return list.every(
-    (item) => item instanceof SensitiveString || (Array.isArray(item) && isWrappedArray(item))
+    (item) => item instanceof Sensitive || (Array.isArray(item) && isWrappedArray(item))
   );
 }
 
@@ -318,7 +341,7 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
   return (
     value !== null &&
     typeof value === 'object' &&
-    !(value instanceof SensitiveString) &&
+    !(value instanceof Sensitive) &&
     !(value instanceof Date)
   );
 }
@@ -462,6 +485,15 @@ export function wrapSensitiveByClassification<T extends object>(
   spec: ClassificationSpec,
   options: ClassifiedWrapOptions = {}
 ): T {
+  return wrapByClassification(FACADE, obj, spec, options);
+}
+
+function wrapByClassification<T extends object>(
+  cls: BoundClass,
+  obj: T,
+  spec: ClassificationSpec,
+  options: ClassifiedWrapOptions
+): T {
   if (obj === null || typeof obj !== 'object') {
     throw new TypeError(
       `wrapSensitiveByClassification: expected a parsed object, received ${obj === null ? 'null' : typeof obj}`
@@ -480,7 +512,7 @@ export function wrapSensitiveByClassification<T extends object>(
     }
 
     const resolvedLabel = typeof label === 'function' ? label(path, key) : label;
-    const wrapped = new SensitiveString(value, klass, resolvedLabel, construction);
+    const wrapped = build(cls, value, klass, resolvedLabel, construction);
 
     if (Array.isArray(container)) {
       container[Number(entry)] = wrapped;
@@ -590,7 +622,7 @@ export function unwrapSensitiveByPath<T extends object>(
   for (const path of Object.keys(config)) {
     const value = getByPath(result, path);
 
-    if (value instanceof SensitiveString) {
+    if (value instanceof Sensitive) {
       const raw = value.reveal(effectiveCtx);
       setByPath(result, path, raw);
     } else if (Array.isArray(value)) {
@@ -648,7 +680,7 @@ export function validateSensitiveFieldConfig(
     // different fix. An array is the wrong shape only when something in it is.
     if (
       typeof value !== 'string' &&
-      !(value instanceof SensitiveString) &&
+      !(value instanceof Sensitive) &&
       !(Array.isArray(value) && isWrappableArray(value))
     ) {
       unwrappablePaths.push(path);
@@ -702,7 +734,7 @@ export function checkSensitiveFieldsWrapped(
     // values went out in the clear. A config that wrapped nothing was affirmed
     // by both of this module's report functions. An array is reported once,
     // under the declared path, if anything in it is not an instance.
-    if (!(value instanceof SensitiveString) && !(Array.isArray(value) && isWrappedArray(value))) {
+    if (!(value instanceof Sensitive) && !(Array.isArray(value) && isWrappedArray(value))) {
       unwrappedPaths.push(path);
     }
   }
@@ -711,4 +743,36 @@ export function checkSensitiveFieldsWrapped(
     allWrapped: unwrappedPaths.length === 0,
     unwrappedPaths,
   };
+}
+
+const FACADE: BoundClass = SensitiveString;
+
+/** The two wrapping functions made for a class by `wrapFor()`. */
+export interface WrapFor {
+  readonly wrapSensitiveByPath: <T extends object>(obj: T, config: SensitiveFieldConfig) => T;
+  readonly wrapSensitiveByClassification: <T extends object>(
+    obj: T,
+    spec: ClassificationSpec,
+    options?: ClassifiedWrapOptions
+  ) => T;
+}
+
+/**
+ * The wrapping functions made for a class: every value they wrap is built under
+ * `cls` with the base constructor alone. `wrapSensitiveByPath` and
+ * `wrapSensitiveByClassification` are the pair made for `SensitiveString`.
+ * The checks and `unwrapSensitiveByPath` build nothing, so they need no class.
+ */
+export function wrapFor(cls: BoundClass): WrapFor {
+  const bound = resolveBinding(cls).cls;
+
+  return Object.freeze({
+    wrapSensitiveByPath: <T extends object>(obj: T, config: SensitiveFieldConfig): T =>
+      wrapByPath(bound, obj, config),
+    wrapSensitiveByClassification: <T extends object>(
+      obj: T,
+      spec: ClassificationSpec,
+      options: ClassifiedWrapOptions = {}
+    ): T => wrapByClassification(bound, obj, spec, options),
+  });
 }

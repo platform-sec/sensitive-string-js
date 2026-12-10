@@ -15,7 +15,7 @@ import { inspect } from 'node:util';
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { observeRedactions } from '../redaction-observer.js';
 import { benchFloor, consume, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';
 

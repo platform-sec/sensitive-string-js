@@ -1,7 +1,7 @@
 import { getGlobalSingleton } from './global-state.js';
 import { SensitiveStringError } from './errors.js';
 import type { SensitivityClass } from './types.js';
-import type { SensitiveString } from './sensitive-string.js';
+import type { Sensitive } from './sensitive-string.js';
 
 /**
  * What this library can do about the plaintext already in the V8 heap, which
@@ -116,7 +116,7 @@ const DISABLED: ResolvedHygiene = Object.freeze({
  * The tracked value's type, loose on purpose: this module is imported by
  * `sensitive-string.ts`, so the only binding it may take from there is a type.
  */
-type TrackedValue = SensitiveString<SensitivityClass>;
+type TrackedValue = Sensitive<SensitivityClass>;
 
 interface HygieneGlobals {
   config: ResolvedHygiene;

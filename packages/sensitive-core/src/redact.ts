@@ -1,4 +1,4 @@
-import { SensitiveString, renderStructureRedaction } from './sensitive-string.js';
+import { Sensitive, renderStructureRedaction } from './sensitive-string.js';
 import type { SensitivityClass } from './types.js';
 import { carriesSerializedMarker, redactSerialized, serializedClass } from './serialized.js';
 import { assignOwn } from './own-property.js';
@@ -144,7 +144,7 @@ function redactWalk(obj: unknown, seen: WeakSet<object>): unknown {
   // `instanceof` through the prototype it forwards and then fails the brand
   // check: the private field is on the target, not the proxy. The marker
   // loses nothing, since the redaction is the whole of what the walk keeps.
-  if (obj instanceof SensitiveString) {
+  if (obj instanceof Sensitive) {
     return renderStructureRedaction(obj) ?? UNREADABLE;
   }
 
@@ -424,7 +424,7 @@ function containsWalk(obj: unknown, seen: WeakSet<object>): boolean {
     return true;
   }
 
-  if (obj instanceof SensitiveString || carriesSerializedMarker(obj)) {
+  if (obj instanceof Sensitive || carriesSerializedMarker(obj)) {
     return true;
   }
 
@@ -528,7 +528,7 @@ function classesWalk(
     return found;
   }
 
-  if (obj instanceof SensitiveString) {
+  if (obj instanceof Sensitive) {
     // Through a guard: a Proxy around an instance forwards the read, and a
     // hostile one may refuse it. Nothing to name then, as for any other object
     // that was never read.

@@ -24,14 +24,17 @@
 import { getCurrentRevealContext, withRevealContext } from './context.js';
 import { SensitiveStringError } from './errors.js';
 import { assignOwn } from './own-property.js';
-import { getRegisteredClasses, hasPolicy } from './policy.js';
 import { probeBuiltin, probeEntries, probeProperty, probeTag } from './probe.js';
 import { containsSensitive, sensitiveClassesIn } from './redact.js';
 import {
-  SensitiveString,
+  resolveBinding,
+  Sensitive,
   serializeSensitiveString,
   unshareableConstraints,
+  type BoundClass,
+  type PolicySource,
 } from './sensitive-string.js';
+import { SensitiveString } from './facade.js';
 import { ExpiredSensitiveValueError } from './ttl.js';
 import type {
   RevealContext,
@@ -72,7 +75,7 @@ export type WorkerTransport = 'clone' | 'json';
  * a caller most naturally writes.
  */
 export type SensitiveValues<T = Record<string, unknown>> = {
-  readonly [K in keyof T]: SensitiveString<SensitivityClass>;
+  readonly [K in keyof T]: Sensitive<SensitivityClass>;
 };
 
 /** The shape a payload defaults to when the caller claims none. */
@@ -412,8 +415,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A guard rather than a bare `instanceof`, which narrows to `SensitiveString<any>`. */
-function isInstance(value: unknown): value is SensitiveString<SensitivityClass> {
-  return value instanceof SensitiveString;
+function isInstance(value: unknown): value is Sensitive<SensitivityClass> {
+  return value instanceof Sensitive;
 }
 
 /** The audit field for a destination, from whatever the caller named it with. */
@@ -457,7 +460,7 @@ function requireTransport(transport: unknown): WorkerTransport {
  * a payload that silently carried it would be the accident this module exists
  * to prevent.
  */
-function requireValues(values: unknown): [string, SensitiveString<SensitivityClass>][] {
+function requireValues(values: unknown): [string, Sensitive<SensitivityClass>][] {
   if (!isPlainRecord(values)) {
     throw new TypeError(
       'toWorkerPayload: values must be a plain object of SensitiveString instances, received ' +
@@ -465,7 +468,7 @@ function requireValues(values: unknown): [string, SensitiveString<SensitivityCla
     );
   }
 
-  const entries: [string, SensitiveString<SensitivityClass>][] = [];
+  const entries: [string, Sensitive<SensitivityClass>][] = [];
 
   for (const key of Object.keys(values)) {
     const value = values[key];
@@ -930,7 +933,11 @@ function requireValueRecord(values: unknown): Record<string, unknown> {
  * the key. The class check is separate because its failure has its own error
  * and its own instruction.
  */
-function requireWireObject(entry: unknown, key: string): SerializedSensitiveString {
+function requireWireObject(
+  entry: unknown,
+  key: string,
+  policies: PolicySource
+): SerializedSensitiveString {
   if (!isPlainRecord(entry)) {
     throw new MalformedWorkerPayloadError(
       `values.${key} is ${describeKind(entry)}, not a serialized sensitive value`
@@ -955,8 +962,8 @@ function requireWireObject(entry: unknown, key: string): SerializedSensitiveStri
     );
   }
 
-  if (!hasPolicy(klass as SensitivityClass)) {
-    throw new UnregisteredClassError(key, klass, getRegisteredClasses());
+  if (!policies.hasPolicy(klass as SensitivityClass)) {
+    throw new UnregisteredClassError(key, klass, policies.classes());
   }
 
   return entry as unknown as SerializedSensitiveString;
@@ -1104,6 +1111,15 @@ export function fromWorkerPayload<T extends SensitiveValues<T>>(
   payload: unknown,
   options: FromWorkerPayloadOptions = {}
 ): ReceivedWorkerPayload<T> {
+  return receive<T>(FACADE, payload, options);
+}
+
+function receive<T extends SensitiveValues<T>>(
+  cls: BoundClass,
+  payload: unknown,
+  options: FromWorkerPayloadOptions
+): ReceivedWorkerPayload<T> {
+  const bound = resolveBinding(cls);
   const container = requirePayload(payload);
 
   if (container['consumed'] === true) {
@@ -1120,7 +1136,7 @@ export function fromWorkerPayload<T extends SensitiveValues<T>>(
 
   const entries: [string, SerializedSensitiveString][] = Object.keys(values).map((key) => [
     key,
-    requireWireObject(values[key], key),
+    requireWireObject(values[key], key, bound.binding),
   ]);
 
   const hook = resolveAuditHook(options.auditReveal, getCurrentRevealContext());
@@ -1130,13 +1146,13 @@ export function fromWorkerPayload<T extends SensitiveValues<T>>(
   }
 
   const carried = requireContext(container['context']);
-  const rebuilt: Record<string, SensitiveString<SensitivityClass>> = {};
+  const rebuilt: Record<string, Sensitive<SensitivityClass>> = {};
 
   for (const [key, wire] of entries) {
-    let value: SensitiveString<SensitivityClass>;
+    let value: Sensitive<SensitivityClass>;
 
     try {
-      value = SensitiveString.deserialize(wire);
+      value = deserializeUnder(bound.cls, wire);
     } catch (error) {
       // `deserialize()` describes the field, never the value, so its message
       // is safe to carry; what it lacks is the key.
@@ -1222,7 +1238,64 @@ export function withWorkerPayload<T extends SensitiveValues<T>, R = unknown>(
   options: FromWorkerPayloadOptions,
   fn: (values: T, data: unknown) => R
 ): R {
-  const received = fromWorkerPayload<T>(payload, options);
+  return receiveWithin(FACADE, payload, options, fn);
+}
+
+function receiveWithin<T extends SensitiveValues<T>, R>(
+  cls: BoundClass,
+  payload: unknown,
+  options: FromWorkerPayloadOptions,
+  fn: (values: T, data: unknown) => R
+): R {
+  const received = receive<T>(cls, payload, options);
 
   return withRevealContext(received.context, () => fn(received.values, received.data));
+}
+
+const FACADE: BoundClass = SensitiveString;
+
+/**
+ * Rebuild one value under a bound class. Every bound class inherits the base's
+ * `deserialize`, which builds under the class it is called on.
+ */
+function deserializeUnder(
+  cls: BoundClass,
+  wire: SerializedSensitiveString
+): Sensitive<SensitivityClass> {
+  return (cls as unknown as typeof Sensitive).deserialize(wire);
+}
+
+/** The receiving functions made for a class by `workerFor()`. */
+export interface WorkerFor {
+  readonly fromWorkerPayload: <T extends SensitiveValues<T>>(
+    payload: unknown,
+    options?: FromWorkerPayloadOptions
+  ) => ReceivedWorkerPayload<T>;
+  readonly withWorkerPayload: <T extends SensitiveValues<T>, R = unknown>(
+    payload: unknown,
+    options: FromWorkerPayloadOptions,
+    fn: (values: T, data: unknown) => R
+  ) => R;
+}
+
+/**
+ * The receiving side made for a class: every value is rebuilt under `cls`, and
+ * a class `cls`'s policies do not know is refused. `fromWorkerPayload` and
+ * `withWorkerPayload` are the pair made for `SensitiveString`. Sending builds
+ * nothing, so `toWorkerPayload` needs no class.
+ */
+export function workerFor(cls: BoundClass): WorkerFor {
+  const bound = resolveBinding(cls).cls;
+
+  return Object.freeze({
+    fromWorkerPayload: <T extends SensitiveValues<T>>(
+      payload: unknown,
+      options: FromWorkerPayloadOptions = {}
+    ): ReceivedWorkerPayload<T> => receive<T>(bound, payload, options),
+    withWorkerPayload: <T extends SensitiveValues<T>, R = unknown>(
+      payload: unknown,
+      options: FromWorkerPayloadOptions,
+      fn: (values: T, data: unknown) => R
+    ): R => receiveWithin(bound, payload, options, fn),
+  });
 }

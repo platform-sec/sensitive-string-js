@@ -441,6 +441,27 @@ function ownFile(): string | undefined {
 }
 
 /**
+ * Files whose frames sit between the gate's and the caller's, which a captured
+ * stack drops too: the facade's overrides, which run the base's members.
+ */
+const LIBRARY_FILES = new Set<string>();
+
+/**
+ * Mark the calling module's file as library code, so its frames are dropped
+ * from a captured stack when they follow the gate's. Called at module scope.
+ *
+ * @internal
+ */
+export function registerLibraryFile(): void {
+  // Line 1 is this function's own frame and line 2 is its caller's.
+  const file = frameFile(new Error().stack?.split('\n')[2]);
+
+  if (file !== undefined && file !== OWN_FILE) {
+    LIBRARY_FILES.add(file);
+  }
+}
+
+/**
  * The source file a stack frame names, or undefined when the frame has none.
  */
 function frameFile(frame: string | undefined): string | undefined {
@@ -450,18 +471,21 @@ function frameFile(frame: string | undefined): string | undefined {
 
   // `at name (/dir/file.js:12:3)`, `at /dir/file.js:12:3`, and the `file://`
   // form ESM produces. The two trailing numbers are the position, so whatever
-  // precedes them is the file, drive letter and all.
-  return /\(?((?:[A-Za-z]:)?[^()]+?):\d+:\d+\)?\s*$/.exec(frame)?.[1];
+  // precedes them is the file, drive letter and all. The `at` of the unnamed
+  // form is not part of it: a module's top level renders that way.
+  return /(?:\(|^\s*at\s+)((?:[A-Za-z]:)?[^()]+?):\d+:\d+\)?\s*$/.exec(frame)?.[1];
 }
 
 /**
  * Render a captured stack as the caller's frames alone.
  *
- * Two runs of frames sit above the caller: this module's, and those of whichever
- * module called into it, which is the raw-value gate. The gate's file is not
- * known here, so it is taken from the first frame that is not this module's and
- * its contiguous run is dropped with it. Both runs are library code by
- * construction, since nothing outside core calls in.
+ * Up to three runs of frames sit above the caller: this module's, those of
+ * whichever module called into it, which is the raw-value gate, and those of a
+ * file that registered itself through {@link registerLibraryFile}, which is the
+ * facade a caller usually calls through. The gate's file is not known here, so
+ * it is taken from the first frame that is not this module's and its contiguous
+ * run is dropped with it. All three are library code by construction, since
+ * nothing outside core calls in.
  *
  * A build that inlines this module and its caller into one file leaves nothing
  * after the filter, and the unfiltered frames are used instead: too much
@@ -486,6 +510,10 @@ function formatStack(stack: string | undefined): string {
       while (start < frames.length && frameFile(frames[start]) === gate) {
         start += 1;
       }
+    }
+
+    while (start < frames.length && LIBRARY_FILES.has(frameFile(frames[start]) ?? '')) {
+      start += 1;
     }
 
     if (start === frames.length) {

@@ -12,7 +12,7 @@ import type {
   RevealDetails,
 } from './types.js';
 import { constantTimeEquals, constantTimeEqualsBytes } from './compare.js';
-import { getPolicy, defaultCombineClasses, hasPolicy } from './policy.js';
+import { getPolicy, defaultCombineClasses, getRegisteredClasses, hasPolicy } from './policy.js';
 import { getCurrentRevealContext } from './context.js';
 import { isInsideRedaction, RevealDuringRedactionError } from './redaction-scope.js';
 import { SensitiveBsonError } from './bson.js';
@@ -127,7 +127,7 @@ function describeNonString(value: unknown): string {
     return String(value);
   }
 
-  if (value instanceof SensitiveString) {
+  if (value instanceof Sensitive) {
     return 'a SensitiveString';
   }
 
@@ -361,6 +361,83 @@ function boundStates(states: readonly SensitiveStringState[]): readonly Resolved
  */
 const DERIVED_CONSTRUCTION = Symbol('SensitiveString.derived');
 
+/**
+ * Where a class's values take their policies from. A value takes its class's
+ * binding once, at construction, from `new.target`, and keeps it.
+ */
+export interface PolicySource {
+  policyFor(klass: SensitivityClass): SensitivityPolicy;
+  hasPolicy(klass: SensitivityClass): boolean;
+  /** The classes a value may have, for an error that lists them. */
+  classes(): SensitivityClass[];
+}
+
+/** A class the package may build values with. */
+export type BoundClass = abstract new (...args: never[]) => Sensitive<SensitivityClass>;
+
+interface Bound {
+  readonly cls: BoundClass;
+  readonly binding: PolicySource;
+}
+
+const bindings = new WeakMap<object, Bound>();
+
+/**
+ * The process-wide registry, live: a policy registered later applies to a value
+ * built earlier. What the facade binds, and what the base class binds until
+ * step 2 of the split takes the registry out of it.
+ */
+export const REGISTRY_POLICIES: PolicySource = Object.freeze({
+  policyFor: (klass: SensitivityClass) => getPolicy(klass),
+  hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
+  classes: () => getRegisteredClasses(),
+});
+
+/**
+ * The base class's own binding. The same registry under an identity of its own,
+ * so a derivation that mixes a base value with a facade value is refused like
+ * any two bindings rather than quietly taking the first source's class.
+ */
+const BASE_POLICIES: PolicySource = Object.freeze({ ...REGISTRY_POLICIES });
+
+/**
+ * Bind a class: every value constructed with it as `new.target`, or with a
+ * subclass of it that is not bound itself, reads `binding`, and the package
+ * builds that value's derivatives and rebuilt copies with `cls` rather than with
+ * whatever subclass the caller used.
+ *
+ * Once per class: a binding that could be replaced would let a later import
+ * change which policies existing code builds values under.
+ */
+export function bindClass(cls: BoundClass, binding: PolicySource): void {
+  if (typeof cls !== 'function' || !(cls.prototype instanceof Sensitive)) {
+    throw new TypeError('bindClass: only a subclass of Sensitive can be bound');
+  }
+
+  if (bindings.has(cls)) {
+    throw new TypeError(`bindClass: ${cls.name || 'the class'} is already bound`);
+  }
+
+  bindings.set(cls, Object.freeze({ cls, binding }));
+}
+
+/** The nearest bound class at or above `target`, and its binding. */
+export function resolveBinding(target: object): Bound {
+  for (
+    let current: object | null = target;
+    current !== null;
+    current = Object.getPrototypeOf(current) as object | null
+  ) {
+    const bound = bindings.get(current);
+
+    if (bound !== undefined) {
+      return bound;
+    }
+  }
+
+  throw new TypeError('Sensitive: constructed through a class that does not extend Sensitive');
+}
+
 /** The slots `renew()` checks after the environment, in gate order. */
 const RENEWAL_SLOTS: readonly GuardSlot[] = [
   'environment',
@@ -388,8 +465,8 @@ export type DeriveSensitiveString = <D extends SensitivityClass>(
   value: string,
   klass: D,
   label: string | undefined,
-  sources: readonly SensitiveString<SensitivityClass>[]
-) => SensitiveString<D>;
+  sources: readonly Sensitive<SensitivityClass>[]
+) => Sensitive<D>;
 
 /**
  * Assigned once, from the static block at the end of the class body.
@@ -397,6 +474,20 @@ export type DeriveSensitiveString = <D extends SensitivityClass>(
  * @internal
  */
 export let deriveSensitiveString: DeriveSensitiveString;
+
+/**
+ * Refuse sources bound by different factories, or bound otherwise than
+ * `binding` when one is given. Run before any source is read, so a refused
+ * derivation neither audits nor charges a read it never makes.
+ *
+ * Assigned once, from the static block at the end of the class body.
+ *
+ * @internal
+ */
+export let requireOneBinding: (
+  sources: readonly Sensitive<SensitivityClass>[],
+  binding?: PolicySource
+) => void;
 
 /**
  * Package-internal serialization under a caller-described audit record.
@@ -410,7 +501,7 @@ export let deriveSensitiveString: DeriveSensitiveString;
  * @internal
  */
 export type SerializeSensitiveString = (
-  value: SensitiveString<SensitivityClass>,
+  value: Sensitive<SensitivityClass>,
   ctx: RevealContext | undefined,
   details: RevealDetails
 ) => SerializedSensitiveString;
@@ -432,7 +523,7 @@ export let serializeSensitiveString: SerializeSensitiveString;
  * @internal
  */
 export type UnshareableConstraints = (
-  value: SensitiveString<SensitivityClass>
+  value: Sensitive<SensitivityClass>
 ) => readonly (keyof SensitiveStringOptions)[];
 
 /**
@@ -471,17 +562,17 @@ export let renderStructureRedaction: RenderStructureRedaction;
  * `renewGuard`; assigned from the class's static block, like the bindings above.
  */
 export let renewGuard: (
-  value: SensitiveString<SensitivityClass>,
+  value: Sensitive<SensitivityClass>,
   guard: Guard,
   request: unknown,
   ctx: RevealContext | undefined
 ) => void;
 
 /** A value's guards, in gate order, each marked with whether the value owns it. */
-export let guardsOf: (value: SensitiveString<SensitivityClass>) => readonly GuardEntry[];
+export let guardsOf: (value: Sensitive<SensitivityClass>) => readonly GuardEntry[];
 
 /** A frozen copy of the policy a value is read under. */
-export let policyOf: (value: SensitiveString<SensitivityClass>) => Readonly<SensitivityPolicy>;
+export let policyOf: (value: Sensitive<SensitivityClass>) => Readonly<SensitivityPolicy>;
 
 /**
  * Secure wrapper for sensitive string data.
@@ -530,13 +621,13 @@ function isoDeadline(deadline: number): string {
   return iso;
 }
 
-export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
+export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   /**
    * The raw value, when this instance is not sealed. Using ES2022 #private for
    * true runtime encapsulation: this field is inaccessible outside the class,
    * even via reflection or type coercion.
    *
-   * `undefined` exactly when {@link SensitiveString.#box} is set. The two are
+   * `undefined` exactly when {@link Sensitive.#box} is set. The two are
    * never both present, and the one that is present is chosen once at
    * construction and never changes afterwards.
    */
@@ -607,6 +698,15 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   #guards: readonly ResolvedGuard[] = NO_RESOLVED_GUARDS;
 
   /**
+   * Where this value's policies come from, and the class the package builds its
+   * derivatives with. Taken from `new.target` at construction and never
+   * reassigned, so a later change to a prototype cannot move a value to another
+   * binding.
+   */
+  readonly #binding: PolicySource;
+  readonly #boundClass: BoundClass;
+
+  /**
    * This instance's own clear, epoch milliseconds, or `undefined`.
    *
    * Set on any instance, owner or derivative. The shared `clearedAt` beside it
@@ -659,6 +759,10 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
+    const bound = resolveBinding(new.target);
+    this.#binding = bound.binding;
+    this.#boundClass = bound.cls;
+
     this.#value = value;
     this.klass = klass;
     this.label = label;
@@ -698,7 +802,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
 
     const state: SensitiveStringState = {
       options: options ?? {},
-      expiry: planExpiry(options, klass, getPolicy(klass)),
+      expiry: planExpiry(options, klass, this.#binding.policyFor(klass)),
       reveals: 0,
       budget: planRevealBudget(options),
       revocation: planRevocation(options, label),
@@ -831,7 +935,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * Get the policy for this instance's sensitivity class.
    */
   private get policy(): SensitivityPolicy {
-    return getPolicy(this.klass);
+    return this.#binding.policyFor(this.klass);
   }
 
   /**
@@ -1177,20 +1281,54 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
+   * Two policy sets have no tighter-of-the-two to combine into, so a value
+   * derived from sources bound by two factories is refused, not given the first
+   * source's.
+   */
+  static #requireOneBinding(
+    sources: readonly Sensitive<SensitivityClass>[],
+    binding: PolicySource | undefined
+  ): void {
+    const first = sources[0];
+    const expected = binding ?? (first === undefined ? undefined : first.#binding);
+
+    for (const source of sources) {
+      if (source.#binding !== expected) {
+        throw new TypeError(
+          'Sensitive: cannot derive one value from values bound by two different factories'
+        );
+      }
+    }
+  }
+
+  /**
    * Construct a derived instance while retaining every source state object.
    */
   static #derived<D extends SensitivityClass>(
     value: string,
     klass: D,
     label: string | undefined,
-    sources: readonly SensitiveString<SensitivityClass>[]
-  ): SensitiveString<D> {
-    const derived = new SensitiveString(
-      value,
-      klass,
-      label,
-      DERIVED_CONSTRUCTION as unknown as SensitiveStringOptions
-    );
+    sources: readonly Sensitive<SensitivityClass>[]
+  ): Sensitive<D> {
+    const first = sources[0];
+
+    if (first === undefined) {
+      throw new TypeError('Sensitive: a derived value needs at least one source');
+    }
+
+    // Checked again here, after the callers that check before reading, so a
+    // deriving method added later cannot skip it.
+    Sensitive.#requireOneBinding(sources, first.#binding);
+
+    // Built with the base constructor alone, under the sources' bound class: a
+    // subclass constructor would fix its own class, label or options and lose
+    // the derived construction below, which is what makes a derivative share
+    // its sources' state and refuse renewal.
+    const derived = Reflect.construct(
+      Sensitive,
+      [value, klass, label, DERIVED_CONSTRUCTION],
+      first.#boundClass
+    ) as Sensitive<D>;
     // Rule R2's tighten-only principle applied to a storage decision, and the
     // bypass it exists to close is exact: without this, `secret.map(v => v)` on
     // a sealed value would hand back a well-formed instance holding the same
@@ -1242,16 +1380,21 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   }
 
   static {
+    bindings.set(this, Object.freeze({ cls: this, binding: BASE_POLICIES }));
+
     // The private access is deferred to call time on purpose. A CommonJS emit
     // rewrites the class name inside the class body to a temporary that is only
     // assigned once the class definition completes, so reading `#derived` here
     // would fail the brand check.
     deriveSensitiveString = (value, klass, label, sources) =>
-      SensitiveString.#derived(value, klass, label, sources);
+      Sensitive.#derived(value, klass, label, sources);
+    requireOneBinding = (sources, binding) => {
+      Sensitive.#requireOneBinding(sources, binding);
+    };
     serializeSensitiveString = (value, ctx, details) => value.#serialize(ctx, details);
     renderStructureRedaction = (value) => {
       try {
-        return (value as SensitiveString<SensitivityClass>).#render('structure');
+        return (value as Sensitive<SensitivityClass>).#render('structure');
       } catch {
         return undefined;
       }
@@ -1331,9 +1474,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   /**
    * Apply an audited transformation and retain this instance's shared state.
    */
-  #transform(transform: (value: string) => string, ctx?: RevealContext): SensitiveString<C> {
+  #transform(transform: (value: string) => string, ctx?: RevealContext): Sensitive<C> {
     const value = this.#readRawValue('expose', ctx);
-    return SensitiveString.#derived(transform(value), this.klass, this.label, [this]);
+    return Sensitive.#derived(transform(value), this.klass, this.label, [this]);
   }
 
   /**
@@ -1449,7 +1592,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @throws RevealLimitExceededError If `maxReveals` has been reached.
    * @throws RevealRateLimitError If `maxRevealsPerWindow` has been reached within the window.
    */
-  reveal(ctx?: RevealContext): string {
+  reveal(ctx: RevealContext | undefined): string {
     return this.#readRawValue('expose', ctx);
   }
 
@@ -1488,7 +1631,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * }
    * ```
    */
-  revealBytes(ctx?: RevealContext): Buffer {
+  revealBytes(ctx: RevealContext | undefined): Buffer {
     return this.#readRawBytes('expose', ctx);
   }
 
@@ -1554,7 +1697,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * email.mask({ strategy: 'email' }); // 'j***@e******.com'
    * ```
    */
-  mask(options: MaskOptions = {}, ctx?: RevealContext): string {
+  mask(options: MaskOptions = {}, ctx: RevealContext | undefined): string {
     const policy = this.policy;
 
     if (!(policy.allowMask ?? this.klass === 'sensitive')) {
@@ -1628,8 +1771,8 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   hash(
     algorithm: HashAlgorithm,
     options: HashOptions = {},
-    ctx?: RevealContext
-  ): SensitiveString<'credential'> {
+    ctx: RevealContext | undefined
+  ): Sensitive<'credential'> {
     this.#requireHashingAllowed('hash');
 
     // Options are validated before the value is read, so a rejected call leaves
@@ -1637,12 +1780,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     const plan = planHash('hash', algorithm, options);
     const value = this.#readRawValue('expose', ctx, hashAuditDetails(plan));
 
-    return SensitiveString.#derived(
-      applyHash(value, plan),
-      'credential',
-      hashLabel(this.label, 'hash'),
-      [this]
-    );
+    return Sensitive.#derived(applyHash(value, plan), 'credential', hashLabel(this.label, 'hash'), [
+      this,
+    ]);
   }
 
   /**
@@ -1677,28 +1817,27 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    */
   hmac(
     algorithm: HashAlgorithm,
-    key: string | Uint8Array | SensitiveString<SensitivityClass>,
+    key: string | Uint8Array | Sensitive<SensitivityClass>,
     options: HmacOptions = {},
-    ctx?: RevealContext
-  ): SensitiveString<'credential'> {
+    ctx: RevealContext | undefined
+  ): Sensitive<'credential'> {
     this.#requireHashingAllowed('hmac');
 
     const plan = planHash('hmac', algorithm, options);
-    const details = hmacAuditDetails(plan, key instanceof SensitiveString);
+    const details = hmacAuditDetails(plan, key instanceof Sensitive);
 
     // The key is read and measured before the value is, which is the one place
     // this class puts an argument ahead of its receiver. A key below the floor
     // is a call that will not produce a digest, and refusing it after the
     // receiver had been read would charge an exposure for nothing.
     const keyBytes = requireHmacKey(
-      key instanceof SensitiveString ? key.#readRawValue('expose', ctx, details) : key
+      key instanceof Sensitive ? key.#readRawValue('expose', ctx, details) : key
     );
     const value = this.#readRawValue('expose', ctx, details);
 
-    const sources: SensitiveString<SensitivityClass>[] =
-      key instanceof SensitiveString ? [this, key] : [this];
+    const sources: Sensitive<SensitivityClass>[] = key instanceof Sensitive ? [this, key] : [this];
 
-    return SensitiveString.#derived(
+    return Sensitive.#derived(
       applyHmac(value, keyBytes, plan),
       'credential',
       hashLabel(this.label, 'hmac'),
@@ -2211,16 +2350,16 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * value of 8 bytes costs what one of 55 costs. See `compare.ts` for why that
    * needs more than `timingSafeEqual` alone, and for what it still leaves.
    */
-  equals(other: string | SensitiveString<SensitivityClass>, ctx?: RevealContext): boolean {
-    if (this.#box !== undefined || (other instanceof SensitiveString && other.#box !== undefined)) {
+  equals(other: string | Sensitive<SensitivityClass>, ctx: RevealContext | undefined): boolean {
+    if (this.#box !== undefined || (other instanceof Sensitive && other.#box !== undefined)) {
       return this.#equalsBytes(other, ctx);
     }
 
     const value = this.#readRawValue('compare', ctx);
-    const rawOther = other instanceof SensitiveString ? other.#readRawValue('compare', ctx) : other;
+    const rawOther = other instanceof Sensitive ? other.#readRawValue('compare', ctx) : other;
     const constantTime =
       this.policy.requireConstantTimeEquals === true ||
-      (other instanceof SensitiveString && other.policy.requireConstantTimeEquals === true);
+      (other instanceof Sensitive && other.policy.requireConstantTimeEquals === true);
 
     if (constantTime) {
       return constantTimeEquals(value, rawOther);
@@ -2246,12 +2385,12 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * asymmetry. The unsealed path above is untouched, so nothing changes for a
    * caller who did not opt in.
    */
-  #equalsBytes(other: string | SensitiveString<SensitivityClass>, ctx?: RevealContext): boolean {
+  #equalsBytes(other: string | Sensitive<SensitivityClass>, ctx?: RevealContext): boolean {
     const mine = this.#readRawBytes('compare', ctx);
     let theirs: Buffer | undefined;
 
     try {
-      if (other instanceof SensitiveString) {
+      if (other instanceof Sensitive) {
         theirs = other.#readRawBytes('compare', ctx);
       } else if (typeof other === 'string') {
         theirs = Buffer.from(other, 'utf8');
@@ -2290,14 +2429,17 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param ctx - Audit context for raw-value access.
    */
   concat<D extends SensitivityClass>(
-    other: string | SensitiveString<D>,
-    ctx?: RevealContext
-  ): SensitiveString<SensitivityClass> {
+    other: string | Sensitive<D>,
+    ctx: RevealContext | undefined
+  ): Sensitive<SensitivityClass> {
+    if (other instanceof Sensitive) {
+      Sensitive.#requireOneBinding([this, other], this.#binding);
+    }
+
     const value = this.#readRawValue('expose', ctx);
-    const rawOther = other instanceof SensitiveString ? other.#readRawValue('expose', ctx) : other;
-    const otherClass: SensitivityClass =
-      other instanceof SensitiveString ? other.klass : 'sensitive';
-    const otherLabel = other instanceof SensitiveString ? other.label : undefined;
+    const rawOther = other instanceof Sensitive ? other.#readRawValue('expose', ctx) : other;
+    const otherClass: SensitivityClass = other instanceof Sensitive ? other.klass : 'sensitive';
+    const otherLabel = other instanceof Sensitive ? other.label : undefined;
 
     const combinedClass = this.policy.combineClasses
       ? this.policy.combineClasses(this.klass, otherClass)
@@ -2307,10 +2449,10 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     const combinedLabel =
       this.label && otherLabel ? `${this.label}/${otherLabel}` : (this.label ?? otherLabel);
 
-    const sources: SensitiveString<SensitivityClass>[] =
-      other instanceof SensitiveString ? [this, other] : [this];
+    const sources: Sensitive<SensitivityClass>[] =
+      other instanceof Sensitive ? [this, other] : [this];
 
-    return SensitiveString.#derived(value + rawOther, combinedClass, combinedLabel, sources);
+    return Sensitive.#derived(value + rawOther, combinedClass, combinedLabel, sources);
   }
 
   /**
@@ -2363,7 +2505,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param ctx - Audit context.
    * @throws If policy checking fails (e.g., context required but not provided).
    */
-  substring(start: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
+  substring(start: number, end: number | undefined, ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.substring(start, end), ctx);
   }
 
@@ -2372,7 +2514,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    *
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  trim(ctx?: RevealContext): SensitiveString<C> {
+  trim(ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.trim(), ctx);
   }
 
@@ -2381,7 +2523,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    *
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  trimStart(ctx?: RevealContext): SensitiveString<C> {
+  trimStart(ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.trimStart(), ctx);
   }
 
@@ -2390,7 +2532,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    *
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  trimEnd(ctx?: RevealContext): SensitiveString<C> {
+  trimEnd(ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.trimEnd(), ctx);
   }
 
@@ -2399,7 +2541,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    *
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  toLowerCase(ctx?: RevealContext): SensitiveString<C> {
+  toLowerCase(ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.toLowerCase(), ctx);
   }
 
@@ -2408,7 +2550,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    *
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  toUpperCase(ctx?: RevealContext): SensitiveString<C> {
+  toUpperCase(ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.toUpperCase(), ctx);
   }
 
@@ -2419,7 +2561,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param padString - String used for padding.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  padStart(targetLength: number, padString?: string, ctx?: RevealContext): SensitiveString<C> {
+  padStart(
+    targetLength: number,
+    padString: string | undefined,
+    ctx: RevealContext | undefined
+  ): Sensitive<C> {
     return this.#transform((value) => value.padStart(targetLength, padString), ctx);
   }
 
@@ -2430,7 +2576,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param padString - String used for padding.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  padEnd(targetLength: number, padString?: string, ctx?: RevealContext): SensitiveString<C> {
+  padEnd(
+    targetLength: number,
+    padString: string | undefined,
+    ctx: RevealContext | undefined
+  ): Sensitive<C> {
     return this.#transform((value) => value.padEnd(targetLength, padString), ctx);
   }
 
@@ -2441,7 +2591,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param end - Optional exclusive end index.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  slice(start?: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
+  slice(
+    start: number | undefined,
+    end: number | undefined,
+    ctx: RevealContext | undefined
+  ): Sensitive<C> {
     return this.#transform((value) => value.slice(start, end), ctx);
   }
 
@@ -2455,7 +2609,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param position - Position at which to begin searching.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  startsWith(searchString: string, position?: number, ctx?: RevealContext): boolean {
+  startsWith(
+    searchString: string,
+    position: number | undefined,
+    ctx: RevealContext | undefined
+  ): boolean {
     return this.#readPartialQueryValue(ctx).startsWith(searchString, position);
   }
 
@@ -2466,7 +2624,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param endPosition - End position to use for the search.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  endsWith(searchString: string, endPosition?: number, ctx?: RevealContext): boolean {
+  endsWith(
+    searchString: string,
+    endPosition: number | undefined,
+    ctx: RevealContext | undefined
+  ): boolean {
     return this.#readPartialQueryValue(ctx).endsWith(searchString, endPosition);
   }
 
@@ -2477,7 +2639,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param position - Position at which to begin searching.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  includes(searchString: string, position?: number, ctx?: RevealContext): boolean {
+  includes(
+    searchString: string,
+    position: number | undefined,
+    ctx: RevealContext | undefined
+  ): boolean {
     return this.#readPartialQueryValue(ctx).includes(searchString, position);
   }
 
@@ -2488,7 +2654,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param position - Position at which to begin searching.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  indexOf(searchString: string, position?: number, ctx?: RevealContext): number {
+  indexOf(
+    searchString: string,
+    position: number | undefined,
+    ctx: RevealContext | undefined
+  ): number {
     return this.#readPartialQueryValue(ctx).indexOf(searchString, position);
   }
 
@@ -2499,7 +2669,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param position - Position at which to begin searching backward.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  lastIndexOf(searchString: string, position?: number, ctx?: RevealContext): number {
+  lastIndexOf(
+    searchString: string,
+    position: number | undefined,
+    ctx: RevealContext | undefined
+  ): number {
     return this.#readPartialQueryValue(ctx).lastIndexOf(searchString, position);
   }
 
@@ -2512,7 +2686,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param pattern - Regular expression to test.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  test(pattern: RegExp, ctx?: RevealContext): boolean {
+  test(pattern: RegExp, ctx: RevealContext | undefined): boolean {
     const regex = snapshotRegExp(pattern, 'SensitiveString.test');
     return regex.test(this.#readPartialQueryValue(ctx));
   }
@@ -2525,7 +2699,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param pattern - Regular expression to search for.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  search(pattern: RegExp, ctx?: RevealContext): number {
+  search(pattern: RegExp, ctx: RevealContext | undefined): number {
     const regex = snapshotRegExp(pattern, 'SensitiveString.search');
     return this.#readPartialQueryValue(ctx).search(regex);
   }
@@ -2539,7 +2713,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param pattern - Regular expression to match.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null {
+  match(pattern: RegExp, ctx: RevealContext | undefined): Sensitive<C>[] | null {
     const regex = snapshotRegExp(pattern, 'SensitiveString.match');
     const matches = this.#readRawValue('expose', ctx).match(regex);
 
@@ -2549,7 +2723,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
 
     return matches
       .filter((match): match is string => match !== undefined)
-      .map((match) => SensitiveString.#derived(match, this.klass, this.label, [this]));
+      .map((match) => Sensitive.#derived(match, this.klass, this.label, [this]));
   }
 
   /**
@@ -2561,7 +2735,10 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param pattern - Regular expression containing optional named groups.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  matchGroups(pattern: RegExp, ctx?: RevealContext): Record<string, SensitiveString<C>> | null {
+  matchGroups(
+    pattern: RegExp,
+    ctx: RevealContext | undefined
+  ): Record<string, Sensitive<C>> | null {
     const regex = snapshotRegExp(pattern, 'SensitiveString.matchGroups');
     const match = regex.exec(this.#readRawValue('expose', ctx));
 
@@ -2569,7 +2746,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
       return null;
     }
 
-    const groups = Object.create(null) as Record<string, SensitiveString<C>>;
+    const groups = Object.create(null) as Record<string, Sensitive<C>>;
 
     for (const [group, value] of Object.entries(match.groups ?? {})) {
       if (value === undefined) {
@@ -2578,7 +2755,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
 
       const label = this.label !== undefined ? `${this.label}:${group}` : group;
       Object.defineProperty(groups, group, {
-        value: SensitiveString.#derived(value, this.klass, label, [this]),
+        value: Sensitive.#derived(value, this.klass, label, [this]),
         enumerable: true,
         configurable: true,
         writable: true,
@@ -2597,7 +2774,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param pattern - Global regular expression to match.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  matchAll(pattern: RegExp, ctx?: RevealContext): IterableIterator<SensitiveString<C>[]> {
+  matchAll(pattern: RegExp, ctx: RevealContext | undefined): IterableIterator<Sensitive<C>[]> {
     const regex = snapshotRegExp(pattern, 'SensitiveString.matchAll');
 
     if (!regex.global) {
@@ -2605,12 +2782,12 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     }
 
     const matches = this.#readRawValue('expose', ctx).matchAll(regex);
-    const protect = (match: RegExpMatchArray): SensitiveString<C>[] =>
+    const protect = (match: RegExpMatchArray): Sensitive<C>[] =>
       match
         .filter((part): part is string => part !== undefined)
-        .map((part) => SensitiveString.#derived(part, this.klass, this.label, [this]));
+        .map((part) => Sensitive.#derived(part, this.klass, this.label, [this]));
 
-    return (function* protectedMatches(): IterableIterator<SensitiveString<C>[]> {
+    return (function* protectedMatches(): IterableIterator<Sensitive<C>[]> {
       for (const match of matches) {
         yield protect(match);
       }
@@ -2624,7 +2801,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param limit - Maximum number of results.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  split(separator: string | RegExp, limit?: number, ctx?: RevealContext): SensitiveString<C>[] {
+  split(
+    separator: string | RegExp,
+    limit: number | undefined,
+    ctx: RevealContext | undefined
+  ): Sensitive<C>[] {
     const safeSeparator =
       typeof separator === 'string'
         ? separator
@@ -2632,7 +2813,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     const value = this.#readRawValue('expose', ctx);
     return value
       .split(safeSeparator, limit)
-      .map((part) => SensitiveString.#derived(part, this.klass, this.label, [this]));
+      .map((part) => Sensitive.#derived(part, this.klass, this.label, [this]));
   }
 
   /**
@@ -2648,8 +2829,8 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   replace(
     searchValue: string | RegExp,
     replaceValue: string,
-    ctx?: RevealContext
-  ): SensitiveString<C> {
+    ctx: RevealContext | undefined
+  ): Sensitive<C> {
     if (typeof replaceValue !== 'string') {
       throw new TypeError('SensitiveString replacement value must be a string');
     }
@@ -2674,8 +2855,8 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   replaceAll(
     searchValue: string | RegExp,
     replaceValue: string,
-    ctx?: RevealContext
-  ): SensitiveString<C> {
+    ctx: RevealContext | undefined
+  ): Sensitive<C> {
     if (typeof replaceValue !== 'string') {
       throw new TypeError('SensitiveString replacement value must be a string');
     }
@@ -2700,7 +2881,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param index - Zero-based character index.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  charAt(index: number, ctx?: RevealContext): SensitiveString<C> {
+  charAt(index: number, ctx: RevealContext | undefined): Sensitive<C> {
     return this.#transform((value) => value.charAt(index), ctx);
   }
 
@@ -2710,11 +2891,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @param index - Character index. Negative indices count from the end.
    * @param ctx - Optional reveal context for authorization and auditing.
    */
-  at(index: number, ctx?: RevealContext): SensitiveString<C> | undefined {
+  at(index: number, ctx: RevealContext | undefined): Sensitive<C> | undefined {
     const value = this.#readRawValue('expose', ctx).at(index);
     return value === undefined
       ? undefined
-      : SensitiveString.#derived(value, this.klass, this.label, [this]);
+      : Sensitive.#derived(value, this.klass, this.label, [this]);
   }
 
   /**
@@ -2752,7 +2933,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @throws DestinationRestrictedError If the context names no destination the value allows.
    * @throws UnserializableRestrictionError If the value carries a custom restriction.
    */
-  serialize(ctx?: RevealContext): SerializedSensitiveString {
+  serialize(ctx: RevealContext | undefined): SerializedSensitiveString {
     return this.#serialize(ctx, REVEAL_AUDIT_DETAILS);
   }
 
@@ -2815,7 +2996,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @throws If the serialized form is invalid or missing required fields.
    * @throws If the klass is not a registered sensitivity class.
    */
-  static deserialize<C extends SensitivityClass>(serialized: unknown): SensitiveString<C> {
+  static deserialize<C extends SensitivityClass>(serialized: unknown): Sensitive<C> {
     // Type guard for runtime validation of untrusted data
     if (
       typeof serialized !== 'object' ||
@@ -2833,7 +3014,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     }
 
     // Validate that klass is a registered sensitivity class
-    if (!hasPolicy(serialized.klass as SensitivityClass)) {
+    const bound = resolveBinding(this);
+
+    if (!bound.binding.hasPolicy(serialized.klass as SensitivityClass)) {
       throw new Error(
         `Invalid SerializedSensitiveString: unknown sensitivity class '${serialized.klass}'`
       );
@@ -2850,14 +3033,13 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     const label =
       'label' in serialized && typeof serialized.label === 'string' ? serialized.label : undefined;
 
-    const value = new SensitiveString<C>(
-      serialized.value,
-      serialized.klass as C,
-      label,
-      SensitiveString.#deserializeOptions(serialized)
-    );
+    const value = Reflect.construct(
+      Sensitive,
+      [serialized.value, serialized.klass, label, Sensitive.#deserializeOptions(serialized)],
+      bound.cls
+    ) as Sensitive<C>;
 
-    const revoked = SensitiveString.#deserializeRevocation(serialized);
+    const revoked = Sensitive.#deserializeRevocation(serialized);
 
     if (revoked !== undefined) {
       revokeStates(value.#states, revoked, 'wire');
@@ -2999,7 +3181,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     klass: C,
     label?: string,
     options?: SensitiveStringOptions
-  ): SensitiveString<C> {
+  ): Sensitive<C> {
     if (!Buffer.isBuffer(bytes)) {
       throw new TypeError(
         `SensitiveString.fromBuffer expects a Buffer; received ${describeNonString(bytes)}`
@@ -3032,14 +3214,21 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     // process pays one permanent plaintext copy in process memory for the
     // rendering it asked for. Documented above, and it is the one case where
     // this method cannot keep its whole promise.
-    const rendered = redactionReadsValue(getPolicy(klass)) ? bytes.toString('utf8') : '';
+    const bound = resolveBinding(this);
+    const rendered = redactionReadsValue(bound.binding.policyFor(klass))
+      ? bytes.toString('utf8')
+      : '';
 
     try {
       // Constructed empty and sealed afterwards from the caller's bytes. The
       // constructor takes a string, so passing the value through it is the one
       // thing this method may not do; `sealed: false` here keeps it from
       // sealing the empty string on the way past.
-      const instance = new SensitiveString('', klass, label, { ...options, sealed: false });
+      const instance = Reflect.construct(
+        Sensitive,
+        ['', klass, label, { ...options, sealed: false }],
+        bound.cls
+      ) as Sensitive<C>;
 
       instance.#sealFromBytes(bytes, codeUnits, rendered);
       return instance;
@@ -3053,11 +3242,15 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
     klass: C,
     label?: string,
     options?: SensitiveStringOptions
-  ): SensitiveString<C> | null {
+  ): Sensitive<C> | null {
     if (value == null || value === '') {
       return null;
     }
-    return new SensitiveString(value, klass, label, options);
+    return Reflect.construct(
+      Sensitive,
+      [value, klass, label, options],
+      resolveBinding(this).cls
+    ) as Sensitive<C>;
   }
 
   /**
@@ -3069,9 +3262,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    * @returns A new SensitiveString with the transformed value, preserving class and label
    * @throws If policy checking fails (e.g., context required but not provided).
    */
-  map(fn: (value: string) => string, ctx?: RevealContext): SensitiveString<C> {
+  map(fn: (value: string) => string, ctx: RevealContext | undefined): Sensitive<C> {
     const value = this.#readRawValue('expose', ctx);
-    return SensitiveString.#derived(fn(value), this.klass, this.label, [this]);
+    return Sensitive.#derived(fn(value), this.klass, this.label, [this]);
   }
 
   /**
@@ -3089,10 +3282,10 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> {
    */
   reclassify<D extends SensitivityClass>(
     newKlass: D,
-    newLabel?: string,
-    ctx?: RevealContext
-  ): SensitiveString<D> {
+    newLabel: string | undefined,
+    ctx: RevealContext | undefined
+  ): Sensitive<D> {
     const value = this.#readRawValue('expose', ctx);
-    return SensitiveString.#derived(value, newKlass, newLabel ?? this.label, [this]);
+    return Sensitive.#derived(value, newKlass, newLabel ?? this.label, [this]);
   }
 }

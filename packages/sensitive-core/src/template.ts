@@ -1,7 +1,15 @@
 import type { RevealContext, SensitivityClass } from './types.js';
 import { SENSITIVITY_PRECEDENCE } from './types.js';
-import { deriveSensitiveString, SensitiveString } from './sensitive-string.js';
-import { defaultCombineClasses, getPolicy } from './policy.js';
+import {
+  deriveSensitiveString,
+  requireOneBinding,
+  resolveBinding,
+  Sensitive,
+  type BoundClass,
+  type PolicySource,
+} from './sensitive-string.js';
+import { SensitiveString } from './facade.js';
+import { defaultCombineClasses } from './policy.js';
 
 /**
  * `instanceof SensitiveString` narrows to `SensitiveString<any>`, because the
@@ -9,8 +17,8 @@ import { defaultCombineClasses, getPolicy } from './policy.js';
  * which one. The predicate names the union instead, so nothing downstream of
  * the narrowing is typed `any`.
  */
-function isSensitiveString(value: unknown): value is SensitiveString<SensitivityClass> {
-  return value instanceof SensitiveString;
+function isSensitiveString(value: unknown): value is Sensitive<SensitivityClass> {
+  return value instanceof Sensitive;
 }
 
 /**
@@ -21,7 +29,7 @@ function isSensitiveString(value: unknown): value is SensitiveString<Sensitivity
  * `'[object Object]'` in a protected value, and coercing an arbitrary object
  * would hand the template an attacker-controlled `toString()`.
  */
-export type TemplateValue = string | number | boolean | SensitiveString<SensitivityClass>;
+export type TemplateValue = string | number | boolean | Sensitive<SensitivityClass>;
 
 /**
  * Options for the configured form of {@link sensitiveTemplate}.
@@ -42,6 +50,22 @@ export type SensitiveTemplateTag<K extends SensitivityClass = SensitivityClass> 
   strings: TemplateStringsArray,
   ...values: TemplateValue[]
 ) => SensitiveString<K>;
+
+/** The facade's template tag: `sensitiveTemplate` and `st`. */
+export interface SensitiveTemplate {
+  (strings: TemplateStringsArray, ...values: TemplateValue[]): SensitiveString<SensitivityClass>;
+  <K extends SensitivityClass = SensitivityClass>(
+    options: SensitiveTemplateOptions<K>
+  ): SensitiveTemplateTag<K>;
+}
+
+/** A template tag made for a class by `templateFor()`. */
+export interface TemplateFor {
+  (strings: TemplateStringsArray, ...values: TemplateValue[]): Sensitive<SensitivityClass>;
+  <K extends SensitivityClass = SensitivityClass>(
+    options: SensitiveTemplateOptions<K>
+  ): (strings: TemplateStringsArray, ...values: TemplateValue[]) => Sensitive<K>;
+}
 
 /**
  * Describe a rejected value without disclosing it.
@@ -70,9 +94,13 @@ function isCoercible(value: unknown): value is string | number | boolean {
  * Combine two classes with the rule concat() uses: the accumulated class's
  * policy decides, and the precedence order applies when it has no opinion.
  */
-function combine(accumulated: SensitivityClass, next: SensitivityClass): SensitivityClass {
+function combine(
+  policies: PolicySource,
+  accumulated: SensitivityClass,
+  next: SensitivityClass
+): SensitivityClass {
   return (
-    getPolicy(accumulated).combineClasses?.(accumulated, next) ??
+    policies.policyFor(accumulated).combineClasses?.(accumulated, next) ??
     defaultCombineClasses(accumulated, next)
   );
 }
@@ -82,7 +110,7 @@ function combine(accumulated: SensitivityClass, next: SensitivityClass): Sensiti
  */
 interface TemplatePlan {
   readonly klass: SensitivityClass;
-  readonly sources: readonly SensitiveString<SensitivityClass>[];
+  readonly sources: readonly Sensitive<SensitivityClass>[];
   readonly parts: readonly string[];
 }
 
@@ -95,6 +123,7 @@ interface TemplatePlan {
  * never built.
  */
 function planTemplate(
+  policies: PolicySource,
   strings: TemplateStringsArray,
   values: readonly unknown[],
   options: SensitiveTemplateOptions
@@ -130,11 +159,11 @@ function planTemplate(
   });
 
   let klass: SensitivityClass = 'sensitive';
-  const sources: SensitiveString<SensitivityClass>[] = [];
+  const sources: Sensitive<SensitivityClass>[] = [];
 
   values.forEach((value, index) => {
     if (isSensitiveString(value)) {
-      klass = combine(klass, value.klass);
+      klass = combine(policies, klass, value.klass);
       sources.push(value);
       return;
     }
@@ -184,11 +213,19 @@ function planTemplate(
  * Plan the template, then reveal and assemble the protected result.
  */
 function buildTemplate(
+  cls: BoundClass,
   strings: TemplateStringsArray,
   values: readonly unknown[],
   options: SensitiveTemplateOptions
-): SensitiveString<SensitivityClass> {
-  const plan = planTemplate(strings, values, options);
+): Sensitive<SensitivityClass> {
+  const { binding } = resolveBinding(cls);
+  const plan = planTemplate(binding, strings, values, options);
+
+  // Before any interpolation is revealed: a template whose values were bound by
+  // another factory has no policies to combine under, and refusing it after the
+  // reveals would have audited and charged reads it never used.
+  requireOneBinding(plan.sources, binding);
+
   const assembled: string[] = [];
 
   plan.parts.forEach((part, index) => {
@@ -199,7 +236,7 @@ function buildTemplate(
       assembled.push(
         // reveal() authorizes and audits the read; a denial throws before the
         // result exists.
-        value instanceof SensitiveString ? value.reveal(options.ctx) : String(value)
+        value instanceof Sensitive ? value.reveal(options.ctx) : String(value)
       );
     }
   });
@@ -209,7 +246,11 @@ function buildTemplate(
   // With no protected interpolations there is nothing to inherit, so the result
   // is a new value rather than a derivative of one.
   return plan.sources.length === 0
-    ? new SensitiveString(value, plan.klass, options.label)
+    ? (Reflect.construct(
+        Sensitive,
+        [value, plan.klass, options.label],
+        cls
+      ) as Sensitive<SensitivityClass>)
     : deriveSensitiveString(value, plan.klass, options.label, plan.sources);
 }
 
@@ -218,6 +259,46 @@ function buildTemplate(
  */
 function isTemplateStringsArray(value: unknown): value is TemplateStringsArray {
   return Array.isArray(value) && 'raw' in value;
+}
+
+/**
+ * Make the template tag for a class: a value with no sensitive interpolation is
+ * built under `cls`, and its class combination reads `cls`'s policies. A value
+ * with one is derived from what it interpolates, under their class.
+ *
+ * A tagged template cannot take the class as an argument, so the tag is made
+ * for one. `sensitiveTemplate` and `st` are the tag made for `SensitiveString`.
+ */
+export function templateFor(cls: BoundClass): TemplateFor {
+  // The bound class, not a subclass of it, so a subclass constructor never runs
+  // for a value the package builds.
+  const bound = resolveBinding(cls).cls;
+
+  function tag(
+    stringsOrOptions: TemplateStringsArray | SensitiveTemplateOptions,
+    ...values: TemplateValue[]
+  ):
+    | Sensitive<SensitivityClass>
+    | ((strings: TemplateStringsArray, ...values: TemplateValue[]) => Sensitive<SensitivityClass>) {
+    if (isTemplateStringsArray(stringsOrOptions)) {
+      return buildTemplate(bound, stringsOrOptions, values, {});
+    }
+
+    // Without this the caller receives a tag function that fails later, inside a
+    // template that looks correct at the call site.
+    const candidate: unknown = stringsOrOptions;
+    if (candidate === null || typeof candidate !== 'object') {
+      throw new TypeError(
+        'sensitiveTemplate: expected a template literal or an options object, received ' +
+          describeType(candidate)
+      );
+    }
+
+    const options = stringsOrOptions;
+    return (strings, ...interpolations) => buildTemplate(bound, strings, interpolations, options);
+  }
+
+  return tag as TemplateFor;
 }
 
 /**
@@ -256,36 +337,9 @@ function isTemplateStringsArray(value: unknown): value is TemplateStringsArray {
  * })`https://gateway.example.com/charge?user=${userId}`;
  * ```
  */
-export function sensitiveTemplate(
-  strings: TemplateStringsArray,
-  ...values: TemplateValue[]
-): SensitiveString<SensitivityClass>;
-export function sensitiveTemplate<K extends SensitivityClass = SensitivityClass>(
-  options: SensitiveTemplateOptions<K>
-): SensitiveTemplateTag<K>;
-export function sensitiveTemplate(
-  stringsOrOptions: TemplateStringsArray | SensitiveTemplateOptions,
-  ...values: TemplateValue[]
-): SensitiveString<SensitivityClass> | SensitiveTemplateTag {
-  if (isTemplateStringsArray(stringsOrOptions)) {
-    return buildTemplate(stringsOrOptions, values, {});
-  }
-
-  // Without this the caller receives a tag function that fails later, inside a
-  // template that looks correct at the call site.
-  const candidate: unknown = stringsOrOptions;
-  if (candidate === null || typeof candidate !== 'object') {
-    throw new TypeError(
-      'sensitiveTemplate: expected a template literal or an options object, received ' +
-        describeType(candidate)
-    );
-  }
-
-  const options = stringsOrOptions;
-  return (strings, ...interpolations) => buildTemplate(strings, interpolations, options);
-}
+export const sensitiveTemplate: SensitiveTemplate = templateFor(SensitiveString);
 
 /**
  * Short alias for {@link sensitiveTemplate}.
  */
-export const st = sensitiveTemplate;
+export const st: SensitiveTemplate = sensitiveTemplate;

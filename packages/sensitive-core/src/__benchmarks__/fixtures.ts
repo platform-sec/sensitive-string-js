@@ -11,7 +11,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 
 /**
  * Where results go, so the engine cannot decide a benchmarked call is

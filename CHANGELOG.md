@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `createSensitive()` to core: a class bound to a frozen copy of its policies, which neither
+  `registerPolicy()` nor the object passed in can change afterwards, with built-in defaults for a
+  class it was not given. `extend` adds members or a constructor. The package now builds every
+  derivative and rebuilt copy under the value's bound class with the base constructor alone, and
+  `templateFor()`, `wrapFor()` and `workerFor()` make the template tag, the wrappers and the
+  receiving side for a class. A value derived from two bindings, by `concat()` or a template, is
+  refused before either is read. `SensitiveString` is now the base class `Sensitive` bound to the
+  registry, and keeps its signatures; `Sensitive`'s gated members take the context as a required
+  argument. A stack captured by development mode drops the new class's frames too, and now reads the
+  file of an unnamed frame correctly.
+
 - Added custom guards to core: `defineGuard()`, the `guards` option, `guardsOf()`, `renewGuard()`
   and `policyOf()`. A guard is a constraint the library does not ship, run by the gate in one of
   seven slots whose order the library owns, so a revocation still reports ahead of an expiry however

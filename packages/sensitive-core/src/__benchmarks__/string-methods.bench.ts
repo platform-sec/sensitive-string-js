@@ -13,7 +13,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { benchFloor, consume, consumeFlag, LENGTHS, valueOfLength } from './fixtures.js';
 
 const VALUE = 'ada.lovelace@example.com/session/8f2c4a1b9d3e';

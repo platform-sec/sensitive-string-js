@@ -22,7 +22,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { RevocationList, revokeByLabel, revokeByPattern } from '../revocation.js';
 import { benchFloor, consume, consumeFlag, TOKEN } from './fixtures.js';
 

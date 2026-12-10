@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { serialize } from 'bson';
-import { SensitiveString } from './sensitive-string.js';
+import { SensitiveString } from './facade.js';
 import { SensitiveBsonError } from './bson.js';
 import { SensitiveStringError } from './errors.js';
 

@@ -2518,6 +2518,60 @@ To change one field, spread the current policy over it, which is what
 registerPolicy({ ...getPolicy('sensitive'), allowMask: false }, { overwrite: true });
 ```
 
+### Bound Policies
+
+`createSensitive()` makes a class whose values read a fixed set of policies instead of the
+registry. The policies are copied and frozen when the class is made, so neither the object the
+caller passed nor a later `registerPolicy()` reaches them, and a class it was not given gets the
+built-in default rather than whatever the registry holds at the time.
+
+```typescript
+import { createSensitive, templateFor, wrapFor, workerFor } from '@platform-sec/sensitive-string-core';
+
+const ApiKey = createSensitive({
+  policies: {
+    credential: {
+      name: 'credential',
+      redact: () => '[api-key]',
+      requireConstantTimeEquals: true,
+      checkRevealAllowed: (ctx) => {
+        if (!ctx) throw new Error('Context required for an API key');
+      },
+    },
+  },
+  // Optional: members, or a constructor of your own
+  extend: (Base) =>
+    class ApiKey extends Base<'credential'> {
+      constructor(value: string) {
+        super(value, 'credential', 'api-key');
+      }
+    },
+});
+
+const key = new ApiKey(process.env.API_KEY!);
+String(key); // '[api-key]', whatever the registry says
+```
+
+`SensitiveString` is the same mechanism bound to the live registry. Every class the factory makes,
+and `SensitiveString` itself, extends the base class `Sensitive`, whose gated members take the
+reveal context as a required argument. Pass `undefined` to state that there is none.
+
+The package builds a value under the bound class with the base constructor alone: a derivative, a
+`deserialize()`, `fromBuffer()` or `fromOptional()` result, and whatever the builders made for the
+class return. Those builders are `templateFor(cls)`, `wrapFor(cls)` and `workerFor(cls)`;
+`sensitiveTemplate`, `st`, `wrapSensitiveByPath()` and the rest are the ones made for
+`SensitiveString`. So a derivative of an `ApiKey` is an `ApiKey`, and the `ApiKey` constructor above
+runs only for the `new` the caller wrote.
+
+Two bindings never meet in one value. `concat()` of an `ApiKey` and a `SensitiveString`, or a
+template made for one class that interpolates a value of another, is refused with a `TypeError`
+before either value is read, so the refusal neither audits nor charges a reveal.
+
+What does not follow the binding yet: `containsRedactionMarker()` and `redactionMatchers()` derive
+their needles from the registry, the walkers render a serialized wire object under the registry's
+policy, and the two type-aware lint rules recognize `SensitiveString` by name. They follow base
+classes, so naming `Sensitive` in their `sensitiveTypes` option covers every class the factory makes.
+
 ### Service-to-Service Transmission
 
 When transmitting sensitive values between services, use the serialized pattern:

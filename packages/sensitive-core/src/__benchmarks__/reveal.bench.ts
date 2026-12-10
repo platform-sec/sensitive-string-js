@@ -11,7 +11,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import {
   createChildContext,
   getCurrentRevealContext,

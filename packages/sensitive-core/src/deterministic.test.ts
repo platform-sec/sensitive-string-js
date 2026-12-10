@@ -14,7 +14,7 @@ import {
   MIN_DERIVED_TOKEN_LENGTH,
 } from './derive.js';
 import { getPolicy, registerPolicy, resetPolicies } from './policy.js';
-import { SensitiveString } from './sensitive-string.js';
+import { SensitiveString } from './facade.js';
 import { safeStringify } from './redact.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';

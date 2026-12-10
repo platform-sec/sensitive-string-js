@@ -13,7 +13,7 @@
 
 import { bench, describe } from 'vitest';
 
-import { SensitiveString } from '../sensitive-string.js';
+import { SensitiveString } from '../facade.js';
 import { carriesSerializedMarker, redactSerialized, serializedClass } from '../serialized.js';
 import { redactInStructure } from '../redact.js';
 import { benchFloor, consume, consumeFlag, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';

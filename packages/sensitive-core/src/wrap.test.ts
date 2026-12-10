@@ -8,7 +8,7 @@ import {
   checkClassifiedFieldsWrapped,
   SensitiveFieldConfig,
 } from './wrap.js';
-import { SensitiveString } from './sensitive-string.js';
+import { SensitiveString } from './facade.js';
 import { withRevealContext } from './context.js';
 import { safeStringify } from './redact.js';
 
