@@ -9,7 +9,6 @@ import type {
 import { constantTimeEquals, constantTimeEqualsBytes } from './compare.js';
 import { getPolicy, getRegisteredClasses, hasPolicy } from './policy.js';
 import { isInsideRedaction, RevealDuringRedactionError } from './redaction-scope.js';
-import { SensitiveBsonError } from './bson.js';
 import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpec } from './ttl.js';
 import {
   budgetKind,
@@ -29,7 +28,7 @@ import { environmentKind, environmentSpec } from './environment.js';
 import { destinationKind, destinationSpec } from './destination.js';
 import { releaseKind, releaseSpec } from './release.js';
 import { PLAIN, SEAL_REQUIRED, type SealedBox, type StorageHooks } from './storage.js';
-import { ClearedSensitiveValueError } from './errors.js';
+import { ClearedSensitiveValueError, SensitiveBsonError } from './errors.js';
 import { registerLibraryFile } from './library-files.js';
 import { NO_OBSERVERS, type CompiledObservers } from './observer.js';
 import {

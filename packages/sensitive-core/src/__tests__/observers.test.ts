@@ -273,11 +273,14 @@ describe('the base loads none of them', () => {
     'facade-functions.ts',
     'sealing.ts',
     'sealed-storage.ts',
+    'bson.ts',
+    'winston.ts',
   ];
 
   it('reads the module graph it claims to', () => {
     expect(closure('facade.ts')).toContain('dev-mode.ts');
     expect(closure('facade.ts')).toContain('sealing.ts');
+    expect(closure('index.ts')).toContain('winston.ts');
     expect(closure('sensitive-string.ts')).toContain('observer.ts');
   });
 
