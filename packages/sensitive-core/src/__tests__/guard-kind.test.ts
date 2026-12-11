@@ -200,6 +200,19 @@ describe('a factory given kinds', () => {
       );
     });
 
+    // A payload's field is read wherever `in` finds it, so a name every object
+    // answers to would be present in every payload, and `__proto__` assigned to
+    // an object sets its prototype: serialize() would drop the field silently.
+    it.each([
+      ['fields', '__proto__'],
+      ['fields', 'constructor'],
+      ['policyFields', 'toString'],
+    ])('refuses a kind whose %s names %s, which every object has', (list, field) => {
+      expect(() => createSensitive({ kinds: [{ ...base(), [list]: [field] }] })).toThrow(
+        `lists '${field}' in ${list}, a name every object has`
+      );
+    });
+
     it('refuses a malformed kind', () => {
       expect(() => createSensitive({ kinds: 'geo' as never })).toThrow(/array of guard kinds/);
       expect(() => createSensitive({ kinds: [null as never] })).toThrow(/guard kind object/);

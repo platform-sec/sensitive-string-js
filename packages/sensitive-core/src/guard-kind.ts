@@ -291,6 +291,17 @@ function fieldList(value: unknown, kind: string, name: string): readonly string[
     throw new TypeError(`createSensitive: kind '${kind}' lists a field twice in ${name}`);
   }
 
+  // A payload's field is present when `in` finds it, inherited ones included,
+  // so a name every object answers to would be present in every payload; and
+  // `__proto__` written to an object sets its prototype instead of a field.
+  const inherited = fields.find((field) => field in Object.prototype);
+
+  if (inherited !== undefined) {
+    throw new TypeError(
+      `createSensitive: kind '${kind}' lists '${inherited}' in ${name}, a name every object has`
+    );
+  }
+
   return Object.freeze([...fields]);
 }
 
@@ -585,9 +596,8 @@ export function encodeGuards(
 
 /**
  * The specs a payload's guard fields describe, or a refusal naming every field
- * no kind owns. Only a class given kinds, or made by the factory at all, is this
- * strict; the facade ignores a field it does not know until its own features
- * are kinds.
+ * no kind owns. Every bound class asks for the refusal, `SensitiveString`
+ * included.
  */
 export function decodeGuards(
   kinds: ReadonlyMap<string, CompiledKind>,
@@ -596,7 +606,17 @@ export function decodeGuards(
   refuseUnknownFields: boolean
 ): readonly GuardSpec[] {
   if (refuseUnknownFields) {
-    const unknown = Object.keys(wire).filter(
+    // Every enumerable field, inherited ones included, because a field is read
+    // below wherever `in` finds it: a payload carried by an object that
+    // inherits its fields (`Object.create(wire)`, a DTO's prototype) is read as
+    // the core fields are, and refused for the same unknown ones.
+    const names: string[] = [];
+
+    for (const field in wire) {
+      names.push(field);
+    }
+
+    const unknown = names.filter(
       (field) =>
         !CORE_WIRE_FIELDS.includes(field) &&
         ![...kinds.values()].some((kind) => kind.fields.includes(field))
@@ -617,7 +637,9 @@ export function decodeGuards(
   const specs: GuardSpec[] = [];
 
   for (const kind of kinds.values()) {
-    const present = kind.fields.filter((field) => Object.hasOwn(wire, field));
+    // `in`, as the core fields are read: a payload whose constraints reach it
+    // through its prototype must not arrive without them.
+    const present = kind.fields.filter((field) => field in wire);
 
     if (present.length === 0) {
       continue;

@@ -285,6 +285,76 @@ describe('the wire format', () => {
 
     expect(SensitiveString.deserialize(wire).serialize(ctx)).toEqual(wire);
   });
+
+  // The core fields are read with `in`, so a payload whose fields reach it
+  // through its prototype is accepted; its constraints must come with it, as
+  // they did before step 2a, rather than leave a live, unconstrained value.
+  describe('a payload whose fields are inherited', () => {
+    const wire = {
+      __sensitive: true,
+      klass: 'sensitive',
+      value: CANARY,
+      label: 'inherited',
+      expiresAt: '2026-12-10T11:00:00.000Z',
+      restrictions: [{ allowedRegions: ['us'] }],
+      destinations: [{ sinks: ['vault'] }],
+    };
+    const ctx: RevealContext = { name: 'wire', tags: { sink: 'vault' } };
+    const refusal = (payload: object) => {
+      const value = SensitiveString.deserialize(payload);
+      return (caught(() => value.reveal(ctx)) as Error).name;
+    };
+
+    beforeEach(() => {
+      setEnvironmentInfo({ environment: 'production', region: 'eu' });
+    });
+
+    it.each([
+      ['revoked', { revoked: true }, 'RevokedSensitiveValueError'],
+      ['expiresAt', {}, 'ExpiredSensitiveValueError'],
+      ['restrictions', { expiresAt: undefined }, 'EnvironmentRestrictedError'],
+    ])('keeps an inherited %s', (_field, override, expected) => {
+      const own = { ...wire, ...override };
+      if ('expiresAt' in override) delete (own as Partial<typeof own>).expiresAt;
+
+      expect(refusal(own)).toBe(expected);
+      expect(refusal(Object.create(own) as object)).toBe(expected);
+    });
+
+    it('keeps an inherited destination binding', () => {
+      const { expiresAt: _e, restrictions: _r, ...rest } = wire;
+      const value = SensitiveString.deserialize(Object.create(rest) as object);
+
+      expect(caught(() => value.reveal({ name: 'wire', tags: { sink: 'log' } }))).toBeInstanceOf(
+        DestinationRestrictedError
+      );
+      expect(value.reveal(ctx)).toBe(CANARY);
+    });
+
+    it('reads a constraint from a getter on the prototype of a carrier class', () => {
+      class Carrier {
+        readonly __sensitive = true;
+        readonly klass = 'sensitive';
+        readonly value = CANARY;
+        get expiresAt(): string {
+          return '2026-12-10T11:00:00.000Z';
+        }
+      }
+
+      expect(refusal(new Carrier())).toBe('ExpiredSensitiveValueError');
+    });
+
+    it('refuses an inherited field it does not know', () => {
+      const error = caught(() =>
+        SensitiveString.deserialize(
+          Object.create({ ...wire, expiresAt: undefined, futureGuard: 1 }) as object
+        )
+      );
+
+      expect(error).toBeInstanceOf(UnknownWireFieldError);
+      expect((error as UnknownWireFieldError).fields).toEqual(['futureGuard']);
+    });
+  });
 });
 
 describe('what each gate refusal carries', () => {

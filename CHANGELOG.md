@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the package's guard kinds, and a field none of them owns is a constraint the sender meant that
   this receiver would drop without a word. A payload carrying `maxReveals`, the rate limit,
   `allowRenewal`, `maxRenewals` or `renewalCount`, which were ignored because a payload may not set
-  its own budget or renewal rights, is refused for the same reason. The error names the fields and
-  the label, never the value. A class from `createSensitive()` already refused such a field.
+  its own budget or renewal rights, is refused for the same reason. A field the payload object
+  inherits counts as one it carries, as the core fields always have, so an unknown inherited field is
+  refused and a known one is read. The error names the fields and the label, never the value. A class from `createSensitive()` already refused such a field.
 - The constructor checks a `revocationRegistry` where it did before step 2a: after the expiry options
   and the reveal limits, ahead of the restrictions, the destinations, `releasedBy` and `guards`. Of
   two faults in one construction the first in that order is reported. A policy's expiry rule
