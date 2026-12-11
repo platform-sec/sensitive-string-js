@@ -10,8 +10,12 @@
 import * as util from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  bindSensitive,
   budgetGuard,
   createSensitive,
+  registryPolicies,
+  sensitiveStringOptions,
+  type SensitivityClass,
   destinationKind,
   environmentKind,
   budgetKind,
@@ -33,6 +37,9 @@ import {
   UnserializableGuardError,
 } from '../index.js';
 import { defineInspectMarker } from '../guard.js';
+import { LivePolicies, OptionReader } from '../class-policies.js';
+import { optionGuards } from '../option-guards.js';
+import { substring } from '../strings.js';
 import { Sensitive } from '../sensitive-string.js';
 import type { SensitiveStringOptions } from '../types.js';
 
@@ -269,5 +276,79 @@ describe('inspection markers', () => {
   it('lets each package kind register one marker, and no other kind any', () => {
     expect(() => defineInspectMarker('ttl', () => ' FINE')).toThrow(/has a marker/);
     expect(() => defineInspectMarker('geo-fence', () => ' FINE')).toThrow(/not a package kind/);
+  });
+});
+
+describe('bindSensitive()', () => {
+  it('binds a class declared with extends, as createSensitive() binds its own', () => {
+    class Token<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
+      static {
+        bindSensitive(this, {
+          policies: { credential: { ...getPolicy('credential'), redact: () => '[TOKEN]' } },
+          kinds: [ttlKind],
+        });
+      }
+    }
+
+    const token = new Token(CANARY, 'credential', 't', { guards: [ttlGuard({ ttl: 60_000 })] });
+    const derived = substring(token, 1, undefined, undefined);
+
+    expect(String(token)).toBe('[TOKEN]');
+    expect(Object.getPrototypeOf(derived)).toBe(Token.prototype);
+    expect(token.serialize(undefined)).toHaveProperty('expiresAt');
+    expect(() => new Token(CANARY, 'credential', 't', { ttl: 1_000 })).toThrow(/'ttl'/);
+  });
+
+  it('refuses a class that does not extend Sensitive, and a bound one', () => {
+    class Plain {}
+    const Made = createSensitive();
+
+    expect(() => bindSensitive(Plain as never)).toThrow('the class must extend Sensitive');
+    expect(() => bindSensitive(Sensitive)).toThrow('the class must extend Sensitive');
+    expect(() => bindSensitive(SensitiveString)).toThrow(/bound already/);
+    expect(() => bindSensitive(Made)).toThrow(/bound already/);
+  });
+
+  // A subclass of a bound class reads that class's binding, so an instance of
+  // `SensitiveString` always has its observers, its storage and the registry.
+  it('refuses a subclass of a bound class', () => {
+    class Quieter extends SensitiveString {}
+    class Other extends createSensitive() {}
+
+    expect(() => bindSensitive(Quieter)).toThrow(/extends a class that is/);
+    expect(() => bindSensitive(Other)).toThrow(/extends a class that is/);
+  });
+
+  it('takes the options reader and the live registry only as the package made them', () => {
+    class A extends Sensitive {}
+    class B extends Sensitive {}
+
+    expect(() => bindSensitive(A, { options: {} as never })).toThrow(
+      "bindSensitive: options must be the package's option reader"
+    );
+    expect(() => bindSensitive(B, { options: optionGuards as never })).toThrow(/option reader/);
+    expect(() => new LivePolicies(Symbol('policies'), {} as never)).toThrow(/made by the package/);
+    expect(() => new OptionReader(Symbol('options'), () => undefined as never)).toThrow(
+      /made by the package/
+    );
+  });
+});
+
+describe('registryPolicies and sensitiveStringOptions', () => {
+  it('give a class from createSensitive() the registry, read live, and the options', () => {
+    const Live = createSensitive({
+      policies: registryPolicies,
+      options: sensitiveStringOptions,
+      kinds: [ttlKind],
+    });
+    const value = new Live(CANARY, 'sensitive', 'l', { ttl: 60_000 });
+
+    registerPolicy(
+      { ...getPolicy('sensitive'), redact: () => '[REGISTERED LATER]' },
+      { overwrite: true }
+    );
+
+    expect(String(value)).toBe('[REGISTERED LATER]');
+    expect(guardsOf(value).map(({ guard }) => guard.kind)).toEqual(['ttl']);
   });
 });

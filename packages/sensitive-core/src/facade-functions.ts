@@ -21,7 +21,12 @@
  */
 import { getCurrentRevealContext, withRevealContext } from './context.js';
 import { SensitiveString } from './facade.js';
-import { facadeTagFor, type TemplateValue } from './template.js';
+import {
+  templateFor,
+  type TemplateBuildOptions,
+  type TemplateForOptions,
+  type TemplateValue,
+} from './template.js';
 import type { ClassificationSpec } from './classification.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 import {
@@ -30,9 +35,18 @@ import {
   type FromWorkerPayloadOptions,
   type ReceivedWorkerPayload,
   type SensitiveValues,
-  type WorkerPayload,
+  type WorkerPayload as AnyWorkerPayload,
   type WorkerPayloadOptions,
 } from './worker.js';
+
+/**
+ * Values a payload carries by default, as `SensitiveString`s: the defaults of
+ * `worker.ts` name the base class, which every class's values are.
+ */
+export type AnySensitiveValues = Record<string, SensitiveString<SensitivityClass>>;
+
+/** A payload `toWorkerPayload()` returns, defaulting to `SensitiveString` values. */
+export type WorkerPayload<T extends SensitiveValues<T> = AnySensitiveValues> = AnyWorkerPayload<T>;
 import {
   unwrapSensitiveByPath as unwrapExplicit,
   wrapFor,
@@ -41,6 +55,8 @@ import {
 } from './wrap.js';
 
 // Template literals
+
+const facadeTag = templateFor(SensitiveString);
 
 /**
  * Options for the configured form of {@link sensitiveTemplate}.
@@ -107,8 +123,26 @@ export interface SensitiveTemplate {
  * ```
  */
 // The tag builds under `SensitiveString`, so what it returns is one: the facade's
-// own members are on it.
-export const sensitiveTemplate = facadeTagFor(SensitiveString) as SensitiveTemplate;
+// own members are on it. It reads each interpolation through its own
+// `reveal()`, which on a `SensitiveString` fills a missing context from the
+// ambient one, so the direct form and options without `ctx` are the configured
+// form with `ctx` left undefined.
+export const sensitiveTemplate = ((
+  stringsOrOptions: TemplateStringsArray | TemplateBuildOptions,
+  ...values: TemplateValue[]
+) => {
+  if (Array.isArray(stringsOrOptions) && 'raw' in stringsOrOptions) {
+    return facadeTag({ ctx: undefined })(stringsOrOptions as TemplateStringsArray, ...values);
+  }
+
+  // Anything but an options object is the tag's to refuse, with its message.
+  const candidate: unknown = stringsOrOptions;
+  return facadeTag(
+    (candidate !== null && typeof candidate === 'object' && !('ctx' in candidate)
+      ? { ...candidate, ctx: undefined }
+      : candidate) as TemplateForOptions
+  );
+}) as SensitiveTemplate;
 
 /**
  * Short alias for {@link sensitiveTemplate}.

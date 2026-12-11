@@ -36,7 +36,6 @@ import {
 } from './sensitive-string.js';
 import { UnserializableGuardError } from './guard-kind.js';
 import { cellsOf, unshareableBudgetOptions } from './reveal-budget.js';
-import type { SensitiveString } from './facade.js';
 import { expiresAt, ExpiredSensitiveValueError, isExpired } from './ttl.js';
 import type {
   RevealContext,
@@ -81,7 +80,7 @@ export type SensitiveValues<T = Record<string, unknown>> = {
 };
 
 /** The shape a payload defaults to when the caller claims none. */
-export type AnySensitiveValues = Record<string, SensitiveString<SensitivityClass>>;
+export type AnySensitiveValues = Record<string, Sensitive<SensitivityClass>>;
 
 /**
  * The part of a reveal context that can cross an isolate boundary.

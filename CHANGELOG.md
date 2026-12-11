@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `bindSensitive(cls, options)`, which binds a class declared as `class X extends Sensitive`
+  from its own static block, with the options `createSensitive()` takes, for a class whose
+  declaration must stay generic and exported with its types. It refuses a class bound already and a
+  subclass of a bound class, so an instance of `SensitiveString` always reads its own binding.
+  `SensitiveString` is now bound this way. A class may be given `registryPolicies`, to read the
+  policy registry live as `SensitiveString` does, and `options: sensitiveStringOptions`, to read
+  `SensitiveString`'s options as guards; only the package makes either.
 - A class from `createSensitive()` takes its constraints as guards alone. It refuses
   `SensitiveString`'s options for them (`ttl`, `expiresAt`, `allowRenewal`, `maxRenewals`,
   `onExpire`, `maxReveals`, `revealWindow`, `maxRevealsPerWindow`, `revocationRegistry`,

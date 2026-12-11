@@ -1,6 +1,7 @@
 import type { SensitivityClass, SensitivityPolicy } from './types.js';
 import { getGlobalSingleton } from './global-state.js';
 import { DEFAULT_POLICIES, validateRedactFunction } from './default-policies.js';
+import { defineLivePolicies, type LivePolicies } from './class-policies.js';
 
 export {
   defaultCombineClasses,
@@ -118,3 +119,15 @@ export function resetPolicies(): void {
   }
   registryVersion.value += 1;
 }
+
+/**
+ * The registry as a class's policies: read live, so a policy registered after a
+ * value was built applies to it. What `SensitiveString` is bound with; a class
+ * from `createSensitive({ policies: registryPolicies })` reads the registry the
+ * same way.
+ */
+export const registryPolicies: LivePolicies = defineLivePolicies({
+  policyFor: getPolicy,
+  hasPolicy,
+  classes: getRegisteredClasses,
+});

@@ -77,8 +77,13 @@ export { SensitiveString } from './facade.js';
 // A class bound to a fixed set of policies instead, and the package's builders
 // for a class other than `SensitiveString`
 export type { Sensitive, PolicySource, BoundClass } from './sensitive-string.js';
-export { createSensitive } from './factory.js';
-export type { CreateSensitiveOptions } from './factory.js';
+export { bindSensitive, createSensitive } from './factory.js';
+export type { BindSensitiveOptions, CreateSensitiveOptions } from './factory.js';
+// What a class is given to read the registry live, and to read SensitiveString's
+// options as guards, as SensitiveString is.
+export { registryPolicies } from './policy.js';
+export { sensitiveStringOptions } from './option-guards.js';
+export type { LivePolicies, OptionReader } from './class-policies.js';
 // What a class from createSensitive() is given as `observers` to be recorded by
 // development mode, reported to the redaction observers and tracked or frozen
 // by memory hygiene. SensitiveString has all three.
@@ -181,6 +186,7 @@ export type { ReleaseStatus } from './release.js';
 
 // Worker thread and child process handoff
 export { toWorkerPayload, fromWorkerPayload, withWorkerPayload } from './facade-functions.js';
+export type { AnySensitiveValues, WorkerPayload } from './facade-functions.js';
 export {
   MalformedWorkerPayloadError,
   ConsumedWorkerPayloadError,
@@ -195,11 +201,9 @@ export type {
   WorkerFor,
   WorkerTransport,
   SensitiveValues,
-  AnySensitiveValues,
   PortableRevealContext,
   WorkerPayloadOptions,
   WorkerPayloadValues,
-  WorkerPayload,
   FromWorkerPayloadOptions,
   ReceivedWorkerPayload,
 } from './worker.js';

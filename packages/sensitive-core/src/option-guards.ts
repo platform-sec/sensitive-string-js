@@ -14,6 +14,7 @@ import { budgetSpec } from './reveal-budget.js';
 import { destinationSpec } from './destination.js';
 import { environmentSpec } from './environment.js';
 import type { GuardSpec } from './guard.js';
+import { defineOptionReader, type OptionReader } from './class-policies.js';
 import { registerLibraryFile } from './library-files.js';
 import { releaseSpec } from './release.js';
 import { revocationSpec } from './revocation.js';
@@ -67,3 +68,11 @@ export function optionGuards(options: SensitiveStringOptions): OptionGuards {
 
   return { specs, registered };
 }
+
+/**
+ * `SensitiveString`'s options, read as the package's guards. What
+ * `SensitiveString` is bound with; a class bound with it takes `ttl`,
+ * `maxReveals`, `revocationRegistry`, `restrictions`, `destinations` and
+ * `releasedBy` as `SensitiveString` does, and any other class refuses them.
+ */
+export const sensitiveStringOptions: OptionReader = defineOptionReader(optionGuards);

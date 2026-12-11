@@ -26,18 +26,16 @@
 
 import { getCurrentRevealContext } from './context.js';
 import { registerLibraryFile } from './library-files.js';
-import { Sensitive, bindClass, type PolicySource } from './sensitive-string.js';
-import { getPolicy, getRegisteredClasses, hasPolicy } from './policy.js';
-import { compileKinds } from './guard-kind.js';
-import { optionGuards } from './option-guards.js';
+import { Sensitive } from './sensitive-string.js';
+import { bindSensitive } from './factory.js';
+import { registryPolicies } from './policy.js';
+import { sensitiveStringOptions } from './option-guards.js';
 import { environmentKind } from './environment.js';
 import { destinationKind } from './destination.js';
 import { releaseKind } from './release.js';
-import { compileObservers, NO_OBSERVERS } from './observer.js';
 import { devInfo, devModeObserver, type DevInfo } from './dev-mode.js';
 import { memoryHygieneObserver } from './hygiene.js';
 import { isSealed, sealedStorage } from './sealed-storage.js';
-import { compileStorage } from './storage.js';
 import { redactionObserver } from './redaction-observer.js';
 import { budgetKind, isExhausted, revealsRemaining } from './reveal-budget.js';
 import { isRevoked, revocationKind, revocationReason, revoke, revokedAt } from './revocation.js';
@@ -76,29 +74,6 @@ registerLibraryFile();
  * value a member reads, `equals()`'s other operand and `hmac()`'s key included,
  * is read under the same context, as it was when the base read the store.
  */
-/**
- * The process-wide registry, live: a policy registered later applies to a value
- * built earlier. The six package kinds, in the order the wire was decoded in
- * before they were kinds, and today's options read as their guards.
- */
-const REGISTRY_POLICIES: PolicySource = Object.freeze({
-  policyFor: (klass: SensitivityClass) => getPolicy(klass),
-  hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
-  classes: () => getRegisteredClasses(),
-  kinds: compileKinds([
-    environmentKind,
-    destinationKind,
-    ttlKind,
-    releaseKind,
-    budgetKind,
-    revocationKind,
-  ]),
-  refuseUnknownFields: true,
-  storage: undefined,
-  fromOptions: optionGuards,
-  ...NO_OBSERVERS,
-});
-
 function orAmbient(ctx: RevealContext | undefined): RevealContext | undefined {
   return ctx ?? getCurrentRevealContext() ?? undefined;
 }
@@ -110,17 +85,14 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     // `setMemoryHygiene()` reach this class's values as they always have. The
     // hygiene observer is last because it may freeze the value. Sealed storage
     // reads `setSealing()` at each construction the same way.
-    bindClass(
-      this,
-      Object.freeze({
-        ...REGISTRY_POLICIES,
-        storage: compileStorage(sealedStorage, 'SensitiveString'),
-        ...compileObservers(
-          [devModeObserver, redactionObserver, memoryHygieneObserver],
-          'SensitiveString'
-        ),
-      })
-    );
+    bindSensitive(this, {
+      policies: registryPolicies,
+      // In the order the wire was decoded in before they were kinds.
+      kinds: [environmentKind, destinationKind, ttlKind, releaseKind, budgetKind, revocationKind],
+      options: sensitiveStringOptions,
+      observers: [devModeObserver, redactionObserver, memoryHygieneObserver],
+      storage: sealedStorage,
+    });
   }
 
   /**

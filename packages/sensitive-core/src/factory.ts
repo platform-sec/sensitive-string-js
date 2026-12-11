@@ -17,24 +17,37 @@
  */
 
 import { compileKinds, type BoundPolicy, type GuardKind } from './guard-kind.js';
-import { bindPolicies } from './class-policies.js';
+import {
+  bindPolicies,
+  compileOptionReader,
+  type LivePolicies,
+  type OptionReader,
+} from './class-policies.js';
 import { registerLibraryFile } from './library-files.js';
 import { compileObservers, type ValueObserver } from './observer.js';
 import { compileStorage, type ValueStorage } from './storage.js';
-import { bindClass, Sensitive, type BoundClass } from './sensitive-string.js';
+import {
+  bindClass,
+  resolveBinding,
+  Sensitive,
+  type BoundClass,
+  type PolicySource,
+} from './sensitive-string.js';
 import type { SensitivityClass, SensitivityPolicy } from './types.js';
 
 // The bound class's constructor is this file's, so it sits between development
 // mode's creation stack and the caller.
 registerLibraryFile();
 
-/** What `createSensitive()` takes. */
-export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive> {
+/** What `bindSensitive()` takes, and `createSensitive()` with `extend` beside it. */
+export interface BindSensitiveOptions {
   /**
-   * A policy per class. A class with none here gets the built-in default, never
-   * whatever the process registry holds.
+   * A policy per class, copied and frozen. A class with none here gets the
+   * built-in default, never whatever the process registry holds. Or
+   * `registryPolicies`, to read the registry live, as `SensitiveString` does.
    */
-  readonly policies?: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>>;
+  readonly policies?:
+    Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>> | LivePolicies;
   /**
    * The guard kinds the class accepts. A kind shapes every new value's guards
    * of its name, and gives them a wire form; a guard of any other kind refuses
@@ -62,6 +75,20 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
    */
   readonly storage?: ValueStorage;
   /**
+   * `sensitiveStringOptions`, to read `SensitiveString`'s options (`ttl`,
+   * `maxReveals`, `revocationRegistry`, `restrictions`, `destinations`,
+   * `releasedBy` and the rest) as the package's guards. Without it the class
+   * takes guards through `guards` alone and refuses those options, naming the
+   * guard to use instead.
+   */
+  readonly options?: OptionReader;
+}
+
+/** What `createSensitive()` takes. */
+export interface CreateSensitiveOptions<
+  R extends BoundClass = typeof Sensitive,
+> extends BindSensitiveOptions {
+  /**
    * Receives the bound class and returns a subclass of it, which the factory
    * binds to the same policies and returns instead. How a class adds members,
    * or a constructor of its own: the package never runs that constructor for a
@@ -87,12 +114,7 @@ export function createSensitive<R extends BoundClass>(
 export function createSensitive<R extends BoundClass>(
   options: CreateSensitiveOptions<R> = {}
 ): typeof Sensitive | R {
-  const binding = bindPolicies(
-    options.policies ?? {},
-    compileKinds(options.kinds),
-    compileObservers(options.observers, 'createSensitive'),
-    compileStorage(options.storage, 'createSensitive')
-  );
+  const binding = compileBinding(options, 'createSensitive');
 
   // A class expression extending a generic class loses the generic construct
   // signature, so the declared type is restored by hand. It adds no member.
@@ -128,3 +150,56 @@ export function createSensitive<R extends BoundClass>(
 // The base under another name inside this module, so the bound class can be
 // named `Sensitive` for stack traces and `inspect` of the class itself.
 const SensitiveBase = Sensitive;
+
+function compileBinding(options: BindSensitiveOptions, who: string): PolicySource {
+  if (options === null || typeof options !== 'object') {
+    throw new TypeError(`${who}: options must be an object`);
+  }
+
+  return bindPolicies(
+    options.policies ?? {},
+    compileKinds(options.kinds),
+    compileObservers(options.observers, who),
+    compileStorage(options.storage, who),
+    compileOptionReader(options.options, who)
+  );
+}
+
+/**
+ * Bind a class declared as `class X extends Sensitive`, as `createSensitive()`
+ * binds the class it makes, from the class's own static block. For a class
+ * whose declaration must stay generic and exported with its types, which a
+ * class returned from a function cannot: `SensitiveString` is bound this way.
+ *
+ * Once per class, and only a class whose nearest bound ancestor is `Sensitive`
+ * itself: a subclass of a class bound already takes that class's binding and
+ * cannot be given another, so a value that is an instance of a bound class
+ * always reads that class's policies, observers and storage.
+ *
+ * @example
+ * ```ts
+ * class Token<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
+ *   static {
+ *     bindSensitive(this, { kinds: [ttlKind], observers: [devModeObserver] });
+ *   }
+ * }
+ * ```
+ *
+ * @throws TypeError For a class that does not extend `Sensitive`, one bound
+ *   already or below a bound class, and for every option `createSensitive()`
+ *   refuses.
+ * @throws Error For a `redact` that returns the value it was given.
+ */
+export function bindSensitive(cls: BoundClass, options: BindSensitiveOptions = {}): void {
+  if (typeof cls !== 'function' || !(cls.prototype instanceof SensitiveBase)) {
+    throw new TypeError('bindSensitive: the class must extend Sensitive');
+  }
+
+  if (resolveBinding(cls).cls !== SensitiveBase) {
+    throw new TypeError(
+      `bindSensitive: ${cls.name || 'the class'} is bound already, or extends a class that is`
+    );
+  }
+
+  bindClass(cls, compileBinding(options, 'bindSensitive'));
+}
