@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `equals()` refuses a comparand that is neither a string nor a sensitive value with a `TypeError`,
+  on every path and before either value is read, so neither the policy nor the audit hook sees the
+  comparison. The paths used to disagree: an unsealed `credential` compared a `Buffer` or a typed
+  array by its bytes and answered `true` for `Buffer.from(itself)`, an unsealed `sensitive` value
+  answered `false` for any comparand of the wrong type, `undefined` included, and a sealed value
+  raised. A caller passing `undefined` to a `sensitive` value's `equals()` now gets the error
+  rather than `false`.
 - An error thrown by an operation names the operation as it is called, `mask: maskChar must be a
   string` or `matchAll requires a global regular expression`, where it named
   `SensitiveString.mask` and the rest. The operations are functions of a value in the lite package,

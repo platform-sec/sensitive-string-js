@@ -75,6 +75,10 @@ function describeNonString(value: unknown): string {
     return 'a SensitiveString';
   }
 
+  if (value instanceof Uint8Array) {
+    return Buffer.isBuffer(value) ? 'a Buffer' : 'a byte array';
+  }
+
   if (Array.isArray(value)) {
     return 'an array';
   }
@@ -1726,7 +1730,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * Compare this value with another string or SensitiveString.
+   * Compare this value with a string or another sensitive value.
    *
    * Uses constant-time comparison when either operand's class requires it, as
    * 'credential' does, to prevent timing attacks. The receiver alone used to
@@ -1737,6 +1741,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @param other - The value to compare against
    * @param ctx - Optional reveal context for policy checks
    * @returns true if values are equal
+   * @throws TypeError If `other` is neither a string nor a sensitive value, a
+   *   Buffer included, before either value is read.
    *
    * @remarks
    * The constant-time path hides the stored value's contents, and hides its
@@ -1746,6 +1752,22 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * needs more than `timingSafeEqual` alone, and for what it still leaves.
    */
   equals(other: string | Sensitive<SensitivityClass>, ctx: RevealContext | undefined): boolean {
+    // The declared signature allows a string or an instance, and every path
+    // refuses anything else before either value is read, so a refused
+    // comparand is neither audited nor checked against the policy. Each path
+    // used to answer on its own: `createHmac` takes a Buffer or a typed array,
+    // so the constant-time string path compared one by its bytes and called a
+    // credential equal to `Buffer.from(itself)`; `===` answered `false` for
+    // the same comparand; and the sealed path raised. `undefined` raised on
+    // the constant-time path alone. A comparison that answers at all for a
+    // comparand nobody meant to pass is the wrong outcome for this method, and
+    // which answer it gave depended on the class and on sealing.
+    if (typeof other !== 'string' && !(other instanceof Sensitive)) {
+      throw new TypeError(
+        `equals expects a string or a sensitive value; received ${describeNonString(other)}`
+      );
+    }
+
     if (this.#box !== undefined || (other instanceof Sensitive && other.#box !== undefined)) {
       return this.#equalsBytes(other, ctx);
     }
@@ -1785,22 +1807,13 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     let theirs: Buffer | undefined;
 
     try {
-      if (other instanceof Sensitive) {
-        theirs = other.#readRawBytes('compare', ctx);
-      } else if (typeof other === 'string') {
-        theirs = Buffer.from(other, 'utf8');
-      } else {
-        // The declared signature allows a string or an instance, and this path
-        // refuses anything else rather than guessing. Leaving it to
-        // `Buffer.from` would be worse than it looks: `Buffer.from([])` is a
-        // valid empty buffer, so an array comparand would silently become bytes
-        // and compare, where the constant-time string path raises because
-        // `createHmac` refuses it. A comparison that answers at all for a
-        // comparand nobody meant to pass is the wrong outcome for this method.
-        throw new TypeError(
-          `equals expects a string or a sensitive value; ` + `received ${describeNonString(other)}`
-        );
-      }
+      // `equals()` refused any other comparand before this ran. Leaving that to
+      // `Buffer.from` would be worse than it looks: `Buffer.from([])` is a
+      // valid empty buffer, so an array would silently become bytes.
+      theirs =
+        other instanceof Sensitive
+          ? other.#readRawBytes('compare', ctx)
+          : Buffer.from(other, 'utf8');
 
       return constantTimeEqualsBytes(mine, theirs);
     } finally {

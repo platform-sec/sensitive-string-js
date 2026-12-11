@@ -8,11 +8,12 @@
  * not gate a release.
  */
 import { randomBytes } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createDeterministicRedactor,
   destroySealingKey,
   fromWorkerPayload,
+  getPolicy,
   getSealing,
   registerPolicy,
   resetPolicies,
@@ -506,58 +507,77 @@ describe('equals', () => {
     expect(sealed.equals('🔐 日本語 secre')).toBe(false);
   });
 
-  it('raises on a comparand of the wrong type, as the constant-time path does', () => {
+  it('raises on a comparand of the wrong type on every path, before reading either value', () => {
     // Not reachable through the declared signature, and reachable from
-    // JavaScript. Pinned across all three shapes because they do not agree, and
-    // the disagreement is the comparison's rather than the storage's: the
-    // constant-time path hands the comparand to `createHmac`, which refuses it,
-    // and a sealed value is always on that path. An unsealed `credential`
-    // already behaved this way; an unsealed `sensitive` answers false from
-    // `===`, and sealing one changes that.
-    const sealedSensitive = new SensitiveString(CANARY, 'sensitive', 'canary', { sealed: true });
-    const plainSensitive = new SensitiveString(CANARY, 'sensitive', 'canary');
-    const plainCredential = new SensitiveString(CANARY, 'credential', 'canary');
+    // JavaScript. The three shapes used to disagree: an unsealed `sensitive`
+    // answered false from `===`, an unsealed `credential` handed the comparand
+    // to `createHmac`, which compared a Buffer or a typed array by its bytes
+    // and refused the scalars, and a sealed value raised. Now each raises the
+    // same TypeError before the gate, so neither the policy nor the audit hook
+    // sees a comparison that was refused.
+    const checkRevealAllowed = vi.fn();
+    const auditReveal = vi.fn();
+    const ctx = { name: 'compare', auditReveal };
+    registerPolicy({ ...getPolicy('credential'), checkRevealAllowed }, { overwrite: true });
 
-    const wrong: readonly [string, unknown][] = [
-      ['a number', 42],
-      ['null', null],
-      ['undefined', undefined],
-      ['an object', {}],
-      ['an array', []],
-      ['a boolean', true],
-      ['a Buffer', Buffer.from(CANARY, 'utf8')],
-    ];
+    try {
+      const shapes: readonly [string, SensitiveString][] = [
+        ['sealed sensitive', new SensitiveString(CANARY, 'sensitive', 'canary', { sealed: true })],
+        [
+          'sealed credential',
+          new SensitiveString(CANARY, 'credential', 'canary', { sealed: true }),
+        ],
+        ['plain sensitive', new SensitiveString(CANARY, 'sensitive', 'canary')],
+        ['plain credential', new SensitiveString(CANARY, 'credential', 'canary')],
+      ];
+      const wrong: readonly [string, unknown, RegExp][] = [
+        ['a number', 42, /received a number$/],
+        ['null', null, /received null$/],
+        ['undefined', undefined, /received undefined$/],
+        ['an object', {}, /received an object$/],
+        ['an array', [], /received an array$/],
+        ['a boolean', true, /received a boolean$/],
+        ['a Buffer', Buffer.from(CANARY, 'utf8'), /received a Buffer$/],
+        ['a byte array', new TextEncoder().encode(CANARY), /received a byte array$/],
+      ];
 
-    for (const [name, bad] of wrong) {
-      expect(plainSensitive.equals(bad as string), name).toBe(false);
-      expect(() => sealedSensitive.equals(bad as string), name).toThrow(TypeError);
-    }
+      for (const [shape, value] of shapes) {
+        for (const [name, bad, received] of wrong) {
+          let thrown: unknown;
+          try {
+            value.equals(bad as string, ctx);
+          } catch (error) {
+            thrown = error;
+          }
 
-    // The unsealed constant-time path agrees for the scalars, which is where
-    // the sealed path took its convention from. It disagrees for an array and a
-    // Buffer, which the next case is about.
-    for (const [name, bad] of wrong.slice(0, 4)) {
-      expect(() => plainCredential.equals(bad as string), name).toThrow(TypeError);
+          expect(thrown, `${shape}, ${name}`).toBeInstanceOf(TypeError);
+          expect((thrown as Error).message, `${shape}, ${name}`).toMatch(
+            /^equals expects a string or a sensitive value/
+          );
+          expect((thrown as Error).message, `${shape}, ${name}`).toMatch(received);
+          expect((thrown as Error).message).not.toContain(CANARY);
+        }
+      }
+
+      expect(checkRevealAllowed).not.toHaveBeenCalled();
+      expect(auditReveal).not.toHaveBeenCalled();
+    } finally {
+      resetPolicies();
     }
   });
 
-  it('refuses a Buffer comparand rather than comparing against its bytes', () => {
-    // The case that made the explicit check necessary. `Buffer.from` accepts a
-    // Buffer and an array, so leaving the encoding to it would let a comparand
-    // nobody meant to pass compare successfully against a sealed value while
-    // the same comparand raised against an unsealed credential.
-    const sealed = new SensitiveString(CANARY, 'credential', 'canary', { sealed: true });
+  it('refuses a Buffer of the same bytes, which an unsealed credential used to call equal', () => {
+    // The case that made the check necessary, on both storages: `createHmac`
+    // takes a Buffer, so the unsealed constant-time path compared its bytes and
+    // answered true for a comparand nobody meant to pass.
+    for (const sealed of [true, false]) {
+      const value = new SensitiveString(CANARY, 'credential', 'canary', { sealed });
 
-    let thrown: unknown;
-    try {
-      sealed.equals(Buffer.from(CANARY, 'utf8') as unknown as string);
-    } catch (error) {
-      thrown = error;
+      expect(() => value.equals(Buffer.from(CANARY, 'utf8') as unknown as string)).toThrow(
+        TypeError
+      );
+      expect(value.equals(CANARY)).toBe(true);
     }
-
-    expect(thrown).toBeInstanceOf(TypeError);
-    expect((thrown as Error).message).toMatch(/string or a sensitive value/);
-    expect((thrown as Error).message).not.toContain(CANARY);
   });
 
   it('does not count as a reveal', () => {
