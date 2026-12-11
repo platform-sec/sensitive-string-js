@@ -687,9 +687,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       if (mode !== PLAIN) {
         this.#seal(storage, value, mode === SEAL_REQUIRED);
       }
-    } else if (options?.sealed === true) {
+    } else if (options?.sealed) {
       // A class that cannot seal refuses the request rather than holding the
-      // string the caller asked it not to.
+      // string the caller asked it not to. Any truthy `sealed`, as the storage
+      // reads it: `{ sealed: 1 }` from untyped code asks for a box too.
       throw new TypeError(
         'Sensitive: this class cannot seal a value; give createSensitive() ' +
           '{ storage: sealedStorage } to construct one with { sealed: true }'

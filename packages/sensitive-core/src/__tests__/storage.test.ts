@@ -70,9 +70,19 @@ describe.each(CLASSES)('%s', (_name, makeClass, seals) => {
   it(seals ? 'seals a value asked to be sealed' : 'refuses { sealed: true }', () => {
     const { make } = makeClass();
 
+    // A truthy non-boolean from untyped code is a request too, as the storage
+    // reads it.
+    const requests = [true, 1, 'yes', {}] as unknown as boolean[];
+
     if (!seals) {
-      expect(() => make(CANARY, { sealed: true })).toThrow(/cannot seal a value/);
+      for (const sealed of requests) {
+        expect(() => make(CANARY, { sealed })).toThrow(/cannot seal a value/);
+      }
       return;
+    }
+
+    for (const sealed of requests) {
+      expect(isSealed(make(CANARY, { sealed }))).toBe(true);
     }
 
     const value = make(CANARY, { sealed: true });
