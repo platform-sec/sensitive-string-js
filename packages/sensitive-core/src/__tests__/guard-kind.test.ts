@@ -11,6 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  budgetKind,
   createSensitive,
   defineGuard,
   guardsOf,
@@ -342,7 +343,8 @@ describe('a factory given kinds', () => {
     it("refuses on the kind's 'refuse' before reading the value", () => {
       const log: string[] = [];
       const { kind } = geoKind(() => 'refuse');
-      const Bound = createSensitive({ kinds: [kind] });
+      // The budget kind too: the reveal limit below is a guard of its own.
+      const Bound = createSensitive({ kinds: [kind, budgetKind] });
       const value = new Bound(CANARY, 'sensitive', 'v', {
         guards: [fence('eu')],
         maxReveals: 1,

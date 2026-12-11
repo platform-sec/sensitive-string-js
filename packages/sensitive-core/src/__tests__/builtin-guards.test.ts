@@ -11,9 +11,15 @@
  * package's kind, and can be given it as a spec.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  budgetGuard,
+  budgetKind,
   createSensitive,
+  isExhausted,
+  RevealLimitExceededError,
+  RevealRateLimitError,
+  revealsRemaining,
   defineGuard,
   DestinationRestrictedError,
   EnvironmentRestrictedError,
@@ -486,5 +492,241 @@ describe('environment', () => {
 
     declare('us-east-1');
     expect(() => received.reveal(undefined)).toThrow(EnvironmentRestrictedError);
+  });
+});
+
+describe('budget', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lists the guard the limits build, owned by the value', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'b', {
+      maxReveals: 1,
+      revealWindow: 1_000,
+      maxRevealsPerWindow: 5,
+    });
+
+    expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['budget', 'budget', true],
+    ]);
+  });
+
+  it('builds no guard for options that set no limit', () => {
+    expect(guardsOf(new SensitiveString(CANARY, 'sensitive', 'b', {}))).toEqual([]);
+  });
+
+  it('runs ahead of a caller guard in its slot across the states of a derivative', () => {
+    const first = new SensitiveString('a', 'sensitive', 'a', {
+      guards: [refusing('budget', 'mine')],
+    });
+    const second = new SensitiveString('b', 'sensitive', 'b', { maxReveals: 1 });
+    second.reveal();
+
+    const derived = deriveSensitiveString('ab', 'sensitive', undefined, [first, second]);
+
+    expect(caught(() => derived.reveal(undefined))).toBeInstanceOf(RevealLimitExceededError);
+  });
+
+  it('reports a spent lifetime limit ahead of a rate limit, whichever state holds it', () => {
+    vi.useFakeTimers({ now: 0 });
+    const rated = new SensitiveString('a', 'sensitive', 'a', {
+      revealWindow: 1_000,
+      maxRevealsPerWindow: 1,
+    });
+    const limited = new SensitiveString('b', 'sensitive', 'b', { maxReveals: 1 });
+    rated.reveal();
+    limited.reveal();
+
+    const derived = deriveSensitiveString('ab', 'sensitive', 'ab', [rated, limited]);
+
+    expect(caught(() => derived.reveal(undefined))).toMatchObject({
+      constructor: RevealLimitExceededError,
+      limit: 1,
+      attempts: 2,
+      label: 'ab',
+    });
+  });
+
+  it('reports the longest wait among the windows of a derivative', () => {
+    vi.useFakeTimers({ now: 0 });
+    const short = new SensitiveString('a', 'sensitive', 'a', {
+      revealWindow: 1_000,
+      maxRevealsPerWindow: 1,
+    });
+    const long = new SensitiveString('b', 'sensitive', 'b', {
+      revealWindow: 5_000,
+      maxRevealsPerWindow: 2,
+    });
+    short.reveal();
+    long.reveal();
+    long.reveal();
+
+    const derived = deriveSensitiveString('ab', 'sensitive', undefined, [short, long]);
+
+    expect(caught(() => derived.reveal(undefined))).toMatchObject({
+      constructor: RevealRateLimitError,
+      retryAfter: 5_000,
+      windowLimit: 2,
+    });
+  });
+
+  it('charges every state of a derivative once per exposing read', () => {
+    const first = new SensitiveString('a', 'sensitive', 'a', { maxReveals: 3 });
+    const second = new SensitiveString('b', 'sensitive', 'b', { maxReveals: 5 });
+
+    const derived = deriveSensitiveString('ab', 'sensitive', undefined, [first, second]);
+    derived.reveal(undefined);
+
+    expect([first.revealsRemaining, second.revealsRemaining]).toEqual([2, 4]);
+    expect(revealsRemaining(derived)).toBe(2);
+  });
+
+  it('charges an exposing read and neither a comparison nor a refused read', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'b', {
+      maxReveals: 2,
+      guards: [
+        defineGuard('custom', 'sometimes', () => ({
+          check(access, ctx) {
+            if (ctx?.name === 'refuse') {
+              throw new TestRefusal('custom');
+            }
+            void access;
+          },
+        })),
+      ],
+    });
+
+    expect(value.equals(CANARY)).toBe(true);
+    expect(caught(() => value.reveal({ name: 'refuse' }))).toBeInstanceOf(TestRefusal);
+    expect(value.revealsRemaining).toBe(2);
+
+    value.reveal();
+
+    expect(value.revealsRemaining).toBe(1);
+    expect(value.revealCount).toBe(1);
+  });
+
+  it('passes a comparison and a renewal once exhausted', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'b', { maxReveals: 1, ttl: 60_000 });
+    value.reveal();
+
+    expect(value.isExhausted()).toBe(true);
+    expect(value.equals(CANARY)).toBe(true);
+    expect(() => value.renew(120_000)).not.toThrow();
+    expect(caught(() => value.reveal())).toBeInstanceOf(RevealLimitExceededError);
+  });
+
+  it('validates the limits when the spec is made, and refuses a spec that sets none', () => {
+    expect(() => budgetGuard({ maxReveals: -1 })).toThrow(RangeError);
+    expect(() => budgetGuard({ revealWindow: 1_000 })).toThrow(/maxRevealsPerWindow/);
+    expect(() => budgetGuard({})).toThrow(
+      'budgetGuard: expected maxReveals, or revealWindow with maxRevealsPerWindow'
+    );
+  });
+
+  it('gives each value built from one spec its own count', () => {
+    const spec = budgetGuard({ maxReveals: 1 });
+    const Bound = createSensitive({ kinds: [budgetKind] });
+    const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
+    const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
+
+    expect(one.reveal(undefined)).toBe('one');
+    expect(two.reveal(undefined)).toBe('two');
+    expect([revealsRemaining(one), revealsRemaining(two)]).toEqual([0, 0]);
+    expect([isExhausted(one), isExhausted(two)]).toEqual([true, true]);
+  });
+
+  it('gives each value built from one spec its own window', () => {
+    vi.useFakeTimers({ now: 0 });
+    const spec = budgetGuard({ revealWindow: 1_000, maxRevealsPerWindow: 1 });
+    const Bound = createSensitive({ kinds: [budgetKind] });
+    const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
+    const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
+
+    expect(one.reveal(undefined)).toBe('one');
+    expect(two.reveal(undefined)).toBe('two');
+    expect(caught(() => one.reveal(undefined))).toBeInstanceOf(RevealRateLimitError);
+  });
+
+  it('answers revealsRemaining() and isExhausted() for a value with no limit', () => {
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'sensitive', 'b');
+
+    expect(revealsRemaining(value)).toBeUndefined();
+    expect(isExhausted(value)).toBe(false);
+  });
+
+  it('keeps the members on the facade only', () => {
+    const Bound = createSensitive({ kinds: [budgetKind] });
+    const value = new Bound(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+
+    expect('revealsRemaining' in value).toBe(false);
+    expect('isExhausted' in value).toBe(false);
+    expect(revealsRemaining(value)).toBe(1);
+  });
+
+  it('drops the budget from the wire, through the facade and a class given the kind', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+    const Bound = createSensitive({ kinds: [budgetKind] });
+    const bound = new Bound(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+
+    const expected = { __sensitive: true, klass: 'sensitive', value: CANARY, label: 'b' };
+    expect(value.serialize()).toEqual(expected);
+    expect(bound.serialize(undefined)).toEqual(expected);
+    // serialize() exposes the value, so it spends the budget.
+    expect(value.isExhausted()).toBe(true);
+  });
+
+  it('refuses the wire in a class not given the budget kind, before reading', () => {
+    const log: string[] = [];
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+
+    const error = caught(() =>
+      value.serialize({ name: 'test', auditReveal: () => void log.push('audit') })
+    );
+
+    expect(error).toMatchObject({ constructor: UnserializableGuardError, kinds: ['budget'] });
+    expect((error as Error).message).not.toContain(CANARY);
+    expect(log).toEqual([]);
+    expect(revealsRemaining(value)).toBe(1);
+  });
+
+  it.each([
+    [{ maxReveals: 1 }, ['maxReveals']],
+    [{ revealWindow: 1_000, maxRevealsPerWindow: 1 }, ['revealWindow', 'maxRevealsPerWindow']],
+    [
+      { maxReveals: 1, revealWindow: 1_000, maxRevealsPerWindow: 1 },
+      ['maxReveals', 'revealWindow', 'maxRevealsPerWindow'],
+    ],
+  ])('refuses the handoff by the option names: %o', (limits, constraints) => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'b', limits);
+
+    expect(caught(() => toWorkerPayload({ token: value }))).toMatchObject({
+      constructor: UnshareableConstraintError,
+      constraints,
+    });
+  });
+
+  it('refuses the handoff by the option names beside a guard with no kind', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'b', {
+      maxReveals: 1,
+      guards: [refusing('custom', 'mine')],
+    });
+
+    expect(caught(() => toWorkerPayload({ token: value }))).toMatchObject({
+      constraints: ['maxReveals', 'guards'],
+    });
+  });
+
+  it('refuses the handoff by the option names in a class given the kind', () => {
+    const Bound = createSensitive({ kinds: [budgetKind] });
+    const value = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 2 })] });
+
+    expect(caught(() => toWorkerPayload({ token: value }))).toMatchObject({
+      constructor: UnshareableConstraintError,
+      constraints: ['maxReveals'],
+    });
   });
 });

@@ -1439,13 +1439,17 @@ The rules a guard runs under:
   of its slot, and guards within one slot run in the order the value adopted them. `custom` is the
   slot for a constraint that is none of the others.
 - **The package's own constraints are guards too**, moving out of the gate one at a time.
-  `restrictions`, `destinations` and `releasedBy` are guards now, each running ahead of every other
-  guard in its slot, which is where the built-in check ran. Their kinds (`revocation`, `ttl`, `environment`,
-  `destination`, `release`, `budget`) and the wire fields of those kinds are reserved, so
-  `defineGuard()` and `createSensitive()` refuse them. A class from `createSensitive()` takes the
-  options as `SensitiveString` does, or the specs from `environmentGuard(restrictions)`,
-  `destinationGuard(binding)` and `releaseGuard(promise)`, and sends the guards only if it was given
-  `environmentKind`, `destinationKind` and `releaseKind`.
+  The reveal limits, `restrictions`, `destinations` and `releasedBy` are guards now, each running
+  ahead of every other guard in its slot, which is where the built-in check ran. Their kinds
+  (`revocation`, `ttl`, `environment`, `destination`, `release`, `budget`) and the wire fields of
+  those kinds are reserved, so `defineGuard()` and `createSensitive()` refuse them. A class from
+  `createSensitive()` takes the options as `SensitiveString` does, or the specs from
+  `budgetGuard(limits)`, `environmentGuard(restrictions)`, `destinationGuard(binding)` and
+  `releaseGuard(promise)`, and sends the guards only if it was given `budgetKind`,
+  `environmentKind`, `destinationKind` and `releaseKind`. `budgetKind` drops a budget from
+  `serialize()` and refuses a handoff, as the class always has, and such a class reads a budget
+  through `revealsRemaining(value)` and `isExhausted(value)`, which are members on
+  `SensitiveString` only.
 - **`check(access, ctx, label)` runs for every access** and refuses by throwing, preferably a
   `GuardRefusal`, whose `slot` lets a caller branch without naming the class. `access` is
   `'expose'`, `'compare'` for `equals()`, or `'renew'`, and the guard decides what each means to it.
@@ -1454,7 +1458,10 @@ The rules a guard runs under:
 - **`commit(access)` runs after the policy and the audit hook**, and only for an access nothing
   refused. Charge a budget there, never in `check()`, or a refused read spends it.
 - **Each value gets its own guard** from a spec, so one spec shared by many values gives each its own
-  state. A derivative shares its sources' guards and owns none of them.
+  state. A derivative shares its sources' guards and owns none of them. The value keeps the hooks
+  the create function returned, bound to the object they came from, so a guard may be a class
+  instance that keeps its state in fields, and replacing a method on that object later changes
+  nothing.
 - **A guard crosses the wire only through its kind.** A `SensitiveString` with guards refuses
   `serialize()` and the worker handoff, with `UnserializableGuardError` and
   `UnshareableConstraintError`, because one that vanished on the wire would leave the receiver

@@ -109,7 +109,30 @@ export interface GuardEntry {
 export interface ResolvedGuard {
   readonly handle: Guard;
   readonly hooks: GuardHooks;
+  /**
+   * For a built-in kind that checks its guards together: on the first of them
+   * the check of all of them, and `null` on the rest, which that check has
+   * answered for. `undefined` for every other guard, whose own `check()` runs,
+   * called on its hooks object so a method that reads `this` still works.
+   */
+  readonly group:
+    | ((access: GuardAccess, ctx: RevealContext | undefined, label: string | undefined) => void)
+    | null
+    | undefined;
 }
+
+/**
+ * A check over all of one value's guards of a built-in kind at once, for a
+ * kind whose answer depends on them together: a reveal budget reports a spent
+ * lifetime limit ahead of any rate limit, and the longest wait of all its rate
+ * limits, which no single guard knows.
+ */
+export type GroupCheck = (
+  guards: readonly Guard[],
+  access: GuardAccess,
+  ctx: RevealContext | undefined,
+  label: string | undefined
+) => void;
 
 const creators = new WeakMap<GuardSpec, (handle: Guard) => GuardHooks>();
 const hooksOf = new WeakMap<Guard, GuardHooks>();
@@ -137,6 +160,10 @@ export const BUILTIN_GUARD_KINDS: ReadonlySet<string> = new Set([
 /** Specs and handles of the package's own guards, which run first in their slot. */
 const builtinSpecs = new WeakSet<GuardSpec>();
 const builtinHandles = new WeakSet<Guard>();
+
+/** The group check of a built-in spec, and of each handle created from one. */
+const specGroups = new WeakMap<GuardSpec, GroupCheck>();
+const handleGroups = new WeakMap<Guard, GroupCheck>();
 
 /**
  * Define a guard: a slot, a kind and a function that creates one value's hooks.
@@ -189,10 +216,16 @@ export function defineGuard(
 export function defineBuiltinGuard(
   slot: GuardSlot,
   kind: string,
-  create: (handle: Guard) => GuardHooks
+  create: (handle: Guard) => GuardHooks,
+  group?: GroupCheck
 ): GuardSpec {
   const spec = makeSpec(slot, kind, create);
   builtinSpecs.add(spec);
+
+  if (group !== undefined) {
+    specGroups.set(spec, group);
+  }
+
   return spec;
 }
 
@@ -262,6 +295,12 @@ export function createGuards(specs: unknown): readonly Guard[] {
 
     if (builtinSpecs.has(spec)) {
       builtinHandles.add(handle);
+
+      const group = specGroups.get(spec);
+
+      if (group !== undefined) {
+        handleGroups.set(handle, group);
+      }
     }
     guards.push(handle);
   }
@@ -290,13 +329,17 @@ function requireHooks(hooks: unknown, kind: string): GuardHooks {
   }
 
   // A copy, so a guard module that kept the object cannot swap a hook after
-  // the value adopted it.
+  // the value adopted it. Each hook is bound to the object create() returned,
+  // so a guard written as a class, or as methods over its own fields, reads
+  // its state through `this` as it would anywhere else.
+  const bind = <F>(hook: unknown): F => (hook as (...args: never[]) => unknown).bind(hooks) as F;
+
   return Object.freeze({
-    check: check as GuardHooks['check'],
-    ...(commit === undefined ? {} : { commit: commit as NonNullable<GuardHooks['commit']> }),
+    check: bind<GuardHooks['check']>(check),
+    ...(commit === undefined ? {} : { commit: bind<NonNullable<GuardHooks['commit']>>(commit) }),
     ...(planRenewal === undefined
       ? {}
-      : { planRenewal: planRenewal as NonNullable<GuardHooks['planRenewal']> }),
+      : { planRenewal: bind<NonNullable<GuardHooks['planRenewal']>>(planRenewal) }),
   });
 }
 
@@ -315,7 +358,8 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
 
   for (const group of groups) {
     for (const handle of group) {
-      (resolved ??= []).push({ handle, hooks: hooksOf.get(handle)! });
+      const hooks = hooksOf.get(handle)!;
+      (resolved ??= []).push({ handle, hooks, group: undefined });
     }
   }
 
@@ -331,7 +375,59 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
       SLOT_ORDER.get(a.handle.slot)! - SLOT_ORDER.get(b.handle.slot)! ||
       Number(!builtinHandles.has(a.handle)) - Number(!builtinHandles.has(b.handle))
   );
-  return Object.freeze(resolved);
+
+  return Object.freeze(groupChecks(resolved));
+}
+
+/**
+ * Give the first guard of each grouped kind the check of all of them, and the
+ * rest none, so the gate asks the kind once.
+ */
+function groupChecks(resolved: ResolvedGuard[]): readonly ResolvedGuard[] {
+  let members: Map<string, Guard[]> | undefined;
+
+  for (const { handle } of resolved) {
+    if (handleGroups.has(handle)) {
+      members ??= new Map<string, Guard[]>();
+      const list = members.get(handle.kind);
+
+      if (list === undefined) {
+        members.set(handle.kind, [handle]);
+      } else {
+        list.push(handle);
+      }
+    }
+  }
+
+  const found = members;
+
+  if (found === undefined) {
+    return resolved;
+  }
+
+  const seen = new Set<string>();
+
+  return resolved.map((guard) => {
+    const group = handleGroups.get(guard.handle);
+
+    if (group === undefined) {
+      return guard;
+    }
+
+    if (seen.has(guard.handle.kind)) {
+      return { ...guard, group: null };
+    }
+
+    seen.add(guard.handle.kind);
+    const all = Object.freeze(found.get(guard.handle.kind)!);
+
+    return {
+      ...guard,
+      group: (access: GuardAccess, ctx: RevealContext | undefined, label: string | undefined) => {
+        group(all, access, ctx, label);
+      },
+    };
+  });
 }
 
 /** Run the checks of one slot. */
@@ -344,7 +440,11 @@ export function checkSlot(
 ): void {
   for (const guard of guards) {
     if (guard.handle.slot === slot) {
-      guard.hooks.check(access, ctx, label);
+      if (guard.group === undefined) {
+        guard.hooks.check(access, ctx, label);
+      } else {
+        guard.group?.(access, ctx, label);
+      }
     }
   }
 }

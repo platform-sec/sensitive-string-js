@@ -37,14 +37,11 @@ import {
   type ExpiryState,
 } from './ttl.js';
 import {
-  chargeReveal,
-  checkRevealBudget,
+  budgetKind,
+  budgetSpecs,
+  cellsOf,
   isBudgetExhausted,
-  planRevealBudget,
-  revealsRemaining,
   unshareableBudgetOptions,
-  type RevealBudget,
-  type RevealConstrained,
 } from './reveal-budget.js';
 import {
   observedRevocation,
@@ -220,8 +217,6 @@ interface SensitiveStringState {
    * the value limits them, so `revealCount` answers for every value.
    */
   reveals: number;
-  /** The limits on those exposures, or undefined when there are none. */
-  readonly budget: RevealBudget | undefined;
   /**
    * Whether this value has been revoked, and the label and registry that decide
    * it. Mutable, unlike everything else here that is not a counter: a revocation
@@ -247,41 +242,8 @@ interface SensitiveStringState {
   readonly guards: readonly Guard[];
 }
 
-/** A state that carries reveal limits. */
-type ConstrainedState = SensitiveStringState & RevealConstrained;
-
-function isConstrained(state: SensitiveStringState): state is ConstrainedState {
-  return state.budget !== undefined;
-}
-
-/**
- * The shared empty array every unconstrained value points at, so a value that
- * configures no limits allocates nothing for the ones it does not have.
- */
-const NO_BUDGETS: readonly ConstrainedState[] = Object.freeze([]);
-
 /** The same, for a derivative between construction and adopting its sources. */
 const NO_STATES: readonly SensitiveStringState[] = Object.freeze([]);
-
-/**
- * The subset of these states that limits reveals.
- *
- * A filtered view of `#states` rather than a second source of truth: the state
- * objects are the same ones, so the two cannot disagree about a count. It
- * exists so the gate can dismiss the overwhelmingly common unconstrained case
- * with a length check instead of a walk.
- */
-function constrainedStates(states: readonly SensitiveStringState[]): readonly ConstrainedState[] {
-  let constrained: ConstrainedState[] | undefined;
-
-  for (const state of states) {
-    if (isConstrained(state)) {
-      (constrained ??= []).push(state);
-    }
-  }
-
-  return constrained ?? NO_BUDGETS;
-}
 
 /**
  * Passed in place of options by `#derived`, which supplies the state of the
@@ -335,7 +297,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
-  kinds: compileKinds([environmentKind, destinationKind, releaseKind]),
+  kinds: compileKinds([environmentKind, destinationKind, releaseKind, budgetKind]),
   refuseUnknownFields: false,
 });
 
@@ -610,13 +572,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #states: readonly SensitiveStringState[] = NO_STATES;
 
   /**
-   * The states above that limit reveals, assigned only through `#adopt` so it
-   * cannot drift from `#states`. Empty for a value with no limits, which is
-   * how the gate skips the whole feature in one comparison.
-   */
-  #constrained: readonly ConstrainedState[] = NO_BUDGETS;
-
-  /**
    * This instance's own state, or undefined when it was derived from other
    * values. Only an owner may renew: a derivative shares its sources' state by
    * reference, so renewing through one would silently extend the lifetime of
@@ -738,7 +693,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       options: options ?? {},
       expiry: planExpiry(options, klass, this.#binding.policyFor(klass)),
       reveals: 0,
-      budget: planRevealBudget(options),
       revocation: planRevocation(options, label),
       clearedAt: undefined,
       guards: Sensitive.#createGuards(this.#binding, options, klass),
@@ -766,6 +720,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     klass: SensitivityClass
   ): readonly Guard[] {
     const builtin = [
+      ...budgetSpecs(options),
       ...environmentSpecs(options),
       ...destinationSpecs(options),
       ...releaseSpecs(options),
@@ -878,17 +833,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   /**
    * Take on a set of shared states.
    *
-   * The only assignment to `#states`, so the constrained view is never left
-   * behind by a derivation that forgot it. A derivation that dropped the view
-   * would hand back an unlimited copy of a value that was meant to be spent.
+   * The only assignment to `#states`, so the guard list is never left behind
+   * by a derivation that forgot it. A derivation that dropped the list would
+   * hand back an unlimited copy of a value that was meant to be spent.
    */
-  #adopt(
-    states: readonly SensitiveStringState[],
-    constrained?: readonly ConstrainedState[],
-    guards?: readonly ResolvedGuard[]
-  ): void {
+  #adopt(states: readonly SensitiveStringState[], guards?: readonly ResolvedGuard[]): void {
     this.#states = states;
-    this.#constrained = constrained ?? constrainedStates(states);
     this.#guards = guards ?? orderGuards(states.map((state) => state.guards));
   }
 
@@ -1175,13 +1125,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     // The same rule one step later, and the same reason the budget is decided
     // here but charged below: a refusal is not a reveal, and neither is a read
-    // an audit hook stopped. A comparison is not charged and so is not refused
+    // an audit hook stopped. The reveal-limit guards run first in the slot, all
+    // of a value's at once. A comparison is not charged and so is not refused
     // by a spent budget either; it reads the value without disclosing it, and
     // it is the operation the library wants used in place of a reveal.
-    if (access === 'expose' && this.#constrained.length !== 0) {
-      checkRevealBudget(this.#constrained, this.label);
-    }
-
     if (guarded) {
       checkSlot(guards, 'budget', access, guardCtx, this.label);
     }
@@ -1202,7 +1149,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         commitGuards(guards, access, BEFORE_BUDGET);
       }
 
-      chargeReveal(this.#states);
+      // Every state's exposure count, which `revealCount` reads whether or not
+      // the value limits reveals. The limits themselves are the budget guards',
+      // charged with the slot's commits below.
+      for (const state of this.#states) {
+        state.reveals++;
+      }
     } else if (guarded) {
       commitGuards(guards, access, BEFORE_BUDGET);
     }
@@ -1292,7 +1244,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // what the derivative needs. `#states` is assigned once and never mutated,
     // and the state objects are shared between derivatives by design.
     if (only !== undefined) {
-      derived.#adopt(only.#states, only.#constrained, only.#guards);
+      derived.#adopt(only.#states, only.#guards);
       return derived;
     }
 
@@ -1331,7 +1283,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       }
     };
     unshareableConstraints = (value) => {
-      const names = [...unshareableBudgetOptions(value.#constrained)];
+      const names: (keyof SensitiveStringOptions)[] = [];
 
       if (value.#guards.length !== 0) {
         try {
@@ -1339,13 +1291,23 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         } catch (error) {
           if (!(error instanceof UnserializableGuardError)) throw error;
 
-          // The environment kind refuses a handoff for a custom restriction,
-          // which the handoff has always reported by its option's name.
-          if (error.refused.includes('environment')) {
+          // Two of the package's kinds refuse a handoff for a constraint the
+          // handoff has always reported by its options' names: a reveal limit,
+          // which another thread cannot share, and a custom restriction.
+          const named = (kind: string) =>
+            (kind === 'budget' || kind === 'environment') && error.refused.includes(kind);
+
+          if (named('budget')) {
+            names.push(
+              ...unshareableBudgetOptions(cellsOf(value.#guards.map(({ handle }) => handle)))
+            );
+          }
+
+          if (named('environment')) {
             names.push('restrictions');
           }
 
-          if (error.kinds.some((kind) => kind !== 'environment')) {
+          if (error.kinds.some((kind) => !named(kind))) {
             names.push('guards');
           }
         }
@@ -1514,7 +1476,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const cleared = this.#clearedFlag() !== undefined ? ' CLEARED' : '';
     const revoked = observedRevocation(this.#states) !== undefined ? ' REVOKED' : '';
     const expired = this.#expiredDeadline(false) !== undefined ? ' EXPIRED' : '';
-    const exhausted = isBudgetExhausted(this.#constrained) ? ' EXHAUSTED' : '';
+    const exhausted = isBudgetExhausted(cellsOf(this.#guards.map(({ handle }) => handle)))
+      ? ' EXHAUSTED'
+      : '';
     return (
       `SensitiveString<${klassLabel}> ` +
       `{ ${this.#render('inspect')}${cleared}${revoked}${expired}${exhausted} }`
@@ -2242,27 +2206,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     return highest;
-  }
-
-  /**
-   * Exposures still allowed before `maxReveals` is reached, or `undefined` when
-   * this value sets no lifetime limit.
-   *
-   * A derived value reports the smallest remaining budget among the values it
-   * was built from, which is the one that will refuse first.
-   */
-  get revealsRemaining(): number | undefined {
-    return revealsRemaining(this.#constrained);
-  }
-
-  /**
-   * Whether the lifetime limit has been reached, so no further exposure is
-   * possible. Permanent: nothing resets a reveal count.
-   *
-   * A rate limit does not make a value exhausted, because waiting clears it.
-   */
-  isExhausted(): boolean {
-    return isBudgetExhausted(this.#constrained);
   }
 
   /**

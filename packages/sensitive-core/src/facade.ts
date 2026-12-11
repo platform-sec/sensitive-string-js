@@ -19,6 +19,7 @@
 
 import { registerLibraryFile } from './dev-mode.js';
 import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
+import { isExhausted, revealsRemaining } from './reveal-budget.js';
 import type {
   HashAlgorithm,
   HashOptions,
@@ -39,8 +40,31 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     bindClass(this, REGISTRY_POLICIES);
   }
 
+  /**
+   * Exposures still allowed before `maxReveals` is reached, or `undefined`
+   * when this value sets no lifetime limit. A class from `createSensitive()`
+   * reads the same through the exported `revealsRemaining(value)`.
+   *
+   * A derived value reports the smallest remaining budget among the values it
+   * was built from, which is the one that will refuse first.
+   */
+  get revealsRemaining(): number | undefined {
+    return revealsRemaining(this);
+  }
+
+  /**
+   * Whether the lifetime limit has been reached, so no further exposure is
+   * possible. Permanent: nothing resets a reveal count. A class from
+   * `createSensitive()` reads the same through the exported `isExhausted(value)`.
+   *
+   * A rate limit does not make a value exhausted, because waiting clears it.
+   */
+  isExhausted(): boolean {
+    return isExhausted(this);
+  }
+
   static override deserialize<C extends SensitivityClass>(serialized: unknown): SensitiveString<C> {
-    return super.deserialize<C>(serialized);
+    return super.deserialize<C>(serialized) as SensitiveString<C>;
   }
 
   static override fromBuffer<C extends SensitivityClass>(
@@ -49,7 +73,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     label?: string,
     options?: SensitiveStringOptions
   ): SensitiveString<C> {
-    return super.fromBuffer<C>(bytes, klass, label, options);
+    return super.fromBuffer<C>(bytes, klass, label, options) as SensitiveString<C>;
   }
 
   static override fromOptional<C extends SensitivityClass>(
@@ -58,7 +82,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     label?: string,
     options?: SensitiveStringOptions
   ): SensitiveString<C> | null {
-    return super.fromOptional<C>(value, klass, label, options);
+    return super.fromOptional<C>(value, klass, label, options) as SensitiveString<C> | null;
   }
 
   override reveal(ctx?: RevealContext): string {
@@ -86,7 +110,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     options: HashOptions = {},
     ctx?: RevealContext
   ): SensitiveString<'credential'> {
-    return super.hash(algorithm, options, ctx);
+    return super.hash(algorithm, options, ctx) as SensitiveString<'credential'>;
   }
 
   override hmac(
@@ -95,18 +119,18 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     options: HmacOptions = {},
     ctx?: RevealContext
   ): SensitiveString<'credential'> {
-    return super.hmac(algorithm, key, options, ctx);
+    return super.hmac(algorithm, key, options, ctx) as SensitiveString<'credential'>;
   }
 
   override concat<D extends SensitivityClass>(
     other: string | Sensitive<D>,
     ctx?: RevealContext
   ): SensitiveString<SensitivityClass> {
-    return super.concat<D>(other, ctx);
+    return super.concat<D>(other, ctx) as SensitiveString<SensitivityClass>;
   }
 
   override map(fn: (value: string) => string, ctx?: RevealContext): SensitiveString<C> {
-    return super.map(fn, ctx);
+    return super.map(fn, ctx) as SensitiveString<C>;
   }
 
   override reclassify<D extends SensitivityClass>(
@@ -114,35 +138,35 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     newLabel?: string,
     ctx?: RevealContext
   ): SensitiveString<D> {
-    return super.reclassify<D>(newKlass, newLabel, ctx);
+    return super.reclassify<D>(newKlass, newLabel, ctx) as SensitiveString<D>;
   }
 
   override substring(start: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.substring(start, end, ctx);
+    return super.substring(start, end, ctx) as SensitiveString<C>;
   }
 
   override slice(start?: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.slice(start, end, ctx);
+    return super.slice(start, end, ctx) as SensitiveString<C>;
   }
 
   override trim(ctx?: RevealContext): SensitiveString<C> {
-    return super.trim(ctx);
+    return super.trim(ctx) as SensitiveString<C>;
   }
 
   override trimStart(ctx?: RevealContext): SensitiveString<C> {
-    return super.trimStart(ctx);
+    return super.trimStart(ctx) as SensitiveString<C>;
   }
 
   override trimEnd(ctx?: RevealContext): SensitiveString<C> {
-    return super.trimEnd(ctx);
+    return super.trimEnd(ctx) as SensitiveString<C>;
   }
 
   override toLowerCase(ctx?: RevealContext): SensitiveString<C> {
-    return super.toLowerCase(ctx);
+    return super.toLowerCase(ctx) as SensitiveString<C>;
   }
 
   override toUpperCase(ctx?: RevealContext): SensitiveString<C> {
-    return super.toUpperCase(ctx);
+    return super.toUpperCase(ctx) as SensitiveString<C>;
   }
 
   override padStart(
@@ -150,7 +174,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     padString?: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.padStart(targetLength, padString, ctx);
+    return super.padStart(targetLength, padString, ctx) as SensitiveString<C>;
   }
 
   override padEnd(
@@ -158,15 +182,15 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     padString?: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.padEnd(targetLength, padString, ctx);
+    return super.padEnd(targetLength, padString, ctx) as SensitiveString<C>;
   }
 
   override charAt(index: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.charAt(index, ctx);
+    return super.charAt(index, ctx) as SensitiveString<C>;
   }
 
   override at(index: number, ctx?: RevealContext): SensitiveString<C> | undefined {
-    return super.at(index, ctx);
+    return super.at(index, ctx) as SensitiveString<C> | undefined;
   }
 
   override startsWith(searchString: string, position?: number, ctx?: RevealContext): boolean {
@@ -198,14 +222,14 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   override match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null {
-    return super.match(pattern, ctx);
+    return super.match(pattern, ctx) as SensitiveString<C>[] | null;
   }
 
   override matchGroups(
     pattern: RegExp,
     ctx?: RevealContext
   ): Record<string, SensitiveString<C>> | null {
-    return super.matchGroups(pattern, ctx);
+    return super.matchGroups(pattern, ctx) as Record<string, SensitiveString<C>> | null;
   }
 
   override matchAll(pattern: RegExp, ctx?: RevealContext): IterableIterator<SensitiveString<C>[]> {
@@ -217,7 +241,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     limit?: number,
     ctx?: RevealContext
   ): SensitiveString<C>[] {
-    return super.split(separator, limit, ctx);
+    return super.split(separator, limit, ctx) as SensitiveString<C>[];
   }
 
   override replace(
@@ -225,7 +249,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     replaceValue: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.replace(searchValue, replaceValue, ctx);
+    return super.replace(searchValue, replaceValue, ctx) as SensitiveString<C>;
   }
 
   override replaceAll(
@@ -233,6 +257,6 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     replaceValue: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.replaceAll(searchValue, replaceValue, ctx);
+    return super.replaceAll(searchValue, replaceValue, ctx) as SensitiveString<C>;
   }
 }

@@ -1,5 +1,10 @@
-import type { SensitiveStringOptions } from './types.js';
+import type { SensitiveStringOptions, SensitivityClass } from './types.js';
 import { GuardRefusal } from './errors.js';
+import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
+import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
+// A cycle, read only at call time: the class imports this module for the
+// budget's guard, and this module reads a value's guards through the class.
+import { guardsOf, type Sensitive } from './sensitive-string.js';
 
 /**
  * Describe a rejected option without disclosing it.
@@ -366,7 +371,7 @@ export function isBudgetExhausted(states: readonly RevealConstrained[]): boolean
  * The smallest number of reveals any of these states still allows, or
  * `undefined` when none of them limits the total.
  */
-export function revealsRemaining(states: readonly RevealConstrained[]): number | undefined {
+export function fewestRemaining(states: readonly RevealConstrained[]): number | undefined {
   let fewest: number | undefined;
 
   for (const state of states) {
@@ -419,4 +424,148 @@ export function unshareableBudgetOptions(
   }
 
   return names;
+}
+
+/** The limits a budget guard was made with, as the constructor options name them. */
+export type RevealLimits = Pick<
+  SensitiveStringOptions,
+  'maxReveals' | 'revealWindow' | 'maxRevealsPerWindow'
+>;
+
+/** The count and limits of each budget guard, by its handle. */
+const cells = new WeakMap<Guard, RevealConstrained>();
+
+/**
+ * The spec of the guard a value built with `maxReveals`, or with `revealWindow`
+ * and `maxRevealsPerWindow`, gets. It refuses an exposing read once a limit is
+ * reached and charges every exposing read that reached the caller, after the
+ * policy and the audit hook. A comparison is neither refused nor charged, and a
+ * renewal passes: neither discloses the value.
+ *
+ * Each value built from the spec gets its own count and its own rate window.
+ * A value derived from it shares the guard, so a budget spent through a
+ * substring is spent for the source.
+ *
+ * @throws TypeError If a limit has the wrong type, or none is given.
+ * @throws RangeError If a limit is out of range.
+ * @throws Error If only one half of the rate limit is given.
+ */
+export function budgetGuard(limits: RevealLimits): GuardSpec {
+  const budget = planRevealBudget(limits);
+
+  if (budget === undefined) {
+    throw new TypeError(
+      'budgetGuard: expected maxReveals, or revealWindow with maxRevealsPerWindow'
+    );
+  }
+
+  return guardFor(budget);
+}
+
+/** The spec for limits already read and checked. */
+function guardFor(budget: RevealBudget): GuardSpec {
+  return defineBuiltinGuard(
+    'budget',
+    'budget',
+    (handle) => {
+      const cell: RevealConstrained = {
+        reveals: 0,
+        budget: {
+          maxReveals: budget.maxReveals,
+          rate:
+            budget.rate === undefined
+              ? undefined
+              : { window: budget.rate.window, limit: budget.rate.limit, times: [], head: 0 },
+        },
+      };
+      cells.set(handle, cell);
+
+      return {
+        // Never called: the first budget guard of a value carries the group
+        // check below, which decides for all of them, and the rest carry none.
+        check() {},
+        commit(access) {
+          if (access === 'expose') {
+            chargeReveal([cell]);
+          }
+        },
+      };
+    },
+    // All of a value's budgets at once, as the inline check did: a spent
+    // lifetime limit anywhere is reported ahead of any rate limit, and a rate
+    // limit with the longest wait of all of them.
+    (guards, access, _ctx, label) => {
+      if (access === 'expose') {
+        checkRevealBudget(cellsOf(guards), label);
+      }
+    }
+  );
+}
+
+/**
+ * The guard specs today's `maxReveals`, `revealWindow` and
+ * `maxRevealsPerWindow` options stand for.
+ *
+ * @throws TypeError If a limit has the wrong type.
+ * @throws RangeError If a limit is out of range.
+ * @throws Error If only one half of the rate limit is given.
+ */
+export function budgetSpecs(options: SensitiveStringOptions | undefined): readonly GuardSpec[] {
+  // Read once: a getter on the options must not be able to report one limit to
+  // the check and another to the guard.
+  const budget = planRevealBudget(options);
+  return budget === undefined ? [] : [guardFor(budget)];
+}
+
+/**
+ * The budget kind. A count lives in this process, and a payload that carried
+ * one would give the receiver a fresh budget, so the kind drops the budget from
+ * `serialize()`, as the class always has, and refuses a worker handoff, which
+ * the handoff reports by the options' names.
+ */
+export const budgetKind: GuardKind = defineBuiltinKind({
+  kind: 'budget',
+  fields: [],
+  policyFields: [],
+  shape: (specs) => specs,
+  encode: (_guards, to) => (to === 'serialize' ? 'drop' : 'refuse'),
+  decode: () => [],
+});
+
+/** The cells of the budget guards among these handles. */
+export function cellsOf(guards: readonly Guard[]): RevealConstrained[] {
+  const found: RevealConstrained[] = [];
+
+  for (const guard of guards) {
+    const cell = cells.get(guard);
+
+    if (cell !== undefined) {
+      found.push(cell);
+    }
+  }
+
+  return found;
+}
+
+function guardsOfValue(value: Sensitive<SensitivityClass>): Guard[] {
+  return guardsOf(value).map(({ guard }) => guard);
+}
+
+/**
+ * Exposures still allowed before a lifetime limit is reached, or `undefined`
+ * when the value sets none. A derived value reports the smallest remaining
+ * budget among the values it was built from, which is the one that will refuse
+ * first.
+ */
+export function revealsRemaining(value: Sensitive<SensitivityClass>): number | undefined {
+  return fewestRemaining(cellsOf(guardsOfValue(value)));
+}
+
+/**
+ * Whether a lifetime limit has been reached, so no further exposure is
+ * possible. Permanent: nothing resets a reveal count. A rate limit does not
+ * make a value exhausted, because waiting clears it.
+ */
+export function isExhausted(value: Sensitive<SensitivityClass>): boolean {
+  return isBudgetExhausted(cellsOf(guardsOfValue(value)));
 }

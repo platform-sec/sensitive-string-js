@@ -337,7 +337,9 @@ export function templateFor(cls: BoundClass): TemplateFor {
  * })`https://gateway.example.com/charge?user=${userId}`;
  * ```
  */
-export const sensitiveTemplate: SensitiveTemplate = templateFor(SensitiveString);
+// The tag builds under `SensitiveString`, so what it returns is one: the facade's
+// own members are on it.
+export const sensitiveTemplate = templateFor(SensitiveString) as unknown as SensitiveTemplate;
 
 /**
  * Short alias for {@link sensitiveTemplate}.

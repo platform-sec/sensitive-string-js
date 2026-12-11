@@ -412,6 +412,25 @@ describe('a refused access is not a reveal', () => {
 });
 
 describe('guards belong to values', () => {
+  it('calls check() and commit() on the object create() returned, so a class guard works', () => {
+    const seen: string[] = [];
+    class Counted {
+      readonly seen = seen;
+      check(access: GuardAccess) {
+        this.seen.push(`check:${access}`);
+      }
+      commit(access: GuardAccess) {
+        this.seen.push(`commit:${access}`);
+      }
+    }
+    const spec = defineGuard('custom', 'counted', () => new Counted());
+    const value = new SensitiveString(CANARY, 'sensitive', 'this', { guards: [spec] });
+
+    expect(value.reveal()).toBe(CANARY);
+    expect(value.equals(CANARY)).toBe(true);
+    expect(seen).toEqual(['check:expose', 'commit:expose', 'check:compare', 'commit:compare']);
+  });
+
   it('creates a fresh guard per value from one spec', () => {
     const first = new SensitiveString(CANARY, 'sensitive', 'first', { guards: [singleUse] });
     const second = new SensitiveString(CANARY, 'sensitive', 'second', { guards: [singleUse] });

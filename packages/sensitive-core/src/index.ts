@@ -88,6 +88,13 @@ export { defineGuard, GUARD_SLOTS } from './guard.js';
 export { releaseGuard, releaseKind } from './release.js';
 export { destinationGuard, destinationKind } from './destination.js';
 export { environmentGuard, environmentKind } from './environment.js';
+export {
+  budgetGuard,
+  budgetKind,
+  isExhausted,
+  revealsRemaining,
+  type RevealLimits,
+} from './reveal-budget.js';
 export { UnserializableGuardError, UnknownWireFieldError } from './guard-kind.js';
 export type { GuardKind, GuardWireTarget, WireFields, BoundPolicy } from './guard-kind.js';
 export type {
