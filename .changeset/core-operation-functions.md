@@ -1,5 +1,5 @@
 ---
-'@platform-sec/sensitive-string-core': minor
+'@platform-sec/sensitive-string-lite': minor
 ---
 
 The operations are no longer members of the base class `Sensitive`, so a class from

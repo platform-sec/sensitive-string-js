@@ -26,9 +26,9 @@ import {
   type TemplateBuildOptions,
   type TemplateForOptions,
   type TemplateValue,
-} from './template.js';
-import type { ClassificationSpec } from './classification.js';
-import type { RevealContext, SensitivityClass } from './types.js';
+} from '@platform-sec/sensitive-string-lite/template';
+import type { ClassificationSpec } from '@platform-sec/sensitive-string-lite/classification';
+import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-lite';
 import {
   toWorkerPayload as sendExplicit,
   workerFor,
@@ -37,7 +37,7 @@ import {
   type SensitiveValues,
   type WorkerPayload as AnyWorkerPayload,
   type WorkerPayloadOptions,
-} from './worker.js';
+} from '@platform-sec/sensitive-string-lite/worker';
 
 /**
  * Values a payload carries by default, as `SensitiveString`s: the defaults of
@@ -52,7 +52,7 @@ import {
   wrapFor,
   type ClassifiedWrapOptions,
   type SensitiveFieldConfig,
-} from './wrap.js';
+} from '@platform-sec/sensitive-string-lite/wrap';
 
 // Template literals
 

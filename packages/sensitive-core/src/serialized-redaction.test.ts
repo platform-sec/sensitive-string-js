@@ -14,7 +14,7 @@ import {
   sensitiveClassesIn,
   sensitiveFormat,
 } from './index.js';
-import { carriesSerializedMarker } from './serialized.js';
+import { carriesSerializedMarker } from '../../sensitive-lite/src/serialized.js';
 
 const CANARY = 'LEAKED_SECRET_wire_4e2b';
 

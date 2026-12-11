@@ -11,25 +11,26 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  budgetKind,
-  createSensitive,
-  defineGuard,
-  guardsOf,
-  sealedStorage,
   SensitiveString,
   toWorkerPayload,
   UnknownWireFieldError,
   UnserializableGuardError,
   UnshareableConstraintError,
-  workerFor,
+  type RevealContext,
+} from '../index.js';
+import { budgetKind, budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
+import {
+  createSensitive,
+  defineGuard,
+  guardsOf,
   type GuardKind,
   type GuardSpec,
   type GuardWireTarget,
-  type RevealContext,
   type WireFields,
-  budgetGuard,
-} from '../index.js';
-import { concat, substring } from '../strings.js';
+} from '@platform-sec/sensitive-string-lite';
+import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
+import { concat, substring } from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_guard_kind_c41d07';
 

@@ -1,7 +1,14 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    // Lite from source, as vitest.config.ts resolves it: core's sources reach
+    // lite by its package name and tests reach its internal modules by path, and
+    // through the package the two would be different declarations of one class.
+    "paths": {
+      "@platform-sec/sensitive-string-lite": ["./packages/sensitive-lite/src/index.ts"],
+      "@platform-sec/sensitive-string-lite/*": ["./packages/sensitive-lite/src/entry/*.ts"]
+    }
   },
   "include": ["packages/**/*.ts", "examples/**/*.ts"],
   // sensitive-nestjs compiles under `experimentalDecorators`, which the base

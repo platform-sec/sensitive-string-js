@@ -1,5 +1,5 @@
 ---
-'@platform-sec/sensitive-string-core': minor
+'@platform-sec/sensitive-string-lite': minor
 ---
 
 Add `bindSensitive(cls, options)`, which binds a class declared as `class X extends Sensitive` the

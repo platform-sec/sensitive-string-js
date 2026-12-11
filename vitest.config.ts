@@ -1,5 +1,6 @@
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
+import { liteFromSource } from './vitest.lite.js';
 
 /**
  * Two projects, because one of the packages needs a different TypeScript
@@ -36,6 +37,7 @@ export default defineConfig({
   test: {
     projects: [
       {
+        resolve: { alias: liteFromSource },
         test: {
           ...shared,
           name: 'default',
@@ -45,6 +47,7 @@ export default defineConfig({
         },
       },
       {
+        resolve: { alias: liteFromSource },
         plugins: [
           swc.vite({
             module: { type: 'es6' },

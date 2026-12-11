@@ -15,10 +15,10 @@
  * 1. Every path named by `main`, `module`, `types`, or a leaf of `exports`
  *    exists on disk, and falls inside the `files` allowlist so it survives
  *    packing.
- * 2. The package loads by its own name, once through `require` and once
- *    through `import`. Node resolves a package's own name from inside it when
- *    the manifest has an `exports` field, so this exercises the real map with
- *    no linking or publishing.
+ * 2. The package loads by its own name and by every subpath of its `exports`,
+ *    once through `require` and once through `import`. Node resolves a
+ *    package's own name from inside it when the manifest has an `exports`
+ *    field, so this exercises the real map with no linking or publishing.
  *
  * Run it after `pnpm build`. Node built-ins only, like the packages it checks.
  */
@@ -102,6 +102,21 @@ function firstErrorLine(stderr) {
   return named ?? lines.find((line) => line.length > 0) ?? 'failed';
 }
 
+/**
+ * Every name the package can be loaded by: its own, and each subpath its
+ * `exports` map opens, such as `@platform-sec/sensitive-string-lite/ttl`. A
+ * pattern subpath names no one module, so it is not loaded.
+ */
+function specifiersOf(manifest) {
+  const { exports } = manifest;
+  const subpaths =
+    exports !== null && typeof exports === 'object' && !Array.isArray(exports)
+      ? Object.keys(exports).filter((key) => key.startsWith('./') && !key.includes('*'))
+      : [];
+
+  return [manifest.name, ...subpaths.map((key) => `${manifest.name}${key.slice(1)}`)];
+}
+
 async function checkPackage(dir) {
   const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
   const problems = [];
@@ -126,10 +141,12 @@ async function checkPackage(dir) {
 
   // Only worth loading once the manifest points at files that exist.
   if (problems.length === 0) {
-    for (const mode of ['require', 'import']) {
-      const failure = await loadsByName(dir, manifest.name, mode);
-      if (failure !== null) {
-        problems.push(`${mode}('${manifest.name}') failed: ${failure}`);
+    for (const specifier of specifiersOf(manifest)) {
+      for (const mode of ['require', 'import']) {
+        const failure = await loadsByName(dir, specifier, mode);
+        if (failure !== null) {
+          problems.push(`${mode}('${specifier}') failed: ${failure}`);
+        }
       }
     }
   }

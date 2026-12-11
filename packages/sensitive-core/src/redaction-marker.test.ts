@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { deterministicRedaction } from './deterministic.js';
+import { deterministicRedaction } from '../../sensitive-lite/src/deterministic.js';
 import {
   MARKER_PREFIX,
   containsRedactionMarker,
   redactionMatchers,
   resetRedactionMarkerCache,
-} from './redaction-marker.js';
-import { getPolicy, registerPolicy, resetPolicies } from './policy.js';
+} from '../../sensitive-lite/src/redaction-marker.js';
+import { getPolicy, registerPolicy, resetPolicies } from '../../sensitive-lite/src/policy.js';
 import { SensitiveString } from './facade.js';
-import type { SensitivityClass } from './types.js';
+import type { SensitivityClass } from '../../sensitive-lite/src/types.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

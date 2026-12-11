@@ -40,7 +40,7 @@ import type { RevealAccess, RevealContext, SensitiveStringOptions } from '../ind
 // value. Every public derivation reads its sources through the gate, so a source
 // whose release has not settled cannot be derived from, and a root value whose
 // release has not settled cannot have spent anything.
-import { deriveSensitiveString } from '../sensitive-string.js';
+import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
 
 const CANARY = 'GATE_ORDER_CANARY_8e21';
 

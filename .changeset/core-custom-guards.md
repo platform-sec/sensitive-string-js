@@ -1,4 +1,5 @@
 ---
+'@platform-sec/sensitive-string-lite': minor
 '@platform-sec/sensitive-string-core': minor
 ---
 

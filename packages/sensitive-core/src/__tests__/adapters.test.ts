@@ -11,13 +11,13 @@ import { serialize } from 'bson';
 import winston from 'winston';
 import { describe, expect, it } from 'vitest';
 import {
-  createSensitive,
   SensitiveBsonError,
   sensitiveFormat,
   SensitiveString,
   type SensitivityClass,
 } from '../index.js';
-import { Sensitive } from '../sensitive-string.js';
+import { createSensitive } from '@platform-sec/sensitive-string-lite';
+import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 
 const CANARY = 'LEAKED_SECRET_adapter_9d2c47';
 

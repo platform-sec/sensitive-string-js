@@ -1,5 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { AuditContext, ISensitiveString, RevealContext, RevealDetails } from './types.js';
+import type {
+  AuditContext,
+  ISensitiveString,
+  RevealContext,
+  RevealDetails,
+} from '@platform-sec/sensitive-string-lite';
 import { getGlobalSingleton } from './global-state.js';
 
 /**

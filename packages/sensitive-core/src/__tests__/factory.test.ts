@@ -11,26 +11,28 @@
 import * as util from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  createSensitive,
   registerPolicy,
   resetPolicies,
-  sealedStorage,
-  type Sensitive as SensitiveType,
   SensitiveString,
-  templateFor,
   toWorkerPayload,
-  workerFor,
-  wrapFor,
-  policyOf,
   st,
   type SensitivityClass,
   type SensitivityPolicy,
-  budgetGuard,
 } from '../index.js';
+import {
+  createSensitive,
+  type Sensitive as SensitiveType,
+  policyOf,
+} from '@platform-sec/sensitive-string-lite';
+import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { templateFor } from '@platform-sec/sensitive-string-lite/template';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
+import { wrapFor } from '@platform-sec/sensitive-string-lite/wrap';
+import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 // Internal: the one construction point every deriving method routes through,
 // whose own check is what a deriving method added later relies on.
-import { deriveSensitiveString } from '../sensitive-string.js';
-import { concat, map, substring } from '../strings.js';
+import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
+import { concat, map, substring } from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_factory_7f3a91';
 

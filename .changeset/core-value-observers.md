@@ -1,5 +1,5 @@
 ---
-'@platform-sec/sensitive-string-core': minor
+'@platform-sec/sensitive-string-lite': minor
 ---
 
 Development mode, the redaction observers and memory hygiene are observers of a class rather than

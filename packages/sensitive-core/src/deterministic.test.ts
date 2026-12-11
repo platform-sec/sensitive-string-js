@@ -6,16 +6,16 @@ import {
   createDeterministicRedactor,
   deterministicRedaction,
   DeterministicRedactionNotAllowedError,
-} from './deterministic.js';
+} from '../../sensitive-lite/src/deterministic.js';
 import {
   DEFAULT_DERIVED_TOKEN_LENGTH,
   MAX_DERIVED_TOKEN_LENGTH,
   MIN_DERIVATION_KEY_BYTES,
   MIN_DERIVED_TOKEN_LENGTH,
-} from './derive.js';
-import { getPolicy, registerPolicy, resetPolicies } from './policy.js';
+} from '../../sensitive-lite/src/derive.js';
+import { getPolicy, registerPolicy, resetPolicies } from '../../sensitive-lite/src/policy.js';
 import { SensitiveString } from './facade.js';
-import { safeStringify } from './redact.js';
+import { safeStringify } from '../../sensitive-lite/src/redact.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const OTHER = 'LEAKED_SECRET_zyx321cba';

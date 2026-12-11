@@ -15,7 +15,6 @@ import {
   ClearedSensitiveValueError,
   EnvironmentRestrictedError,
   ExpiredSensitiveValueError,
-  GUARD_SLOTS,
   GuardRefusal,
   RenewalNotAllowedError,
   RevealLimitExceededError,
@@ -24,29 +23,31 @@ import {
   UnreleasedSensitiveValueError,
   UnserializableGuardError,
   UnshareableConstraintError,
-  defineGuard,
   getPolicy,
-  guardsOf,
-  policyOf,
   pruneRevocations,
   registerPolicy,
-  renewGuard,
   resetEnvironmentInfo,
   resetPolicies,
-  revocationKind,
   revokeByLabel,
   setEnvironmentInfo,
   toWorkerPayload,
 } from '../index.js';
-import type {
-  GuardAccess,
-  GuardEntry,
-  GuardSlot,
-  GuardSpec,
-  RenewalPlan,
-  RevealAccess,
-  RevealContext,
-} from '../index.js';
+import {
+  GUARD_SLOTS,
+  defineGuard,
+  guardsOf,
+  policyOf,
+  renewGuard,
+} from '@platform-sec/sensitive-string-lite';
+import { revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+import type { RevealAccess, RevealContext } from '../index.js';
+import {
+  type GuardAccess,
+  type GuardEntry,
+  type GuardSlot,
+  type GuardSpec,
+  type RenewalPlan,
+} from '@platform-sec/sensitive-string-lite';
 
 const CANARY = 'GUARD_PIPELINE_CANARY_71b3';
 

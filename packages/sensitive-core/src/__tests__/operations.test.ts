@@ -13,8 +13,6 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  createSensitive,
-  devModeObserver,
   getPolicy,
   registerPolicy,
   resetPolicies,
@@ -26,12 +24,14 @@ import {
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
-import * as hashing from '../hashing.js';
-import * as masking from '../masking.js';
-import * as regex from '../regex.js';
-import { devInfo } from '../dev-mode.js';
-import { deriveSensitiveString, Sensitive } from '../sensitive-string.js';
-import * as strings from '../strings.js';
+import { createSensitive } from '@platform-sec/sensitive-string-lite';
+import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
+import * as hashing from '../../../sensitive-lite/src/hashing.js';
+import * as masking from '../../../sensitive-lite/src/masking.js';
+import * as regex from '../../../sensitive-lite/src/regex.js';
+import { devInfo } from '../../../sensitive-lite/src/dev-mode.js';
+import { deriveSensitiveString, Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
+import * as strings from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_ops_9d41c2';
 const KEY = 'k'.repeat(32);

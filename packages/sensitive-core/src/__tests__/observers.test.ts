@@ -6,16 +6,12 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import * as util from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearAllSensitiveValues,
-  createSensitive,
-  devModeObserver,
-  memoryHygieneObserver,
   observeRedactions,
-  redactionObserver,
   resetMemoryHygiene,
   SensitiveString,
   setDevMode,
@@ -23,12 +19,15 @@ import {
   withDevMode,
   type RedactionEvent,
   type SensitivityClass,
-  type ValueObserver,
 } from '../index.js';
-import { devInfo } from '../dev-mode.js';
-import { trackedInstanceCount } from '../hygiene.js';
-import { Sensitive } from '../sensitive-string.js';
-import * as strings from '../strings.js';
+import { createSensitive, type ValueObserver } from '@platform-sec/sensitive-string-lite';
+import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
+import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
+import { redactionObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
+import { devInfo } from '../../../sensitive-lite/src/dev-mode.js';
+import { trackedInstanceCount } from '../../../sensitive-lite/src/hygiene.js';
+import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
+import * as strings from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_observer_7f3a9c';
 
@@ -276,10 +275,14 @@ describe("development mode's stacks", () => {
 });
 
 describe('the base loads none of them', () => {
-  const SRC = join(__dirname, '..');
+  // Every module named here is in the lite package; the facade's are in core,
+  // and the boundary test in ambient-context.test.ts keeps lite from loading them.
+  const SRC = join(__dirname, '../../../sensitive-lite/src');
 
   function runtimeImports(file: string): string[] {
-    return importsOf(readFileSync(join(SRC, file), 'utf8'));
+    return importsOf(readFileSync(join(SRC, file), 'utf8')).map((specifier) =>
+      relative(SRC, join(SRC, dirname(file), specifier))
+    );
   }
 
   function importsOf(source: string): string[] {
@@ -289,8 +292,7 @@ describe('the base loads none of them', () => {
     const dynamic = /\b(?:import|require)\s*\(\s*(['"])(\.[^'"]+)\1/g;
     return [...source.matchAll(statement), ...source.matchAll(dynamic)]
       .map((match) => match[2]!)
-      .filter((specifier) => specifier.startsWith('./'))
-      .map((specifier) => specifier.slice(2).replace(/\.js$/, '.ts'));
+      .map((specifier) => specifier.replace(/\.js$/, '.ts'));
   }
 
   function closure(root: string): Set<string> {
@@ -308,20 +310,22 @@ describe('the base loads none of them', () => {
   }
 
   const LITE = [
+    'index.ts',
     'sensitive-string.ts',
     'factory.ts',
     'strings.ts',
     'regex.ts',
     'hashing.ts',
     'masking.ts',
+    'entry/strings.ts',
+    'entry/regex.ts',
+    'entry/hash.ts',
+    'entry/mask.ts',
   ];
   const FEATURES = [
     'dev-mode.ts',
     'hygiene.ts',
     'redaction-observer.ts',
-    'context.ts',
-    'facade.ts',
-    'facade-functions.ts',
     'sealing.ts',
     'sealed-storage.ts',
     'bson.ts',
@@ -349,16 +353,16 @@ describe('the base loads none of them', () => {
     ].join('\n');
 
     expect(importsOf(source).sort()).toEqual(
-      ['dynamic.ts', 'quoted.ts', 'required.ts', 'star.ts', 'static.ts'].sort()
+      ['./dynamic.ts', './quoted.ts', './required.ts', './star.ts', './static.ts'].sort()
     );
   });
 
   it('reads the module graph it claims to', () => {
-    expect(closure('facade.ts')).toContain('dev-mode.ts');
-    expect(closure('facade.ts')).toContain('sealing.ts');
-    expect(closure('index.ts')).toContain('winston.ts');
+    expect(closure('entry/dev-mode.ts')).toContain('dev-mode.ts');
+    expect(closure('sealed-storage.ts')).toContain('sealing.ts');
+    expect(closure('entry/winston.ts')).toContain('winston.ts');
     expect(closure('sensitive-string.ts')).toContain('observer.ts');
-    expect(closure('facade.ts')).toContain('option-guards.ts');
+    expect(closure('entry/options.ts')).toContain('option-guards.ts');
     expect(closure('option-guards.ts')).toContain('revocation.ts');
   });
 

@@ -30,7 +30,7 @@ import {
   SensitiveString,
   setMemoryHygiene,
 } from '../index.js';
-import { trackedInstanceCount } from '../hygiene.js';
+import { trackedInstanceCount } from '../../../sensitive-lite/src/hygiene.js';
 
 const HAS_GC = typeof global.gc === 'function';
 

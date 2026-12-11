@@ -1,0 +1,17 @@
+---
+'@platform-sec/sensitive-string-lite': minor
+'@platform-sec/sensitive-string-core': minor
+---
+
+A new package, `@platform-sec/sensitive-string-lite`, holds the base class `Sensitive` and everything
+built on it: `createSensitive()`, `bindSensitive()`, guards and guard kinds, observers, sealing, the
+operations as functions of a value, and the builders made for a class. Its root loads the class and
+nothing else; each feature is a subpath (`/ttl`, `/budget`, `/revocation`, `/environment`,
+`/destination`, `/release`, `/strings`, `/regex`, `/hash`, `/mask`, `/sealing`, `/dev-mode`,
+`/hygiene`, `/redaction-observer`, `/worker`, `/wrap`, `/template` and the rest), loaded only when
+imported. It reads no ambient reveal context and no policy registry unless a class is bound to one.
+
+`@platform-sec/sensitive-string-core` is `SensitiveString`, that class bound to the policy registry
+with every context optional, and it now declares the lite package as a peer dependency. Its root
+exports every name it exported before. The base class, the factory, the guard API and the kinds are
+imported from the lite package. The two are versioned together.

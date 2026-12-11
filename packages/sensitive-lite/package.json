@@ -1,0 +1,155 @@
+{
+  "name": "@platform-sec/sensitive-string-lite",
+  "version": "0.6.1",
+  "description": "The base class of sensitive strings, with no ambient state: explicit reveal contexts, guards and redaction, and every feature on its own entry point",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./bson": {
+      "types": "./dist/entry/bson.d.ts",
+      "default": "./dist/entry/bson.js"
+    },
+    "./budget": {
+      "types": "./dist/entry/budget.d.ts",
+      "default": "./dist/entry/budget.js"
+    },
+    "./classification": {
+      "types": "./dist/entry/classification.d.ts",
+      "default": "./dist/entry/classification.js"
+    },
+    "./derive": {
+      "types": "./dist/entry/derive.d.ts",
+      "default": "./dist/entry/derive.js"
+    },
+    "./destination": {
+      "types": "./dist/entry/destination.d.ts",
+      "default": "./dist/entry/destination.js"
+    },
+    "./deterministic": {
+      "types": "./dist/entry/deterministic.d.ts",
+      "default": "./dist/entry/deterministic.js"
+    },
+    "./dev-mode": {
+      "types": "./dist/entry/dev-mode.d.ts",
+      "default": "./dist/entry/dev-mode.js"
+    },
+    "./environment": {
+      "types": "./dist/entry/environment.d.ts",
+      "default": "./dist/entry/environment.js"
+    },
+    "./hash": {
+      "types": "./dist/entry/hash.d.ts",
+      "default": "./dist/entry/hash.js"
+    },
+    "./hygiene": {
+      "types": "./dist/entry/hygiene.d.ts",
+      "default": "./dist/entry/hygiene.js"
+    },
+    "./mask": {
+      "types": "./dist/entry/mask.d.ts",
+      "default": "./dist/entry/mask.js"
+    },
+    "./options": {
+      "types": "./dist/entry/options.d.ts",
+      "default": "./dist/entry/options.js"
+    },
+    "./patterns": {
+      "types": "./dist/entry/patterns.d.ts",
+      "default": "./dist/entry/patterns.js"
+    },
+    "./redact": {
+      "types": "./dist/entry/redact.d.ts",
+      "default": "./dist/entry/redact.js"
+    },
+    "./redaction-marker": {
+      "types": "./dist/entry/redaction-marker.d.ts",
+      "default": "./dist/entry/redaction-marker.js"
+    },
+    "./redaction-observer": {
+      "types": "./dist/entry/redaction-observer.d.ts",
+      "default": "./dist/entry/redaction-observer.js"
+    },
+    "./reference": {
+      "types": "./dist/entry/reference.d.ts",
+      "default": "./dist/entry/reference.js"
+    },
+    "./regex": {
+      "types": "./dist/entry/regex.d.ts",
+      "default": "./dist/entry/regex.js"
+    },
+    "./registry": {
+      "types": "./dist/entry/registry.d.ts",
+      "default": "./dist/entry/registry.js"
+    },
+    "./release": {
+      "types": "./dist/entry/release.d.ts",
+      "default": "./dist/entry/release.js"
+    },
+    "./revocation": {
+      "types": "./dist/entry/revocation.d.ts",
+      "default": "./dist/entry/revocation.js"
+    },
+    "./sealing": {
+      "types": "./dist/entry/sealing.d.ts",
+      "default": "./dist/entry/sealing.js"
+    },
+    "./strings": {
+      "types": "./dist/entry/strings.d.ts",
+      "default": "./dist/entry/strings.js"
+    },
+    "./template": {
+      "types": "./dist/entry/template.d.ts",
+      "default": "./dist/entry/template.js"
+    },
+    "./ttl": {
+      "types": "./dist/entry/ttl.d.ts",
+      "default": "./dist/entry/ttl.js"
+    },
+    "./winston": {
+      "types": "./dist/entry/winston.d.ts",
+      "default": "./dist/entry/winston.js"
+    },
+    "./worker": {
+      "types": "./dist/entry/worker.d.ts",
+      "default": "./dist/entry/worker.js"
+    },
+    "./wrap": {
+      "types": "./dist/entry/wrap.d.ts",
+      "default": "./dist/entry/wrap.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run --root ../.. packages/sensitive-lite/",
+    "test:watch": "vitest --root ../.. packages/sensitive-lite/"
+  },
+  "keywords": [
+    "security",
+    "sensitive-data",
+    "pii",
+    "redaction",
+    "typescript",
+    "privacy"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/platform-sec/sensitive-string-js.git",
+    "directory": "packages/sensitive-lite"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

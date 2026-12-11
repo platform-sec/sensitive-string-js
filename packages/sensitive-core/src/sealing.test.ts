@@ -26,7 +26,7 @@ import {
   st,
   toWorkerPayload,
 } from './index.js';
-import { sealingRingState, setSealingLimits } from './sealing.js';
+import { sealingRingState, setSealingLimits } from '../../sensitive-lite/src/sealing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const DERIVATION_KEY = 'derivation-key-at-least-32-bytes-long';

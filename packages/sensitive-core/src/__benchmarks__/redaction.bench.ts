@@ -16,7 +16,7 @@ import { inspect } from 'node:util';
 import { bench, describe } from 'vitest';
 
 import { SensitiveString } from '../facade.js';
-import { observeRedactions } from '../redaction-observer.js';
+import { observeRedactions } from '../../../sensitive-lite/src/redaction-observer.js';
 import { benchFloor, consume, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';
 
 const credential = new SensitiveString(TOKEN, 'credential', 'access_token');

@@ -21,8 +21,8 @@ import {
   safeStringify,
   sensitiveClassesIn,
   createSensitiveSerializer,
-} from '../redact.js';
-import { redactCopy } from '../redact-copy.js';
+} from '../../../sensitive-lite/src/redact.js';
+import { redactCopy } from '../../../sensitive-lite/src/redact-copy.js';
 import {
   benchFloor,
   consume,

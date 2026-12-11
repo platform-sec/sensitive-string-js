@@ -11,22 +11,21 @@ import * as util from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ClearedSensitiveValueError,
-  createSensitive,
-  devModeObserver,
   resetSealing,
-  sealedStorage,
   SealingUnavailableError,
   SensitiveString,
   setSealing,
   type SensitiveStringOptions,
   type SensitivityClass,
-  type ValueStorage,
 } from '../index.js';
-import { isSealed } from '../sealed-storage.js';
-import { setSealingLimits } from '../sealing.js';
-import { Sensitive } from '../sensitive-string.js';
-import { ValueStorage as StorageHandle } from '../storage.js';
-import * as strings from '../strings.js';
+import { createSensitive, type ValueStorage } from '@platform-sec/sensitive-string-lite';
+import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
+import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { isSealed } from '../../../sensitive-lite/src/sealed-storage.js';
+import { setSealingLimits } from '../../../sensitive-lite/src/sealing.js';
+import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
+import { ValueStorage as StorageHandle } from '../../../sensitive-lite/src/storage.js';
+import * as strings from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_storage_4b8e21';
 

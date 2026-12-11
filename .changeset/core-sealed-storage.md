@@ -1,5 +1,5 @@
 ---
-'@platform-sec/sensitive-string-core': minor
+'@platform-sec/sensitive-string-lite': minor
 ---
 
 Sealing is a storage a class is bound with rather than a branch inside the base class `Sensitive`.

@@ -294,9 +294,13 @@ describe('the isolate boundary, which the headline number depends on', () => {
 
 describe('a duplicate install of core, which rule R6 requires be tested', () => {
   it('counts redactions from a second physical copy, and silently misses its refusals', () => {
-    const coreDist = resolve(process.cwd(), 'packages/sensitive-core/dist');
+    // Core is built on the lite package, so a second copy of core comes with a
+    // second copy of lite, the layout npm makes when two versions are nested.
+    const packages = ['sensitive-core', 'sensitive-lite'].map((dir) =>
+      resolve(process.cwd(), 'packages', dir)
+    );
 
-    if (!existsSync(coreDist)) {
+    if (!packages.every((dir) => existsSync(join(dir, 'dist')))) {
       // Skipped rather than passed. CI builds before it tests.
       expect(true).toBe(true);
       return;
@@ -305,10 +309,19 @@ describe('a duplicate install of core, which rule R6 requires be tested', () => 
     const copy = mkdtempSync(join(tmpdir(), 'sensitive-core-copy-'));
 
     try {
-      cpSync(coreDist, copy, { recursive: true });
+      for (const [dir, name] of [
+        [packages[0]!, 'sensitive-string-core'],
+        [packages[1]!, 'sensitive-string-lite'],
+      ] as const) {
+        const target = join(copy, 'node_modules', '@platform-sec', name);
+        cpSync(join(dir, 'dist'), join(target, 'dist'), { recursive: true });
+        cpSync(join(dir, 'package.json'), join(target, 'package.json'));
+      }
 
       const load = createRequire(`${copy}/`);
-      const second = load('./index.js') as typeof import('@platform-sec/sensitive-string-core');
+      const second = load(
+        '@platform-sec/sensitive-string-core'
+      ) as typeof import('@platform-sec/sensitive-string-core');
 
       expect(second.SensitiveString).not.toBe(SensitiveString);
 

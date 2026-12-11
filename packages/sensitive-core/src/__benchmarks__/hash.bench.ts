@@ -16,7 +16,7 @@ import { bench, describe } from 'vitest';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 import { SensitiveString } from '../facade.js';
-import type { RevealContext } from '../types.js';
+import type { RevealContext } from '../../../sensitive-lite/src/types.js';
 import { benchFloor, consume, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';
 
 const value = new SensitiveString(TOKEN, 'sensitive', 'token');

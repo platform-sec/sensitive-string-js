@@ -67,81 +67,38 @@ export type {
   RevokeAuditDetails,
   WorkerHandoffAuditDetails,
   ISensitiveString,
-} from './types.js';
+} from '@platform-sec/sensitive-string-lite';
 
-export { SENSITIVITY_PRECEDENCE } from './types.js';
+export { SENSITIVITY_PRECEDENCE } from '@platform-sec/sensitive-string-lite';
 
 // Main class, bound to the policy registry
 export { SensitiveString } from './facade.js';
 
-// A class bound to a fixed set of policies instead, and the package's builders
-// for a class other than `SensitiveString`
-export type { Sensitive, PolicySource, BoundClass } from './sensitive-string.js';
-export { bindSensitive, createSensitive } from './factory.js';
-export type { BindSensitiveOptions, CreateSensitiveOptions } from './factory.js';
-// What a class is given to read the registry live, and to read SensitiveString's
-// options as guards, as SensitiveString is.
-export { registryPolicies } from './policy.js';
-export { sensitiveStringOptions } from './option-guards.js';
-export type { LivePolicies, OptionReader } from './class-policies.js';
-// What a class from createSensitive() is given as `observers` to be recorded by
-// development mode, reported to the redaction observers and tracked or frozen
-// by memory hygiene. SensitiveString has all three.
-export { devModeObserver } from './dev-mode.js';
-export { redactionObserver } from './redaction-observer.js';
-export { memoryHygieneObserver } from './hygiene.js';
-export type { ValueObserver } from './observer.js';
-// What a class from createSensitive() is given as `storage` to hold a value as
-// ciphertext and to build one with fromBuffer(), as SensitiveString can.
-export { sealedStorage } from './sealed-storage.js';
-export type { ValueStorage } from './storage.js';
-
 // The base every refusal extends, so a caller can catch any of them at once
-export { SensitiveStringError, GuardRefusal } from './errors.js';
-export { defineGuard, GUARD_SLOTS } from './guard.js';
-// The package's own guards and their kinds, for a class from createSensitive().
-// SensitiveString builds them from today's options and needs neither.
-export { releaseGuard, releaseKind } from './release.js';
-export { destinationGuard, destinationKind } from './destination.js';
-export { environmentGuard, environmentKind } from './environment.js';
+export { SensitiveStringError, GuardRefusal } from '@platform-sec/sensitive-string-lite';
+// A guard of a SensitiveString that no kind sends, and a payload field no kind
+// owns, are refused with these. Guards, kinds and classes of one's own come from
+// @platform-sec/sensitive-string-lite.
 export {
-  budgetGuard,
-  budgetKind,
-  isExhausted,
-  revealsRemaining,
-  type RevealLimits,
-} from './reveal-budget.js';
-export { UnserializableGuardError, UnknownWireFieldError } from './guard-kind.js';
-export type { GuardKind, GuardWireTarget, WireFields, BoundPolicy } from './guard-kind.js';
-export type {
-  Guard,
-  GuardAccess,
-  GuardEntry,
-  GuardHooks,
-  GuardSlot,
-  GuardSpec,
-  RenewalPlan,
-} from './guard.js';
-export { guardsOf, policyOf, renewGuard } from './sensitive-string.js';
+  UnserializableGuardError,
+  UnknownWireFieldError,
+} from '@platform-sec/sensitive-string-lite';
 
 // Expiration
-export {
-  ExpiredSensitiveValueError,
-  RenewalNotAllowedError,
-  ttlGuard,
-  ttlKind,
-  type DeadlineRenewal,
-  type ExpiryOptions,
-} from './ttl.js';
-export { RevealDuringRedactionError } from './redaction-scope.js';
+export { RenewalNotAllowedError } from '@platform-sec/sensitive-string-lite';
+export { ExpiredSensitiveValueError } from '@platform-sec/sensitive-string-lite/ttl';
+export { RevealDuringRedactionError } from '@platform-sec/sensitive-string-lite';
 
 // BSON refusal.  on the class throws this; BSON honours toBSON() and
 // ignores toJSON(), so without it a Mongo write silently persists the husk.
-export { SensitiveBsonError } from './bson.js';
-export type { RenewalRefusal } from './ttl.js';
+export { SensitiveBsonError } from '@platform-sec/sensitive-string-lite';
+export type { RenewalRefusal } from '@platform-sec/sensitive-string-lite';
 
 // Reveal limits and rate limiting
-export { RevealLimitExceededError, RevealRateLimitError } from './reveal-budget.js';
+export {
+  RevealLimitExceededError,
+  RevealRateLimitError,
+} from '@platform-sec/sensitive-string-lite/budget';
 
 // Revocation
 export {
@@ -151,10 +108,8 @@ export {
   revokeByPattern,
   pruneRevocations,
   revocationCount,
-  revocationGuard,
-  revocationKind,
-} from './revocation.js';
-export type { RevocationRecord } from './revocation.js';
+} from '@platform-sec/sensitive-string-lite/revocation';
+export type { RevocationRecord } from '@platform-sec/sensitive-string-lite/revocation';
 
 // Environment and region restrictions. The environment is process-global
 // configuration under rule R6: it protects against a value being deployed
@@ -168,21 +123,21 @@ export {
   EnvironmentRestrictedError,
   EnvironmentLockedError,
   UnserializableRestrictionError,
-} from './environment.js';
-export type { RestrictionKind } from './environment.js';
+} from '@platform-sec/sensitive-string-lite/environment';
+export type { RestrictionKind } from '@platform-sec/sensitive-string-lite/environment';
 
 // Destination binding: a value says which sinks and hosts it may be revealed
 // toward, and the gate checks the reveal context's `sink` and `host` tags. The
 // complement of the environment restrictions above: those ask where the
 // process is, this asks where the plaintext is going.
-export { DestinationRestrictedError } from './destination.js';
-export type { DestinationKind } from './destination.js';
+export { DestinationRestrictedError } from '@platform-sec/sensitive-string-lite/destination';
+export type { DestinationKind } from '@platform-sec/sensitive-string-lite/destination';
 
 // A reveal that waits on a verification: the value is constructed with the
 // check in flight and refuses every exposing read until the check says yes,
 // for good if it says anything else.
-export { UnreleasedSensitiveValueError } from './release.js';
-export type { ReleaseStatus } from './release.js';
+export { UnreleasedSensitiveValueError } from '@platform-sec/sensitive-string-lite/release';
+export type { ReleaseStatus } from '@platform-sec/sensitive-string-lite/release';
 
 // Worker thread and child process handoff
 export { toWorkerPayload, fromWorkerPayload, withWorkerPayload } from './facade-functions.js';
@@ -195,10 +150,8 @@ export {
   UnauditedWorkerError,
   UnportableDataError,
   UnshareableConstraintError,
-  workerFor,
-} from './worker.js';
+} from '@platform-sec/sensitive-string-lite/worker';
 export type {
-  WorkerFor,
   WorkerTransport,
   SensitiveValues,
   PortableRevealContext,
@@ -206,7 +159,7 @@ export type {
   WorkerPayloadValues,
   FromWorkerPayloadOptions,
   ReceivedWorkerPayload,
-} from './worker.js';
+} from '@platform-sec/sensitive-string-lite/worker';
 
 // The reference wire format. Minting and resolving live in
 // `@platform-sec/sensitive-string-secrets`, which is the layer that knows the
@@ -217,23 +170,23 @@ export {
   carriesReferenceMarker,
   isSensitiveValueReference,
   referenceFormatVersion,
-} from './reference.js';
-export type { SensitiveValueReference } from './reference.js';
+} from '@platform-sec/sensitive-string-lite/reference';
+export type { SensitiveValueReference } from '@platform-sec/sensitive-string-lite/reference';
 
 // Memory hygiene. `clear()` drops the library's reference to the plaintext and
 // nothing else: JavaScript cannot zero a string, and whether the library held
 // the last reference is a property of the calling code. The two switches are
 // process-global under rule R6, both off by default, and both read at
 // construction.
+export { ClearedSensitiveValueError } from '@platform-sec/sensitive-string-lite';
 export {
   clearAllSensitiveValues,
   setMemoryHygiene,
   getMemoryHygiene,
   resetMemoryHygiene,
   trackedInstanceCount,
-  ClearedSensitiveValueError,
-} from './hygiene.js';
-export type { MemoryHygieneConfig } from './hygiene.js';
+} from '@platform-sec/sensitive-string-lite/hygiene';
+export type { MemoryHygieneConfig } from '@platform-sec/sensitive-string-lite/hygiene';
 
 // Sealing: holding the value as AES-256-GCM ciphertext in a Buffer rather than
 // as a string. Not encryption at rest, and encryption is not even what keeps a
@@ -250,28 +203,36 @@ export {
   SealingUnavailableError,
   SealingKeyDestroyedError,
   SealedValueIntegrityError,
-} from './sealing.js';
-export type { SealingConfig } from './sealing.js';
+} from '@platform-sec/sensitive-string-lite/sealing';
+export type { SealingConfig } from '@platform-sec/sensitive-string-lite/sealing';
 
 // Development mode
-export { setDevMode, getDevModeConfig, withDevMode } from './dev-mode.js';
+export {
+  setDevMode,
+  getDevModeConfig,
+  withDevMode,
+} from '@platform-sec/sensitive-string-lite/dev-mode';
 export type {
   DevModeConfig,
   DevInfo,
   RepeatedRevealOptions,
   RevealLogOptions,
-} from './dev-mode.js';
+} from '@platform-sec/sensitive-string-lite/dev-mode';
 
 // Redaction observers. A reveal is audited; a redaction was not recorded
 // anywhere, and it is the number that says what the library prevented: every
 // rendering of a marker is a place a plain string would have been written.
 // The event carries the class, the label and the surface, never the value or
 // its rendering, and an unobserved process pays one length read per rendering.
-export { observeRedactions } from './redaction-observer.js';
-export type { RedactionEvent, RedactionObserver, RedactionSurface } from './redaction-observer.js';
+export { observeRedactions } from '@platform-sec/sensitive-string-lite/redaction-observer';
+export type {
+  RedactionEvent,
+  RedactionObserver,
+  RedactionSurface,
+} from '@platform-sec/sensitive-string-lite/redaction-observer';
 
 // Anchored patterns for common sensitive-value formats
-export { patterns } from './patterns.js';
+export { patterns } from '@platform-sec/sensitive-string-lite/patterns';
 
 // Keyed derivation, shared by deterministic redaction and by LLM entity
 // handles. One implementation, because a truncated keyed HMAC over a
@@ -283,8 +244,8 @@ export {
   MIN_DERIVED_TOKEN_LENGTH,
   MAX_DERIVED_TOKEN_LENGTH,
   MIN_DERIVATION_KEY_BYTES,
-} from './derive.js';
-export type { KeyedDerivationOptions } from './derive.js';
+} from '@platform-sec/sensitive-string-lite/derive';
+export type { KeyedDerivationOptions } from '@platform-sec/sensitive-string-lite/derive';
 
 // Deterministic redaction, the first caller of that derivation inside core. It
 // changes what redacted output means, so it is opt-in through a registered
@@ -293,8 +254,8 @@ export {
   createDeterministicRedactor,
   deterministicRedaction,
   DeterministicRedactionNotAllowedError,
-} from './deterministic.js';
-export type { DeterministicRedactorOptions } from './deterministic.js';
+} from '@platform-sec/sensitive-string-lite/deterministic';
+export type { DeterministicRedactorOptions } from '@platform-sec/sensitive-string-lite/deterministic';
 
 // Template literals
 export { sensitiveTemplate, st } from './facade-functions.js';
@@ -303,10 +264,10 @@ export type {
   SensitiveTemplateTag,
   SensitiveTemplate,
 } from './facade-functions.js';
-export { templateFor } from './template.js';
-export type { TemplateValue, TemplateFor, TemplateForOptions } from './template.js';
+export type { TemplateValue } from '@platform-sec/sensitive-string-lite/template';
 
 // Policy management
+export { defaultCombineClasses } from '@platform-sec/sensitive-string-lite';
 export {
   registerPolicy,
   getPolicy,
@@ -314,10 +275,9 @@ export {
   hasPolicy,
   getRegisteredClasses,
   resetPolicies,
-  defaultCombineClasses,
   policyRegistryVersion,
-} from './policy.js';
-export type { RegisterPolicyOptions } from './policy.js';
+} from '@platform-sec/sensitive-string-lite/registry';
+export type { RegisterPolicyOptions } from '@platform-sec/sensitive-string-lite/registry';
 
 // Recognizing this library's own redacted output, for the guards that refuse to
 // hand a redaction onward: a write that would persist one, a request body that
@@ -327,7 +287,7 @@ export {
   redactionMatchers,
   resetRedactionMarkerCache,
   MARKER_PREFIX,
-} from './redaction-marker.js';
+} from '@platform-sec/sensitive-string-lite/redaction-marker';
 
 // Context management
 export {
@@ -340,7 +300,7 @@ export {
 // The marker a redaction substitutes for an object it could not read at all.
 // Exported because it appears in output, so a caller asserting on redacted
 // values needs a name for it rather than a string literal.
-export { UNREADABLE } from './probe.js';
+export { UNREADABLE } from '@platform-sec/sensitive-string-lite/redact';
 
 // Redaction helpers
 export {
@@ -350,23 +310,30 @@ export {
   createSensitiveSerializer,
   containsSensitive,
   sensitiveClassesIn,
-} from './redact.js';
-export type { SafeStringifyOptions } from './redact.js';
-export { redactCopy } from './redact-copy.js';
+} from '@platform-sec/sensitive-string-lite/redact';
+export type { SafeStringifyOptions } from '@platform-sec/sensitive-string-lite/redact';
+export { redactCopy } from '@platform-sec/sensitive-string-lite/redact';
 
 // Winston format
-export { sensitiveFormat } from './winston.js';
-export type { SensitiveFormatOptions, WinstonFormat, WinstonInfo } from './winston.js';
+export { sensitiveFormat } from '@platform-sec/sensitive-string-lite/winston';
+export type {
+  SensitiveFormatOptions,
+  WinstonFormat,
+  WinstonInfo,
+} from '@platform-sec/sensitive-string-lite/winston';
 
 // Field classification, shared by the integrations that decide which keys of a
 // decoded payload get wrapped
-export { compileClassification, classifyField } from './classification.js';
+export {
+  compileClassification,
+  classifyField,
+} from '@platform-sec/sensitive-string-lite/classification';
 export type {
   FieldClass,
   ClassificationRule,
   ClassificationSpec,
   CompiledClassification,
-} from './classification.js';
+} from '@platform-sec/sensitive-string-lite/classification';
 
 // Bulk wrapping: by an enumerated path list when the payload's shape is known,
 // and by classification when its keys are not the caller's to enumerate
@@ -379,12 +346,10 @@ export {
   validateSensitiveFieldConfig,
   checkSensitiveFieldsWrapped,
   checkClassifiedFieldsWrapped,
-  wrapFor,
-} from './wrap.js';
+} from '@platform-sec/sensitive-string-lite/wrap';
 export type {
-  WrapFor,
   SensitiveFieldConfig,
   SensitiveFieldOptions,
   WrappedResult,
   ClassifiedWrapOptions,
-} from './wrap.js';
+} from '@platform-sec/sensitive-string-lite/wrap';

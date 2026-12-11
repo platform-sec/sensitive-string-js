@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { serialize } from 'bson';
 import { SensitiveString } from './facade.js';
-import { SensitiveBsonError } from './bson.js';
-import { SensitiveStringError } from './errors.js';
+import { SensitiveBsonError } from '../../sensitive-lite/src/bson.js';
+import { SensitiveStringError } from '../../sensitive-lite/src/errors.js';
 
 /**
  * BSON is the one serializer this library refuses rather than redacts.

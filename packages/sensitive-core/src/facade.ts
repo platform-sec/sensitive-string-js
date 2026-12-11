@@ -25,20 +25,33 @@
  */
 
 import { getCurrentRevealContext } from './context.js';
-import { registerLibraryFile } from './library-files.js';
-import { Sensitive } from './sensitive-string.js';
-import { bindSensitive } from './factory.js';
-import { registryPolicies } from './policy.js';
-import { sensitiveStringOptions } from './option-guards.js';
-import { environmentKind } from './environment.js';
-import { destinationKind } from './destination.js';
-import { releaseKind } from './release.js';
-import { devInfo, devModeObserver, type DevInfo } from './dev-mode.js';
-import { memoryHygieneObserver } from './hygiene.js';
-import { isSealed, sealedStorage } from './sealed-storage.js';
-import { redactionObserver } from './redaction-observer.js';
-import { budgetKind, isExhausted, revealsRemaining } from './reveal-budget.js';
-import { isRevoked, revocationKind, revocationReason, revoke, revokedAt } from './revocation.js';
+import { bindSensitive, Sensitive } from '@platform-sec/sensitive-string-lite';
+import { registryPolicies } from '@platform-sec/sensitive-string-lite/registry';
+import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/options';
+import { environmentKind } from '@platform-sec/sensitive-string-lite/environment';
+import { destinationKind } from '@platform-sec/sensitive-string-lite/destination';
+import { releaseKind } from '@platform-sec/sensitive-string-lite/release';
+import {
+  devInfo,
+  devModeObserver,
+  registerLibraryFile,
+  type DevInfo,
+} from '@platform-sec/sensitive-string-lite/dev-mode';
+import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
+import { isSealed, sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { redactionObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
+import {
+  budgetKind,
+  isExhausted,
+  revealsRemaining,
+} from '@platform-sec/sensitive-string-lite/budget';
+import {
+  isRevoked,
+  revocationKind,
+  revocationReason,
+  revoke,
+  revokedAt,
+} from '@platform-sec/sensitive-string-lite/revocation';
 import {
   expiresAt,
   isExpired,
@@ -47,11 +60,11 @@ import {
   renewalCount,
   ttlKind,
   ttlRemaining,
-} from './ttl.js';
-import * as hashing from './hashing.js';
-import * as masking from './masking.js';
-import * as regex from './regex.js';
-import * as strings from './strings.js';
+} from '@platform-sec/sensitive-string-lite/ttl';
+import * as hashing from '@platform-sec/sensitive-string-lite/hash';
+import * as masking from '@platform-sec/sensitive-string-lite/mask';
+import * as regex from '@platform-sec/sensitive-string-lite/regex';
+import * as strings from '@platform-sec/sensitive-string-lite/strings';
 import type {
   HashAlgorithm,
   HashOptions,
@@ -62,7 +75,7 @@ import type {
   SensitiveStringOptions,
   SensitivityClass,
   SerializedSensitiveString,
-} from './types.js';
+} from '@platform-sec/sensitive-string-lite';
 
 // Every override here runs the base's member, so a stack development mode
 // captures would otherwise name this file instead of the caller.

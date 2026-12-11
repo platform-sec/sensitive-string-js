@@ -8,6 +8,11 @@ Core library for handling sensitive string data with automatic redaction, type-s
 pnpm add @platform-sec/sensitive-string-core
 ```
 
+`SensitiveString` is built on the base class `Sensitive` from
+[`@platform-sec/sensitive-string-lite`](../sensitive-lite/README.md), which core declares as a peer
+dependency of the same version. pnpm and npm install it with core; with Yarn, add it too. The base
+class, `createSensitive()`, the guards and their kinds are imported from lite.
+
 ## Requirements
 
 - Node.js 22.12+
@@ -331,7 +336,7 @@ await withRevealContext(
 ```
 
 The context is the one passed to the call, or the ambient one when the call passed none, which is
-the same context the policy's `checkRevealAllowed` was asked to authorize. A class from
+the same context the policy's `checkRevealAllowed` was asked to authorize. A class from lite's
 `createSensitive()` reads no ambient context, so for its values it is always the one passed. It is not always the
 context the hook was installed on: an integration that nests a child through `createChildContext()`
 to tag a reveal with a table, a column or an argument path is audited under the child, and that is

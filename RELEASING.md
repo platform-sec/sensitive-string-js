@@ -34,6 +34,16 @@ workspace. A pre-1.0 core minor still looks close to a lockstep release because 
 peers on core; that is a property of the compatibility graph, not a reason to give unrelated leaf
 changes new versions forever.
 
+### The one fixed group
+
+`sensitive-core` and `sensitive-lite` are the exception to independent versions: they form a
+`fixed` group in `.changeset/config.json`, so a changeset for either moves both to the same version.
+`SensitiveString` is lite's base class bound through capabilities only lite can mint, so a core
+release can need a lite feature of the same release, and a version number that always matches is
+how a user tells that the two they installed belong together. Core declares lite as a peer
+dependency, so one copy of the base class is loaded and a value from either passes the other's
+checks. Releasing one of the pair releases both, the price of that guarantee.
+
 ## Contributor workflow
 
 For a user-visible change, run:
@@ -61,8 +71,8 @@ Grouped by intent they are four, and those four are the versions it ships at: th
 (`0.2.0`), the string surface and its lifecycle (`0.3.0`), the substrate the integration packages
 call (`0.4.0`), and the adversarial hardening pass (`0.5.0`).
 
-This matters most for `sensitive-core`, which 37 of the other 38 packages declare as a peer
-dependency (the ESLint plugin is the exception). While core is below 1.0, every `minor` release falls
+This matters most for `sensitive-core`, which 37 of the other 39 packages declare as a peer
+dependency (the ESLint plugin and `sensitive-lite` are the exceptions). While core is below 1.0, every `minor` release falls
 outside a dependent's `^0.x.y` range, so Changesets versions the whole dependent set, and every
 allowlisted dependent is republished. Four core releases cost four of those
 sweeps; 28 would cost 28.

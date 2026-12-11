@@ -24,7 +24,7 @@ import {
   withRevealContext,
 } from './index.js';
 import type { RevealDetails } from './index.js';
-import { trackedInstanceCount } from './hygiene.js';
+import { trackedInstanceCount } from '../../sensitive-lite/src/hygiene.js';
 
 const VALUE = 'a-value-worth-destroying';
 const MINUTE = 60_000;

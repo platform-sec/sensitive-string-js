@@ -16,10 +16,16 @@
 
 import { bench, describe } from 'vitest';
 
-import { checkSensitiveFieldsWrapped, validateSensitiveFieldConfig } from '../wrap.js';
+import {
+  checkSensitiveFieldsWrapped,
+  validateSensitiveFieldConfig,
+} from '../../../sensitive-lite/src/wrap.js';
 import { unwrapSensitiveByPath, wrapSensitiveByPath } from '../facade-functions.js';
-import { classifyField, compileClassification } from '../classification.js';
-import type { ClassificationSpec } from '../classification.js';
+import {
+  classifyField,
+  compileClassification,
+} from '../../../sensitive-lite/src/classification.js';
+import type { ClassificationSpec } from '../../../sensitive-lite/src/classification.js';
 import { benchFloor, consume, PAYLOAD_FIELDS, plainPayload, requestPayload } from './fixtures.js';
 
 const plain = plainPayload();

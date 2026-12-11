@@ -13,38 +13,40 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  createSensitive,
-  defineGuard,
   fromWorkerPayload,
   getPolicy,
   registerPolicy,
-  renewGuard,
   resetPolicies,
-  guardsOf,
   SensitiveString,
   st,
-  templateFor,
   toWorkerPayload,
   UnauditedWorkerError,
   unwrapSensitiveByPath,
   withRevealContext,
-  workerFor,
   type RevealContext,
   type RevealDetails,
-  type Sensitive,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import {
+  createSensitive,
+  defineGuard,
+  renewGuard,
+  guardsOf,
+  type Sensitive,
+} from '@platform-sec/sensitive-string-lite';
+import { templateFor } from '@platform-sec/sensitive-string-lite/template';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
 // The forms that require the context, which the root does not export yet: it
 // has the facade's functions under these names.
-import { toWorkerPayload as toWorkerPayloadExplicit } from '../worker.js';
-import { unwrapSensitiveByPath as unwrapExplicit } from '../wrap.js';
+import { toWorkerPayload as toWorkerPayloadExplicit } from '../../../sensitive-lite/src/worker.js';
+import { unwrapSensitiveByPath as unwrapExplicit } from '../../../sensitive-lite/src/wrap.js';
 // The operations as functions of a value, which a class from createSensitive()
 // has in place of the members.
-import * as hashing from '../hashing.js';
-import * as masking from '../masking.js';
-import * as regex from '../regex.js';
-import * as strings from '../strings.js';
+import * as hashing from '../../../sensitive-lite/src/hashing.js';
+import * as masking from '../../../sensitive-lite/src/masking.js';
+import * as regex from '../../../sensitive-lite/src/regex.js';
+import * as strings from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_ambient_c41e07';
 
@@ -439,6 +441,7 @@ describe('the root functions fill the context; the forms that require it do not'
 
 describe('only the facade reaches the ambient store', () => {
   const SRC = join(__dirname, '..');
+  const LITE_SRC = join(__dirname, '../../../sensitive-lite/src');
 
   /** The facade's modules: the class, its functions, the store, and the root. */
   const FACADE = new Set(['facade.ts', 'facade-functions.ts', 'context.ts', 'index.ts']);
@@ -463,21 +466,33 @@ describe('only the facade reaches the ambient store', () => {
     return found;
   }
 
-  const modules = readdirSync(SRC).filter(
-    (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('.d.ts')
-  );
+  const sourcesIn = (dir: string): string[] =>
+    readdirSync(dir).filter(
+      (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('.d.ts')
+    );
+
+  /** Every module of the lite package, its subpath entries included. */
+  const liteModules = [
+    ...sourcesIn(LITE_SRC),
+    ...sourcesIn(join(LITE_SRC, 'entry')).map((file) => `entry/${file}`),
+  ];
 
   it('finds the imports it is meant to find', () => {
     expect(runtimeImports(readFileSync(join(SRC, 'facade.ts'), 'utf8'))).toContain('./context.js');
-    expect(runtimeImports(readFileSync(join(SRC, 'worker.ts'), 'utf8'))).not.toContain(
-      './facade.js'
+    expect(runtimeImports(readFileSync(join(SRC, 'facade.ts'), 'utf8'))).toContain(
+      '@platform-sec/sensitive-string-lite'
+    );
+    expect(runtimeImports(readFileSync(join(LITE_SRC, 'worker.ts'), 'utf8'))).toContain(
+      './sensitive-string.js'
     );
     expect(runtimeImports("import type { A } from './a.js';\nimport { B } from './b.js';")).toEqual(
       ['./b.js']
     );
+    expect(liteModules).toContain('sensitive-string.ts');
+    expect(liteModules).toContain('entry/worker.ts');
   });
 
-  it.each(modules.filter((file) => !FACADE.has(file)))(
+  it.each(sourcesIn(SRC).filter((file) => !FACADE.has(file)))(
     '%s imports none of the facade modules',
     (file) => {
       const imports = runtimeImports(readFileSync(join(SRC, file), 'utf8'));
@@ -487,6 +502,22 @@ describe('only the facade reaches the ambient store', () => {
       expect(imports).not.toContain('node:async_hooks');
     }
   );
+
+  // The lite package is the base and everything built on it: none of it may
+  // load the facade, the store, or anything outside its own source.
+  it.each(liteModules)('lite %s stays inside the lite package', (file) => {
+    const path = join(LITE_SRC, file);
+    const imports = runtimeImports(readFileSync(path, 'utf8'));
+
+    for (const specifier of imports) {
+      if (specifier.startsWith('.')) {
+        expect(join(path, '..', specifier).startsWith(`${LITE_SRC}/`)).toBe(true);
+      } else {
+        expect(specifier).toMatch(/^node:/);
+      }
+    }
+    expect(imports).not.toContain('node:async_hooks');
+  });
 });
 
 describe('a missing context is stated, not assumed, at runtime too', () => {

@@ -1,5 +1,5 @@
 ---
-'@platform-sec/sensitive-string-core': minor
+'@platform-sec/sensitive-string-lite': minor
 ---
 
 A class from `createSensitive()` takes its constraints as guards alone, and refuses

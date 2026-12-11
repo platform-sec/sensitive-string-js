@@ -23,7 +23,11 @@
 import { bench, describe } from 'vitest';
 
 import { SensitiveString } from '../facade.js';
-import { RevocationList, revokeByLabel, revokeByPattern } from '../revocation.js';
+import {
+  RevocationList,
+  revokeByLabel,
+  revokeByPattern,
+} from '../../../sensitive-lite/src/revocation.js';
 import { benchFloor, consume, consumeFlag, TOKEN } from './fixtures.js';
 
 const INSPECT = Symbol.for('nodejs.util.inspect.custom');

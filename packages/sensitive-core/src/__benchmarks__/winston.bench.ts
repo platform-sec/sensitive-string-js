@@ -13,8 +13,8 @@
 
 import { bench, describe } from 'vitest';
 
-import { sensitiveFormat } from '../winston.js';
-import type { WinstonInfo } from '../winston.js';
+import { sensitiveFormat } from '../../../sensitive-lite/src/winston.js';
+import type { WinstonInfo } from '../../../sensitive-lite/src/winston.js';
 import { benchFloor, consume, plainPayload, requestPayload } from './fixtures.js';
 
 /**

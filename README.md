@@ -50,6 +50,9 @@ const raw = apiKey.reveal({ name: 'api-call', reason: 'authenticating' });
 # Using pnpm (recommended)
 pnpm add @platform-sec/sensitive-string-core
 
+# The base class alone, with no registry and no ambient context (see Bound Policies)
+pnpm add @platform-sec/sensitive-string-lite
+
 # With Zod integration (Zod 4; v3 schemas cannot compose with v4 ones)
 pnpm add @platform-sec/sensitive-string-core @platform-sec/sensitive-string-zod zod
 
@@ -79,6 +82,9 @@ pnpm add -D @platform-sec/sensitive-string-testing
 # Lint rules for the mistakes the type system cannot catch
 pnpm add -D @platform-sec/eslint-plugin-sensitive-string
 ```
+
+Core declares `@platform-sec/sensitive-string-lite`, the base class it is built on, as a peer
+dependency of the same version. pnpm and npm install it with core. Yarn asks for it to be added.
 
 ### Basic Usage
 
@@ -730,7 +736,8 @@ appended, and an empty one is refused rather than read as no salt at all.
 ⚠️ `hash('sha256')` is not password hashing. It is fast, and speed is the one property a stored
 password must not have: a wordlist runs through SHA-256 at billions of guesses a second on rented
 hardware. Password hashing lives in a separate package, because Argon2 and bcrypt are native
-modules and `core` has no runtime dependencies.
+modules, and neither `core` nor the `lite` package it is built on has a third-party runtime
+dependency.
 
 ```typescript
 import { hashForStorage, verifyHash } from '@platform-sec/sensitive-string-kdf';
@@ -1413,7 +1420,8 @@ business-hours window, a lease kept somewhere else. `defineGuard()` gives it a s
 the `guards` option attaches it:
 
 ```typescript
-import { GuardRefusal, SensitiveString, defineGuard } from '@platform-sec/sensitive-string-core';
+import { GuardRefusal, SensitiveString } from '@platform-sec/sensitive-string-core';
+import { defineGuard } from '@platform-sec/sensitive-string-lite';
 
 class OutsideHoursError extends GuardRefusal {
   override readonly name = 'OutsideHoursError';
@@ -1449,7 +1457,9 @@ The rules a guard runs under:
   every `SensitiveString`; a class without the kind is revoked by none of the lists. A class from
   `createSensitive()` takes these constraints as specs, from `ttlGuard(options)`,
   `budgetGuard(limits)`, `revocationGuard(registry)`, `environmentGuard(restrictions)`,
-  `destinationGuard(binding)` and `releaseGuard(promise)`, in `guards`. It refuses
+  `destinationGuard(binding)` and `releaseGuard(promise)`, in `guards`. Each guard and its kind come
+  from a subpath of the lite package named for it: `/ttl`, `/budget`, `/revocation`,
+  `/environment`, `/destination` and `/release`. It refuses
   `SensitiveString`'s options for them (`ttl`, `maxReveals`, `revocationRegistry`, `restrictions`
   and the rest) with a `TypeError` that names the guard, rather than build a value without the
   constraint. It sends the guards only if it was given `ttlKind`, `budgetKind`, `environmentKind`,
@@ -1495,7 +1505,7 @@ which wire fields carry them, and how to rebuild them on the other side. A class
 [`createSensitive()`](#bound-policies) is given the kinds it accepts:
 
 ```typescript
-import { createSensitive, defineGuard, type GuardKind } from '@platform-sec/sensitive-string-core';
+import { createSensitive, defineGuard, type GuardKind } from '@platform-sec/sensitive-string-lite';
 
 const regionsOf = new WeakMap<object, readonly string[]>();
 
@@ -2613,13 +2623,25 @@ registerPolicy({ ...getPolicy('sensitive'), allowMask: false }, { overwrite: tru
 
 ### Bound Policies
 
+The base class, `Sensitive`, and the factory that binds it ship as their own package,
+`@platform-sec/sensitive-string-lite`, which core is built on. Its root loads the class and the
+factory and nothing else: no policy registry, no ambient context, no process-global switch. Each
+feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budget`, `/revocation`,
+`/environment`, `/destination`, `/release`), the operations (`/strings`, `/regex`, `/hash`,
+`/mask`), `/sealing`, `/dev-mode`, `/hygiene`, `/redaction-observer`, the builders made for a class
+(`/template`, `/wrap`, `/worker`), the adapters (`/winston`, `/bson`) and the rest. Core's root
+exports what it always has, and the names below come from lite.
+
 `createSensitive()` makes a class whose values read a fixed set of policies instead of the
 registry. The policies are copied and frozen when the class is made, so neither the object the
 caller passed nor a later `registerPolicy()` reaches them, and a class it was not given gets the
 built-in default rather than whatever the registry holds at the time.
 
 ```typescript
-import { createSensitive, templateFor, wrapFor, workerFor } from '@platform-sec/sensitive-string-core';
+import { createSensitive } from '@platform-sec/sensitive-string-lite';
+import { templateFor } from '@platform-sec/sensitive-string-lite/template';
+import { wrapFor } from '@platform-sec/sensitive-string-lite/wrap';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
 
 const ApiKey = createSensitive({
   policies: {
@@ -2645,6 +2667,27 @@ const key = new ApiKey(process.env.API_KEY!);
 String(key); // '[api-key]', whatever the registry says
 ```
 
+A class whose declaration has to stay a plain, exported `class` is bound from its own static block
+with `bindSensitive()`, which takes the options `createSensitive()` takes other than `extend`.
+`SensitiveString` is declared this way. A class is bound once: `bindSensitive()` refuses a class
+bound already and a subclass of one.
+
+```typescript
+import { bindSensitive, Sensitive, type SensitivityClass } from '@platform-sec/sensitive-string-lite';
+
+export class Token<K extends SensitivityClass = SensitivityClass> extends Sensitive<K> {
+  static {
+    bindSensitive(this, {
+      policies: { credential: { name: 'credential', redact: () => '[token]', requireConstantTimeEquals: true } },
+    });
+  }
+}
+```
+
+`registryPolicies` (from lite's `/registry`) binds a class to the live policy registry, as
+`SensitiveString` is, and `sensitiveStringOptions` (from `/options`) gives it `SensitiveString`'s
+options, `ttl`, `maxReveals` and the rest, read as guards. Only the package makes either.
+
 `SensitiveString` is the same mechanism bound to the live registry. Every class the factory makes,
 and `SensitiveString` itself, extends the base class `Sensitive`, whose gated members take the
 reveal context as a required argument. Pass `undefined` to state that there is none.
@@ -2656,21 +2699,19 @@ and `clear()`. The operations are members of `SensitiveString` alone: `mask()`, 
 `matchGroups()`, `matchAll()`). For a class from `createSensitive()` each is a function of the value
 with the same arguments after it, the context required: `substring(value, start, end, ctx)`. Those
 functions go through the same gate, audit under the same operation names and return values of the
-value's own class. The package root does not export them, because names such as `test`, `map` and
-`trim` at a package root draw wrong auto-imports; they are meant to be imported from entry points of
-their own.
+value's own class. They are exported from lite's `/strings`, `/regex`, `/hash` and `/mask` and from no
+package root, because names such as `test`, `map` and `trim` at a package root draw wrong
+auto-imports.
 
 Development mode, the redaction observers and memory hygiene are observers of a class, not checks
 inside the base. `SensitiveString` has all three. A class from `createSensitive()` has the ones it is
 given as `observers`, and none by default:
 
 ```typescript
-import {
-  createSensitive,
-  devModeObserver,
-  memoryHygieneObserver,
-  redactionObserver,
-} from '@platform-sec/sensitive-string-core';
+import { createSensitive } from '@platform-sec/sensitive-string-lite';
+import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
+import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
+import { redactionObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
 
 const Token = createSensitive({
   observers: [devModeObserver, redactionObserver, memoryHygieneObserver],
@@ -2683,14 +2724,15 @@ class not given one is not recorded by development mode, reports no rendering to
 `observeRedactions()`, and is neither tracked for `clearAllSensitiveValues()` nor frozen. Only the
 package makes an observer, because one is told the plaintext of every reveal, and `createSensitive()`
 refuses anything else. `__devInfo` is a member of `SensitiveString`; for another class its function
-form, `devInfo(value)`, is meant for an entry point of its own and is not exported from the root.
+form is `devInfo(value)`, from lite's `/dev-mode`.
 
 Sealing is a storage a class is bound with, in the same way. `SensitiveString` has it. A class from
 `createSensitive()` seals only when given `storage: sealedStorage`, and then follows
 `setSealing()` as `SensitiveString` does:
 
 ```typescript
-import { createSensitive, sealedStorage } from '@platform-sec/sensitive-string-core';
+import { createSensitive } from '@platform-sec/sensitive-string-lite';
+import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
 
 const DbPassword = createSensitive({ storage: sealedStorage });
 const password = DbPassword.fromBuffer(bytes, 'credential', 'db_password');
@@ -2700,7 +2742,7 @@ Without it every value of the class is a string, `sealByDefault` does not apply,
 `{ sealed: true }` and `fromBuffer()` throw rather than hand back a string the caller asked not to
 hold. A derivative of a sealed value is sealed whatever the default. Only the package makes a
 storage, because one is handed the plaintext of every value it seals. `isSealed` is a member of
-`SensitiveString`; its function form, `isSealed(value)`, is not exported from the root.
+`SensitiveString`; its function form is `isSealed(value)`, from lite's `/sealing`.
 
 A class from `createSensitive()` never reads the ambient context. Its values are read under the
 context each call passes and no other, so `withRevealContext()` does not reach them: no audit hook

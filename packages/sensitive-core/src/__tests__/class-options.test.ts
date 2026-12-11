@@ -10,38 +10,33 @@
 import * as util from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  bindSensitive,
-  budgetGuard,
-  createSensitive,
-  registryPolicies,
-  sensitiveStringOptions,
   type SensitivityClass,
-  destinationKind,
-  environmentKind,
-  budgetKind,
   getPolicy,
   pruneRevocations,
   registerPolicy,
-  releaseKind,
   resetPolicies,
-  revocationGuard,
-  revocationKind,
   RevocationList,
   revokeByLabel,
   RevokedSensitiveValueError,
   SensitiveString,
-  ttlGuard,
-  ttlKind,
-  guardsOf,
   UnknownWireFieldError,
   UnserializableGuardError,
 } from '../index.js';
-import { defineInspectMarker } from '../guard.js';
-import { LivePolicies, OptionReader } from '../class-policies.js';
-import { optionGuards } from '../option-guards.js';
-import { substring } from '../strings.js';
-import { Sensitive } from '../sensitive-string.js';
-import type { SensitiveStringOptions } from '../types.js';
+import { bindSensitive, createSensitive, guardsOf } from '@platform-sec/sensitive-string-lite';
+import { budgetGuard, budgetKind } from '@platform-sec/sensitive-string-lite/budget';
+import { registryPolicies } from '@platform-sec/sensitive-string-lite/registry';
+import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/options';
+import { destinationKind } from '@platform-sec/sensitive-string-lite/destination';
+import { environmentKind } from '@platform-sec/sensitive-string-lite/environment';
+import { releaseKind } from '@platform-sec/sensitive-string-lite/release';
+import { revocationGuard, revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+import { ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { defineInspectMarker } from '../../../sensitive-lite/src/guard.js';
+import { LivePolicies, OptionReader } from '../../../sensitive-lite/src/class-policies.js';
+import { optionGuards } from '../../../sensitive-lite/src/option-guards.js';
+import { substring } from '../../../sensitive-lite/src/strings.js';
+import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
+import type { SensitiveStringOptions } from '../../../sensitive-lite/src/types.js';
 
 const CANARY = 'LEAKED_SECRET_class_options_7Qm2';
 

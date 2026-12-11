@@ -28,6 +28,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the package `@platform-sec/sensitive-string-lite`, which holds the base class `Sensitive` and
+  everything built on it, and which core is now built on and declares as a peer dependency. Its root
+  loads the class, `createSensitive()`, `bindSensitive()`, the guard API and the errors, and nothing
+  ambient: no policy registry, no reveal context, no process-global switch. Each feature is a subpath
+  loaded only when imported: the six guards and their kinds, the operations as functions of a value,
+  sealing, development mode, memory hygiene, the redaction observers, the builders made for a class,
+  the registry, the walkers and the adapters. Core's root exports every name it exported in 0.6.1,
+  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError` and `SensitiveTemplate`.
+  The names the entries below add for a class of one's own (`Sensitive`, `createSensitive()`,
+  `bindSensitive()`, `defineGuard()`, the kinds, the guards, the observers, `sealedStorage`,
+  `templateFor()`, `wrapFor()`, `workerFor()`) are imported from lite, not from core. The two
+  packages are versioned together.
 - Added `bindSensitive(cls, options)`, which binds a class declared as `class X extends Sensitive`
   from its own static block, with the options `createSensitive()` takes, for a class whose
   declaration must stay generic and exported with its types. It refuses a class bound already and a

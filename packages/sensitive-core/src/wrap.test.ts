@@ -4,7 +4,7 @@ import {
   checkSensitiveFieldsWrapped,
   checkClassifiedFieldsWrapped,
   SensitiveFieldConfig,
-} from './wrap.js';
+} from '../../sensitive-lite/src/wrap.js';
 import {
   wrapSensitiveByPath,
   unwrapSensitiveByPath,
@@ -12,7 +12,7 @@ import {
 } from './facade-functions.js';
 import { SensitiveString } from './facade.js';
 import { withRevealContext } from './context.js';
-import { safeStringify } from './redact.js';
+import { safeStringify } from '../../sensitive-lite/src/redact.js';
 
 /**
  * Sample Payment Service Platform (PSP) authorization webhook payload.

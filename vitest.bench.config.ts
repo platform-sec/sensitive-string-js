@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { liteFromSource } from './vitest.lite.js';
 
 /**
  * Performance benchmarks, run with `pnpm bench`.
@@ -24,6 +25,7 @@ import { defineConfig } from 'vitest/config';
  * before-and-after on one machine.
  */
 export default defineConfig({
+  resolve: { alias: liteFromSource },
   test: {
     globals: true,
     environment: 'node',

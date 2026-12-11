@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { liteFromSource } from './vitest.lite.js';
 
 /**
  * Timing analysis, run with `pnpm test:timing`.
@@ -19,6 +20,7 @@ import { defineConfig } from 'vitest/config';
  * running in parallel while the config said they did not.
  */
 export default defineConfig({
+  resolve: { alias: liteFromSource },
   test: {
     globals: true,
     environment: 'node',

@@ -15,34 +15,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ExpiredSensitiveValueError,
   RenewalNotAllowedError,
-  renewGuard,
-  ttlGuard,
-  ttlKind,
-  budgetGuard,
-  budgetKind,
-  createSensitive,
-  isExhausted,
   RevealLimitExceededError,
   RevealRateLimitError,
-  revealsRemaining,
-  defineGuard,
   DestinationRestrictedError,
   EnvironmentRestrictedError,
-  environmentGuard,
-  environmentKind,
   resetEnvironmentInfo,
   setEnvironmentInfo,
   UnserializableRestrictionError,
   UnshareableConstraintError,
-  destinationGuard,
-  destinationKind,
   toWorkerPayload,
   UnknownWireFieldError,
-  workerFor,
   GuardRefusal,
-  guardsOf,
-  releaseGuard,
-  releaseKind,
   SensitiveString,
   UnreleasedSensitiveValueError,
   UnserializableGuardError,
@@ -51,23 +34,39 @@ import {
   RevocationList,
   registerPolicy,
   resetPolicies,
-  revocationGuard,
-  revocationKind,
   revokeByLabel,
   RevokedSensitiveValueError,
-  type GuardEntry,
-  type GuardKind,
-  type GuardSlot,
   type SensitivityPolicy,
   type RevealContext,
 } from '../index.js';
+import {
+  renewGuard,
+  createSensitive,
+  defineGuard,
+  guardsOf,
+  type GuardEntry,
+  type GuardKind,
+  type GuardSlot,
+} from '@platform-sec/sensitive-string-lite';
+import { ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import {
+  budgetGuard,
+  budgetKind,
+  isExhausted,
+  revealsRemaining,
+} from '@platform-sec/sensitive-string-lite/budget';
+import { environmentGuard, environmentKind } from '@platform-sec/sensitive-string-lite/environment';
+import { destinationGuard, destinationKind } from '@platform-sec/sensitive-string-lite/destination';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
+import { releaseGuard, releaseKind } from '@platform-sec/sensitive-string-lite/release';
+import { revocationGuard, revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
 // Internal: the construction point every derivation routes through.
-import { deriveSensitiveString } from '../sensitive-string.js';
+import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
 // Internal: what the facade's expiry members read, for a class without them.
-import { expiresAt, isExpired, renew } from '../ttl.js';
+import { expiresAt, isExpired, renew } from '../../../sensitive-lite/src/ttl.js';
 // Internal: what the facade's revocation members read, likewise.
-import { isRevoked, revoke } from '../revocation.js';
-import { concat } from '../strings.js';
+import { isRevoked, revoke } from '../../../sensitive-lite/src/revocation.js';
+import { concat } from '../../../sensitive-lite/src/strings.js';
 
 const CANARY = 'LEAKED_SECRET_builtin_guards_5e02aa';
 

@@ -1,5 +1,5 @@
 ---
-'@platform-sec/sensitive-string-core': minor
+'@platform-sec/sensitive-string-lite': minor
 ---
 
 Add `createSensitive()`: a class bound to a frozen copy of its policies, unreachable by

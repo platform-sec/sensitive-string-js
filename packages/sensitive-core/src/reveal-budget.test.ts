@@ -12,7 +12,11 @@ import {
   withRevealContext,
   UnknownWireFieldError,
 } from './index.js';
-import { chargeReveal, checkRevealBudget, planRevealBudget } from './reveal-budget.js';
+import {
+  chargeReveal,
+  checkRevealBudget,
+  planRevealBudget,
+} from '../../sensitive-lite/src/reveal-budget.js';
 import type { RevealDetails } from './index.js';
 
 const MINUTE = 60_000;

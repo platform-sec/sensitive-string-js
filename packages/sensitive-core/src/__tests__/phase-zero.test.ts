@@ -43,7 +43,7 @@ describe('Phase 0 cross-cutting rules', () => {
     registerPolicy(replacement, { overwrite: true });
 
     vi.resetModules();
-    const reloadedPolicyModule = await import('../policy.js');
+    const reloadedPolicyModule = await import('../../../sensitive-lite/src/policy.js');
 
     expect(reloadedPolicyModule.getPolicy('sensitive')).toBe(replacement);
   });

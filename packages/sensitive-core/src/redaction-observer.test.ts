@@ -16,7 +16,7 @@ import {
   sensitiveFormat,
 } from './index.js';
 import type { RedactionEvent } from './index.js';
-import { redactionObservers } from './redaction-observer.js';
+import { redactionObservers } from '../../sensitive-lite/src/redaction-observer.js';
 
 const CANARY = 'LEAKED_SECRET_observer_4f1a';
 

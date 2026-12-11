@@ -38,8 +38,8 @@ import { bench, describe } from 'vitest';
 import type { BenchOptions } from 'vitest';
 
 import { SensitiveString } from '../facade.js';
-import { setDevMode } from '../dev-mode.js';
-import type { DevModeConfig } from '../dev-mode.js';
+import { setDevMode } from '../../../sensitive-lite/src/dev-mode.js';
+import type { DevModeConfig } from '../../../sensitive-lite/src/dev-mode.js';
 import { benchFloor, consume, TOKEN } from './fixtures.js';
 
 /** Overwritten rather than appended to, so the sink cannot grow during a run. */

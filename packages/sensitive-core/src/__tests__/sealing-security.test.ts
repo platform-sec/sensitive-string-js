@@ -23,8 +23,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const crypto = vi.hoisted(() => ({ deciphers: 0, ciphers: 0 }));
 const compare = vi.hoisted(() => ({ strings: 0, bytes: 0 }));
 
-vi.mock('../compare.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../compare.js')>();
+vi.mock('../../../sensitive-lite/src/compare.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../sensitive-lite/src/compare.js')>();
 
   return {
     ...actual,
@@ -74,8 +74,8 @@ import {
   setEnvironmentInfo,
   st,
 } from '../index.js';
-import { additionalData, openBox, sealBytes } from '../sealing.js';
-import type { SensitivityClass } from '../types.js';
+import { additionalData, openBox, sealBytes } from '../../../sensitive-lite/src/sealing.js';
+import type { SensitivityClass } from '../../../sensitive-lite/src/types.js';
 
 type Sensitive = SensitiveString<SensitivityClass>;
 

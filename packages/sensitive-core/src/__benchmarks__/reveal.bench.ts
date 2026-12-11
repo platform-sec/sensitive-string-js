@@ -18,7 +18,7 @@ import {
   withAuditedReveals,
   withRevealContext,
 } from '../context.js';
-import type { RevealContext } from '../types.js';
+import type { RevealContext } from '../../../sensitive-lite/src/types.js';
 import { benchFloor, consume, TOKEN } from './fixtures.js';
 
 const credential = new SensitiveString(TOKEN, 'credential', 'access_token');

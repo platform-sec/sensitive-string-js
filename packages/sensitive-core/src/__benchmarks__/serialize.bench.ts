@@ -14,8 +14,12 @@
 import { bench, describe } from 'vitest';
 
 import { SensitiveString } from '../facade.js';
-import { carriesSerializedMarker, redactSerialized, serializedClass } from '../serialized.js';
-import { redactInStructure } from '../redact.js';
+import {
+  carriesSerializedMarker,
+  redactSerialized,
+  serializedClass,
+} from '../../../sensitive-lite/src/serialized.js';
+import { redactInStructure } from '../../../sensitive-lite/src/redact.js';
 import { benchFloor, consume, consumeFlag, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';
 
 const credential = new SensitiveString(TOKEN, 'credential', 'access_token');
