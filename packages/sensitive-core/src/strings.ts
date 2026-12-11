@@ -19,6 +19,7 @@ import { derivePart, readPartialQuery, transform } from './operations.js';
 import { defaultCombineClasses } from './policy.js';
 import { snapshotRegExp } from './regexp.js';
 import {
+  classPolicyOf,
   deriveSensitiveString,
   livePolicyOf,
   readExposed,
@@ -445,6 +446,9 @@ export function reclassify<D extends SensitivityClass>(
   newLabel: string | undefined,
   ctx: RevealContext | undefined
 ): Sensitive<D> {
+  // Before the read, so a class with no policy is not refused after the value
+  // was audited and charged.
+  classPolicyOf(value, newKlass);
   const raw = readExposed(value, ctx);
   return deriveSensitiveString(raw, newKlass, newLabel ?? value.label, [value]);
 }

@@ -30,7 +30,7 @@ import * as hashing from '../hashing.js';
 import * as masking from '../masking.js';
 import * as regex from '../regex.js';
 import { devInfo } from '../dev-mode.js';
-import { Sensitive } from '../sensitive-string.js';
+import { deriveSensitiveString, Sensitive } from '../sensitive-string.js';
 import * as strings from '../strings.js';
 
 const CANARY = 'LEAKED_SECRET_ops_9d41c2';
@@ -173,7 +173,6 @@ const BASE_MEMBERS = [
   'isCleared',
   'isEmpty',
   'length',
-  'policy',
   'reveal',
   'revealBytes',
   'revealCount',
@@ -432,5 +431,43 @@ describe('hmac() checks its operands before it reads either', () => {
 
     expect(() => hashing.hmac(fake, 'sha256', key, {}, ctx)).toThrow(TypeError);
     expect(log).toEqual([]);
+  });
+});
+
+describe("a value's policy is its binding's, whatever is written on it", () => {
+  it('ignores an own `policy` property for rendering, the policy hook and the gate', () => {
+    const value = new SensitiveString(CANARY, 'credential', 'shadowed');
+    value.revoke('pinned');
+    const loose = { name: 'credential', redact: (raw: string) => raw };
+    Object.defineProperty(value, 'policy', { value: loose });
+
+    expect(String(value)).not.toContain(CANARY);
+    expect(JSON.stringify(value)).not.toContain(CANARY);
+    expect(() => value.reveal()).toThrow(/revoked/i);
+    expect(() => value.startsWith('LEAK')).toThrow();
+  });
+
+  it('refuses reclassify() to a class with no policy, before it reads', () => {
+    const log: string[] = [];
+    const ctx: RevealContext = { name: 'r', auditReveal: () => log.push('read') };
+    const value = new SensitiveString(CANARY, 'sensitive', 'r');
+
+    expect(() => value.reclassify('bogus' as SensitivityClass, undefined, ctx)).toThrow(
+      "No policy registered for sensitivity class 'bogus'"
+    );
+    expect(() => strings.reclassify(value, 'bogus' as SensitivityClass, undefined, ctx)).toThrow(
+      'No policy registered'
+    );
+    expect(log).toEqual([]);
+    expect(value.revealCount).toBe(0);
+  });
+
+  it('refuses any derivation to a class with no policy, the backstop for a later operation', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'r');
+
+    expect(() =>
+      deriveSensitiveString('derived', 'bogus' as SensitivityClass, 'r', [value])
+    ).toThrow("No policy registered for sensitivity class 'bogus'");
+    expect(deriveSensitiveString('derived', 'sensitive', 'r', [value]).klass).toBe('sensitive');
   });
 });

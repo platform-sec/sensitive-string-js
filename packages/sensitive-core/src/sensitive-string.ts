@@ -494,6 +494,17 @@ export let readExposed: (
 export let livePolicyOf: (value: Sensitive<SensitivityClass>) => SensitivityPolicy;
 
 /**
+ * The policy a value's binding has for another class, or the constructor's
+ * error for a class it has none for: how `reclassify()` refuses before reading.
+ *
+ * @internal
+ */
+export let classPolicyOf: (
+  value: Sensitive<SensitivityClass>,
+  klass: SensitivityClass
+) => SensitivityPolicy;
+
+/**
  * Whether a value holds a box rather than a string, for `isSealed()` in
  * `sealed-storage.ts`.
  *
@@ -816,7 +827,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // `clear()` gives for the same fallback: refusing to protect a secret
     // because its renderer is broken is the wrong way to fail.
     try {
-      this.#redaction ??= this.policy.redact(rendered);
+      this.#redaction ??= this.#policy().redact(rendered);
     } catch {
       this.#redaction = `[REDACTED:${this.klass}]`;
     }
@@ -863,9 +874,15 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * Get the policy for this instance's sensitivity class.
+   * The policy for this instance's sensitivity class, from its binding.
+   *
+   * A private method rather than a getter: a getter on the prototype is
+   * shadowed by an own `policy` property on any unfrozen instance, and then
+   * that object decides the redaction, the policy hook and constant-time
+   * comparison, so a revoked value would render its plaintext with no guard
+   * asked. No property of the instance decides which policy applies.
    */
-  private get policy(): SensitivityPolicy {
+  #policy(): SensitivityPolicy {
     return this.#binding.policyFor(this.klass);
   }
 
@@ -1061,7 +1078,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // `access` is 'compare' or 'expose' by this function's signature: a `'safe'`
     // read never reaches here, so a policy is never asked to authorize a read
     // that only feeds redaction.
-    refuseHookReturn(this.policy.checkRevealAllowed?.(effectiveCtx, this, access), this.klass);
+    refuseHookReturn(this.#policy().checkRevealAllowed?.(effectiveCtx, this, access), this.klass);
 
     if (access === 'expose') {
       effectiveCtx?.auditReveal?.(this, details, effectiveCtx);
@@ -1133,6 +1150,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // Checked again here, after the callers that check before reading, so a
     // deriving method added later cannot skip it.
     Sensitive.#requireOneBinding(sources, first.#binding);
+
+    // A class the binding has no policy for, refused as the constructor
+    // refuses it. A derivative skips the constructor's checks, and without this
+    // it would be built and then fail every rendering, a log line included.
+    // Only a new class needs asking: most derivations keep their source's.
+    if (klass !== first.klass) {
+      first.#binding.policyFor(klass);
+    }
 
     // Built with the base constructor alone, under the sources' bound class: a
     // subclass constructor would fix its own class, label or options and lose
@@ -1258,9 +1283,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         value.#guards.map((handle) => Object.freeze({ guard: handle, owned: own.includes(handle) }))
       );
     };
-    policyOf = (value) => Object.freeze({ ...value.policy });
+    policyOf = (value) => Object.freeze({ ...value.#policy() });
     readExposed = (value, ctx, details) => value.#readRawValue('expose', ctx, details);
-    livePolicyOf = (value) => value.policy;
+    livePolicyOf = (value) => value.#policy();
+    classPolicyOf = (value, klass) => value.#binding.policyFor(klass);
     sealedOf = (value) => value.#box !== undefined;
   }
 
@@ -1368,7 +1394,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // the cleared check: logging a sensitive value must never throw, and an
     // error handler doing `logger.error({ err, token })` on a cleared token
     // would otherwise lose the diagnostic it was writing.
-    const rendering = this.#redaction ?? this.policy.redact(this.#readRawValue('safe'));
+    const rendering = this.#redaction ?? this.#policy().redact(this.#readRawValue('safe'));
 
     // After the rendering rather than before, so a policy whose `redact`
     // throws reports nothing: nothing was written. The observer is told the
@@ -1528,7 +1554,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #authorizeRenewal(effectiveCtx: RevealContext | null, details: RevealDetails): void {
     // Renewal reads no value, so it does not go through the gate, but it is
     // still an operation a policy may refuse.
-    refuseHookReturn(this.policy.checkRevealAllowed?.(effectiveCtx, this, 'renew'), this.klass);
+    refuseHookReturn(this.#policy().checkRevealAllowed?.(effectiveCtx, this, 'renew'), this.klass);
     effectiveCtx?.auditReveal?.(this, details, effectiveCtx);
   }
 
@@ -1621,7 +1647,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // below would throw on it.
     if (this.#redaction === undefined) {
       try {
-        this.#redaction = this.policy.redact(this.#readRawValue('safe'));
+        this.#redaction = this.#policy().redact(this.#readRawValue('safe'));
       } catch {
         this.#redaction = `[REDACTED:${this.klass}]`;
       }
@@ -1733,8 +1759,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const value = this.#readRawValue('compare', ctx);
     const rawOther = other instanceof Sensitive ? other.#readRawValue('compare', ctx) : other;
     const constantTime =
-      this.policy.requireConstantTimeEquals === true ||
-      (other instanceof Sensitive && other.policy.requireConstantTimeEquals === true);
+      this.#policy().requireConstantTimeEquals === true ||
+      (other instanceof Sensitive && other.#policy().requireConstantTimeEquals === true);
 
     if (constantTime) {
       return constantTimeEquals(value, rawOther);

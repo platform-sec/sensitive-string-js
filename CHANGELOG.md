@@ -148,6 +148,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from a transformer: the query log, `QueryFailedError.parameters`, and the query result cache, which
   stores both the pre-transform rows and the revealed predicate values in a second table.
 
+### Fixed
+
+- A value's policy was looked up through an ordinary getter, so an own `policy` property written on
+  an unfrozen instance replaced it: that object then decided the redaction, the policy hook and
+  constant-time comparison, and `String(value)` could return the plaintext of a revoked or expired
+  value with no guard asked. The policy now comes from the value's binding alone.
+- `reclassify()` accepted a class with no registered policy, which the constructor refuses. It read,
+  audited and charged the value, then returned one whose `toString()`, `toJSON()` and `inspect()`
+  threw. It now refuses before reading, and any derivation to a class with no policy is refused.
+
 ## First publication - 2026-09-04
 
 Packages version independently, so this release has no single number. `sensitive-core` starts at
