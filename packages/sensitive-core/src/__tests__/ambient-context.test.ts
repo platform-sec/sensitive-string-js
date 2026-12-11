@@ -222,6 +222,7 @@ const NOT_GATED = new Set([
   'revocationReason',
   'revokedAt',
   'clear',
+  '__devInfo',
 ]);
 
 afterEach(() => {

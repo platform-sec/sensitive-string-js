@@ -14,7 +14,7 @@
  * never returned: it holds the complete raw value.
  */
 
-import { registerLibraryFile } from './dev-mode.js';
+import { registerLibraryFile } from './library-files.js';
 import { derivePart, readPartialQuery } from './operations.js';
 import { snapshotRegExp } from './regexp.js';
 import { readExposed, type Sensitive } from './sensitive-string.js';

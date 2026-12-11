@@ -6,7 +6,7 @@
  * them here. The planning and the digests themselves live in `hash.ts`.
  */
 
-import { registerLibraryFile } from './dev-mode.js';
+import { registerLibraryFile } from './library-files.js';
 import {
   applyHash,
   applyHmac,

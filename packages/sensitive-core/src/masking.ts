@@ -8,7 +8,7 @@
  * not import the class.
  */
 
-import { registerLibraryFile } from './dev-mode.js';
+import { registerLibraryFile } from './library-files.js';
 import { applyMask, maskAuditDetails, planMask } from './mask.js';
 import { livePolicyOf, readExposed, type Sensitive } from './sensitive-string.js';
 import type { MaskOptions, RevealContext, SensitivityClass } from './types.js';

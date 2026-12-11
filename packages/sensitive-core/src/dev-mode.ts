@@ -1,6 +1,8 @@
 import { getGlobalSingleton } from './global-state.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from './types.js';
 import { minMaskedFloor } from './mask.js';
+import { frameFile, LIBRARY_FILES, registerLibraryFile } from './library-files.js';
+import { defineObserver, type ExposedValue } from './observer.js';
 
 /**
  * What a value's own history was, for the engineer debugging it.
@@ -43,16 +45,6 @@ const TIMESTAMP_CAPACITY = 64;
 
 /** What a stack renders as when the runtime supplied none. */
 const NO_STACK = '    (no stack available)';
-
-/**
- * The value an exposure is recorded for, or a way to get one.
- *
- * A thunk, because only `showPartialValue` reads it and a sealed value's
- * byte-oriented reveal holds a `Buffer`. Decoding one into a string on every
- * reveal, to decide not to print it, would put back exactly the plaintext
- * string the byte path exists to avoid.
- */
-type ExposedValue = string | (() => string);
 
 /** Time window options for the repeated-reveal warning. */
 export interface RepeatedRevealOptions {
@@ -102,8 +94,8 @@ export interface DevModeConfig {
 /**
  * What development mode recorded about one value.
  *
- * Read through `SensitiveString.__devInfo`, which is `undefined` unless
- * development mode is on.
+ * Read through {@link devInfo}, or the `__devInfo` member of `SensitiveString`,
+ * either `undefined` unless development mode is on.
  */
 export interface DevInfo {
   /** When the value was constructed. */
@@ -426,70 +418,21 @@ export function withDevMode<T>(config: DevModeConfig, fn: () => T): T {
   }
 }
 
-/**
- * The file this module was loaded from, so its own frames can be dropped from a
- * captured stack.
- *
- * Read from a stack rather than from `import.meta.url`, which does not exist in
- * the CommonJS form this package also emits.
- */
-const OWN_FILE = ownFile();
-
-function ownFile(): string | undefined {
-  // Line 0 is the `Error` header and line 1 is this function's own frame.
-  return frameFile(new Error().stack?.split('\n')[1]);
-}
-
-/**
- * Files whose frames sit between the gate's and the caller's, which a captured
- * stack drops too: the facade's overrides, which run the base's members.
- */
-const LIBRARY_FILES = new Set<string>();
-
-/**
- * Mark the calling module's file as library code, so its frames are dropped
- * from a captured stack when they follow the gate's. Called at module scope.
- *
- * @internal
- */
-export function registerLibraryFile(): void {
-  // Line 1 is this function's own frame and line 2 is its caller's.
-  const file = frameFile(new Error().stack?.split('\n')[2]);
-
-  if (file !== undefined && file !== OWN_FILE) {
-    LIBRARY_FILES.add(file);
-  }
-}
-
-/**
- * The source file a stack frame names, or undefined when the frame has none.
- */
-function frameFile(frame: string | undefined): string | undefined {
-  if (frame === undefined) {
-    return undefined;
-  }
-
-  // `at name (/dir/file.js:12:3)`, `at /dir/file.js:12:3`, and the `file://`
-  // form ESM produces. The two trailing numbers are the position, so whatever
-  // precedes them is the file, drive letter and all. The `at` of the unnamed
-  // form is not part of it: a module's top level renders that way.
-  return /(?:\(|^\s*at\s+)((?:[A-Za-z]:)?[^()]+?):\d+:\d+\)?\s*$/.exec(frame)?.[1];
-}
+// This module's own frames are the first a captured stack holds.
+registerLibraryFile();
 
 /**
  * Render a captured stack as the caller's frames alone.
  *
- * Up to three runs of frames sit above the caller: this module's, those of
- * whichever module called into it, which is the raw-value gate, and those of a
- * file that registered itself through {@link registerLibraryFile}, which is the
- * facade a caller usually calls through. The gate's file is not known here, so
- * it is taken from the first frame that is not this module's and its contiguous
- * run is dropped with it. All three are library code by construction, since
- * nothing outside core calls in.
+ * Every frame above the caller's is in a file that registered itself through
+ * `registerLibraryFile()`: this module, the observer, the class whose
+ * constructor or gate called in, and the operation or facade member a caller
+ * usually calls through. The leading run of them is dropped. Nothing outside
+ * the package calls in, so the first frame of any other file is the caller's.
  *
- * A build that inlines this module and its caller into one file leaves nothing
- * after the filter, and the unfiltered frames are used instead: too much
- * context beats none.
+ * A build that inlines everything into one file leaves nothing after the
+ * filter, and the unfiltered frames are used instead: too much context beats
+ * none.
  */
 function formatStack(stack: string | undefined): string {
   if (stack === undefined) {
@@ -499,26 +442,12 @@ function formatStack(stack: string | undefined): string {
   const frames = stack.split('\n').slice(1);
   let start = 0;
 
-  if (OWN_FILE !== undefined) {
-    while (start < frames.length && frameFile(frames[start]) === OWN_FILE) {
-      start += 1;
-    }
+  while (start < frames.length && LIBRARY_FILES.has(frameFile(frames[start]) ?? '')) {
+    start += 1;
+  }
 
-    const gate = frameFile(frames[start]);
-
-    if (gate !== undefined) {
-      while (start < frames.length && frameFile(frames[start]) === gate) {
-        start += 1;
-      }
-    }
-
-    while (start < frames.length && LIBRARY_FILES.has(frameFile(frames[start]) ?? '')) {
-      start += 1;
-    }
-
-    if (start === frames.length) {
-      start = 0;
-    }
+  if (start === frames.length) {
+    start = 0;
   }
 
   const kept = frames.slice(start).map((frame) => `    ${frame.trim()}`);
@@ -770,14 +699,22 @@ export function recordReveal(
 }
 
 /**
- * What development mode recorded about one value, or undefined when it is off.
+ * What development mode recorded about a value, or `undefined`.
+ *
+ * `undefined` unless development mode is on and was on when the value was
+ * constructed, and always for a value of a class not given
+ * {@link devModeObserver}. The record holds no part of the raw value: when the
+ * value was made, where it was made, how often it has been exposed and from
+ * where. `SensitiveString` has it as the `__devInfo` member.
+ *
+ * @see setDevMode
  */
-export function readDevInfo(instance: object): DevInfo | undefined {
+export function devInfo(value: object): DevInfo | undefined {
   if (!devMode.config.enabled) {
     return undefined;
   }
 
-  const record = devMode.records.get(instance);
+  const record = devMode.records.get(value);
 
   if (record === undefined) {
     return undefined;
@@ -791,3 +728,24 @@ export function readDevInfo(instance: object): DevInfo | undefined {
     ...(record.lastRevealStack !== undefined ? { lastRevealStack: record.lastRevealStack } : {}),
   });
 }
+
+/**
+ * Development mode, as an observer of a class's values: give it to
+ * `createSensitive({ observers })` and the class's values are recorded and
+ * warned about while {@link setDevMode} has it on, as `SensitiveString`'s are.
+ * Read at each event, not when the class is made, so turning development mode
+ * on later reaches values built afterwards.
+ */
+export const devModeObserver = defineObserver('development mode', {
+  created(value) {
+    // The whole of what production pays for the feature: one property chain.
+    if (devMode.config.enabled) {
+      recordCreation(value);
+    }
+  },
+  revealed(value, exposed, ctx, details) {
+    if (devMode.config.enabled) {
+      recordReveal(value, value.klass, value.label, exposed, ctx, details);
+    }
+  },
+});

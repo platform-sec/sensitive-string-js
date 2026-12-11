@@ -10,7 +10,6 @@ import { constantTimeEquals, constantTimeEqualsBytes } from './compare.js';
 import { getPolicy, getRegisteredClasses, hasPolicy } from './policy.js';
 import { isInsideRedaction, RevealDuringRedactionError } from './redaction-scope.js';
 import { SensitiveBsonError } from './bson.js';
-import { devMode, readDevInfo, recordCreation, recordReveal, type DevInfo } from './dev-mode.js';
 import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpec } from './ttl.js';
 import {
   budgetKind,
@@ -37,7 +36,9 @@ import {
   SealingUnavailableError,
   utf8CodeUnits,
 } from './sealing.js';
-import { ClearedSensitiveValueError, hygiene, trackInstance } from './hygiene.js';
+import { ClearedSensitiveValueError } from './errors.js';
+import { registerLibraryFile } from './library-files.js';
+import { NO_OBSERVERS, type CompiledObservers } from './observer.js';
 import {
   UnserializableGuardError,
   compileKinds,
@@ -69,11 +70,11 @@ import {
   type GroupRun,
   type GuardHooks,
 } from './guard.js';
-import {
-  notifyRedaction,
-  redactionObservers,
-  type RedactionSurface,
-} from './redaction-observer.js';
+import type { RedactionSurface } from './redaction-observer.js';
+
+// The constructor and the gate sit between an observer that captures a stack
+// and the caller, so development mode drops this file's frames.
+registerLibraryFile();
 
 /**
  * Node.js custom inspect symbol for util.inspect() and console.log().
@@ -230,7 +231,7 @@ const DERIVED_CONSTRUCTION = Symbol('SensitiveString.derived');
  * Where a class's values take their policies from. A value takes its class's
  * binding once, at construction, from `new.target`, and keeps it.
  */
-export interface PolicySource {
+export interface PolicySource extends CompiledObservers {
   policyFor(klass: SensitivityClass): SensitivityPolicy;
   hasPolicy(klass: SensitivityClass): boolean;
   /** The classes a value may have, for an error that lists them. */
@@ -276,6 +277,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
     revocationKind,
   ]),
   refuseUnknownFields: true,
+  ...NO_OBSERVERS,
 });
 
 /**
@@ -648,29 +650,16 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     this.klass = klass;
     this.label = label;
 
-    // Before the derived early return, so a substring of a value is tracked in
-    // its own right. The guard is one property read when development mode is
-    // off, which is what production pays for the feature.
-    if (devMode.config.enabled) {
-      recordCreation(this);
-    }
+    // The class's observers hear of every value, a derivative included, so this
+    // is before the derived early return, and after the last write to a public
+    // field, because the memory hygiene observer may freeze the value. Every
+    // assignment below this point is to a `#private` field, which
+    // `Object.freeze` does not touch. A class with no observer pays one
+    // property read.
+    const created = bound.binding.onCreate;
 
-    // Before the derived early return, and for the reason tracking exists: a
-    // derivative of 13 characters or more pins its origin's whole backing
-    // store, so it is the value a bulk clear most needs to reach, and it is
-    // usually a local whose holder a caller cannot name. Registering after the
-    // return would track origins only.
-    //
-    // Freezing goes here too, after the last own-property write and before
-    // both returns, so an owner and a derivative are frozen alike. Every
-    // assignment below this point is to a `#private` field, which `Object.freeze`
-    // does not touch.
-    if (hygiene.config.trackInstances) {
-      trackInstance(this);
-    }
-
-    if (hygiene.config.freezeInstances) {
-      Object.freeze(this);
+    if (created !== undefined) {
+      created(this);
     }
 
     if ((options as unknown) === DERIVED_CONSTRUCTION) {
@@ -951,9 +940,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     const effectiveCtx = this.#gate(access, ctx, details);
     const value = this.#box === undefined ? this.#value! : this.#open().toString('utf8');
+    const revealed = this.#binding.onReveal;
 
-    if (access === 'expose' && devMode.config.enabled) {
-      recordReveal(this, this.klass, this.label, value, effectiveCtx, details);
+    if (revealed !== undefined && access === 'expose') {
+      revealed(this, value, effectiveCtx, details);
     }
 
     return value;
@@ -980,18 +970,13 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const effectiveCtx = this.#gate(access, ctx, details);
     const bytes = this.#box === undefined ? Buffer.from(this.#value!, 'utf8') : this.#open();
 
-    if (access === 'expose' && devMode.config.enabled) {
+    const revealed = this.#binding.onReveal;
+
+    if (revealed !== undefined && access === 'expose') {
       // A thunk, so the only reader of it, development mode's opt-in partial
       // rendering, is also the only thing that can turn these bytes into a
       // string.
-      recordReveal(
-        this,
-        this.klass,
-        this.label,
-        () => bytes.toString('utf8'),
-        effectiveCtx,
-        details
-      );
+      revealed(this, () => bytes.toString('utf8'), effectiveCtx, details);
     }
 
     return bytes;
@@ -1381,12 +1366,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const rendering = this.#redaction ?? this.policy.redact(this.#readRawValue('safe'));
 
     // After the rendering rather than before, so a policy whose `redact`
-    // throws reports nothing: nothing was written. One length read is the
-    // whole of what an unobserved process pays here, and the observers get
-    // the class, the label and the surface, never `rendering`, which under a
-    // deterministic policy is a pseudonym of the value.
-    if (redactionObservers.observers.length !== 0) {
-      notifyRedaction(this.klass, this.label, surface);
+    // throws reports nothing: nothing was written. The observer is told the
+    // value and the surface, never `rendering`, which under a deterministic
+    // policy is a pseudonym of the value. A class with no observer pays one
+    // property read.
+    const rendered = this.#binding.onRender;
+
+    if (rendered !== undefined) {
+      rendered(this, surface);
     }
 
     return rendering;
@@ -1520,21 +1507,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    */
   get isSealed(): boolean {
     return this.#box !== undefined;
-  }
-
-  /**
-   * What development mode recorded about this value, or `undefined`.
-   *
-   * `undefined` unless development mode is on and was on when this value was
-   * constructed, so a production build reads `undefined` here rather than
-   * failing on a missing property. The record holds no part of the raw value:
-   * when the value was made, where it was made, how often it has been exposed
-   * and from where.
-   *
-   * @see setDevMode
-   */
-  get __devInfo(): DevInfo | undefined {
-    return readDevInfo(this);
   }
 
   /**

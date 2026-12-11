@@ -1,4 +1,5 @@
 import { getGlobalSingleton } from './global-state.js';
+import { defineObserver } from './observer.js';
 import type { SensitivityClass } from './types.js';
 
 /**
@@ -196,3 +197,18 @@ function warnOnce(state: ObserverState, observer: RedactionObserver, error: unkn
     'SensitiveStringWarning'
   );
 }
+
+/**
+ * The redaction observers, as an observer of a class's values: give it to
+ * `createSensitive({ observers })` and every marker the class's values render
+ * is reported to whatever {@link observeRedactions} has subscribed, as
+ * `SensitiveString`'s are. A class without it reports nothing, and an
+ * unobserved process pays one length read per rendering of a class with it.
+ */
+export const redactionObserver = defineObserver('redaction', {
+  rendered(value, surface) {
+    if (redactionObservers.observers.length !== 0) {
+      notifyRedaction(value.klass, value.label, surface);
+    }
+  },
+});

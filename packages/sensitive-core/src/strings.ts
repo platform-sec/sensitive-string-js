@@ -14,7 +14,7 @@
  * choosing the question can learn the value one character at a time.
  */
 
-import { registerLibraryFile } from './dev-mode.js';
+import { registerLibraryFile } from './library-files.js';
 import { derivePart, readPartialQuery, transform } from './operations.js';
 import { defaultCombineClasses } from './policy.js';
 import { snapshotRegExp } from './regexp.js';

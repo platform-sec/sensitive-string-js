@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Development mode, the redaction observers and memory hygiene are observers of a class instead of
+  checks inside the base class. `SensitiveString` is bound with all three and behaves as before. A
+  class from `createSensitive()` takes them as `observers`, exported as `devModeObserver`,
+  `redactionObserver` and `memoryHygieneObserver`, and has none by default: its values are not
+  recorded by `setDevMode()`, reported to `observeRedactions()`, tracked for
+  `clearAllSensitiveValues()` or frozen unless the class was given the observer. Only the package
+  makes an observer, since one is told the plaintext of every reveal. `__devInfo` is a member of
+  `SensitiveString` alone.
 - Moved the operations out of the base class. `mask()`, `hash()`, `hmac()`, `concat()`, `map()`,
   `reclassify()`, the string operations and the regex operations are members of `SensitiveString`
   only; the base `Sensitive`, and so a class from `createSensitive()`, keeps `reveal()`,

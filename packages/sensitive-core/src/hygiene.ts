@@ -1,5 +1,5 @@
 import { getGlobalSingleton } from './global-state.js';
-import { SensitiveStringError } from './errors.js';
+import { defineObserver } from './observer.js';
 import type { SensitivityClass } from './types.js';
 import type { Sensitive } from './sensitive-string.js';
 
@@ -27,33 +27,8 @@ import type { Sensitive } from './sensitive-string.js';
  * running code in the process.
  */
 
-/**
- * Raised when an operation needs the raw value of a cleared instance.
- *
- * Distinguished from `ExpiredSensitiveValueError` so a caller can tell a value
- * that lapsed from one this process destroyed: the first may be worth fetching
- * again, the second means the code holds a reference it was done with.
- */
-export class ClearedSensitiveValueError extends SensitiveStringError {
-  override readonly name = 'ClearedSensitiveValueError';
-  override readonly code = 'cleared-value';
-
-  constructor(
-    readonly clearedAt: Date,
-    readonly attemptedAt: Date,
-    readonly label?: string
-  ) {
-    super(
-      `Sensitive value${label !== undefined ? ` '${label}'` : ''} was cleared at ` +
-        clearedAt.toISOString()
-    );
-  }
-
-  /** Milliseconds between the clear and the attempted access. */
-  get clearedFor(): number {
-    return this.attemptedAt.getTime() - this.clearedAt.getTime();
-  }
-}
+// Raised by the class, which has `clear()` whether or not hygiene is loaded.
+export { ClearedSensitiveValueError } from './errors.js';
 
 /**
  * Process-global memory hygiene settings.
@@ -113,8 +88,8 @@ const DISABLED: ResolvedHygiene = Object.freeze({
 });
 
 /**
- * The tracked value's type, loose on purpose: this module is imported by
- * `sensitive-string.ts`, so the only binding it may take from there is a type.
+ * The tracked value's type. A type alone: the class's module must not load this
+ * one, which a value reaches only through {@link memoryHygieneObserver}.
  */
 type TrackedValue = Sensitive<SensitivityClass>;
 
@@ -135,9 +110,9 @@ interface HygieneGlobals {
 /**
  * The one registry and configuration every physical copy of core shares.
  *
- * Exported for `sensitive-string.ts`, which reads `config` on the construction
- * path: one property chain rather than a call through an accessor, which is
- * what a process that never turns either switch on pays for the feature.
+ * {@link memoryHygieneObserver} reads `config` on the construction path: one
+ * property chain rather than a call through an accessor, which is what a
+ * process that never turns either switch on pays for the feature.
  *
  * @internal
  */
@@ -352,3 +327,34 @@ export function resetMemoryHygiene(): void {
 export function trackedInstanceCount(): number {
   return hygiene.tracked.size;
 }
+
+/**
+ * Memory hygiene, as an observer of a class's values: give it to
+ * `createSensitive({ observers })` and the class's values are tracked for
+ * {@link clearAllSensitiveValues} and frozen while {@link setMemoryHygiene} has
+ * either switch on, as `SensitiveString`'s are. Both are read at each
+ * construction. A class without it is neither tracked nor frozen.
+ *
+ * Freezing runs where the observer is told of a construction: after the last
+ * write to a public field, and before a derivative's early return, so an owner
+ * and a derivative are frozen alike. What the class writes later is to private
+ * fields, which `Object.freeze` does not touch. Give it last, after any
+ * observer that records the value.
+ */
+export const memoryHygieneObserver = defineObserver('memory hygiene', {
+  created(value) {
+    // A derivative of 13 characters or more pins its origin's whole backing
+    // store, so it is the value a bulk clear most needs to reach, and it is
+    // usually a local whose holder a caller cannot name. That is why the
+    // observer hears of derivatives too.
+    const config = hygiene.config;
+
+    if (config.trackInstances) {
+      trackInstance(value);
+    }
+
+    if (config.freezeInstances) {
+      Object.freeze(value);
+    }
+  },
+});

@@ -25,8 +25,12 @@
  */
 
 import { getCurrentRevealContext } from './context.js';
-import { registerLibraryFile } from './dev-mode.js';
+import { registerLibraryFile } from './library-files.js';
 import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
+import { compileObservers } from './observer.js';
+import { devInfo, devModeObserver, type DevInfo } from './dev-mode.js';
+import { memoryHygieneObserver } from './hygiene.js';
+import { redactionObserver } from './redaction-observer.js';
 import { isExhausted, revealsRemaining } from './reveal-budget.js';
 import { isRevoked, revocationReason, revoke, revokedAt } from './revocation.js';
 import { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlRemaining } from './ttl.js';
@@ -62,7 +66,38 @@ function orAmbient(ctx: RevealContext | undefined): RevealContext | undefined {
 
 export class SensitiveString<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
   static {
-    bindClass(this, REGISTRY_POLICIES);
+    // Development mode, the redaction observers and memory hygiene, each read
+    // live at every event, so `setDevMode()`, `observeRedactions()` and
+    // `setMemoryHygiene()` reach this class's values as they always have. The
+    // hygiene observer is last because it may freeze the value.
+    bindClass(
+      this,
+      Object.freeze({
+        ...REGISTRY_POLICIES,
+        ...compileObservers(
+          [devModeObserver, redactionObserver, memoryHygieneObserver],
+          'SensitiveString'
+        ),
+      })
+    );
+  }
+
+  /**
+   * Function form, for a class from `createSensitive()` given `devModeObserver`:
+   * `devInfo(value)`.
+   *
+   * What development mode recorded about this value, or `undefined`.
+   *
+   * `undefined` unless development mode is on and was on when this value was
+   * constructed, so a production build reads `undefined` here rather than
+   * failing on a missing property. The record holds no part of the raw value:
+   * when the value was made, where it was made, how often it has been exposed
+   * and from where.
+   *
+   * @see setDevMode
+   */
+  get __devInfo(): DevInfo | undefined {
+    return devInfo(this);
   }
 
   /**

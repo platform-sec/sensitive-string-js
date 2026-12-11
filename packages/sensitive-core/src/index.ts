@@ -79,6 +79,13 @@ export { SensitiveString } from './facade.js';
 export type { Sensitive, PolicySource, BoundClass } from './sensitive-string.js';
 export { createSensitive } from './factory.js';
 export type { CreateSensitiveOptions } from './factory.js';
+// What a class from createSensitive() is given as `observers` to be recorded by
+// development mode, reported to the redaction observers and tracked or frozen
+// by memory hygiene. SensitiveString has all three.
+export { devModeObserver } from './dev-mode.js';
+export { redactionObserver } from './redaction-observer.js';
+export { memoryHygieneObserver } from './hygiene.js';
+export type { ValueObserver } from './observer.js';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from './errors.js';

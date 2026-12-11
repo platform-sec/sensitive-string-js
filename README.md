@@ -2658,6 +2658,31 @@ value's own class. The package root does not export them, because names such as 
 `trim` at a package root draw wrong auto-imports; they are meant to be imported from entry points of
 their own.
 
+Development mode, the redaction observers and memory hygiene are observers of a class, not checks
+inside the base. `SensitiveString` has all three. A class from `createSensitive()` has the ones it is
+given as `observers`, and none by default:
+
+```typescript
+import {
+  createSensitive,
+  devModeObserver,
+  memoryHygieneObserver,
+  redactionObserver,
+} from '@platform-sec/sensitive-string-core';
+
+const Token = createSensitive({
+  observers: [devModeObserver, redactionObserver, memoryHygieneObserver],
+});
+```
+
+Each observer reads its process-global switch at every event, `setDevMode()`, `observeRedactions()`
+and `setMemoryHygiene()` as before, so a class given one behaves there as `SensitiveString` does. A
+class not given one is not recorded by development mode, reports no rendering to
+`observeRedactions()`, and is neither tracked for `clearAllSensitiveValues()` nor frozen. Only the
+package makes an observer, because one is told the plaintext of every reveal, and `createSensitive()`
+refuses anything else. `__devInfo` is a member of `SensitiveString`; for another class its function
+form, `devInfo(value)`, is meant for an entry point of its own and is not exported from the root.
+
 A class from `createSensitive()` never reads the ambient context. Its values are read under the
 context each call passes and no other, so `withRevealContext()` does not reach them: no audit hook
 it installs is called and no policy sees it. `SensitiveString` fills a missing context from the

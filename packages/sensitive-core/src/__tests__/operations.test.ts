@@ -14,6 +14,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createSensitive,
+  devModeObserver,
   getPolicy,
   registerPolicy,
   resetPolicies,
@@ -28,6 +29,7 @@ import {
 import * as hashing from '../hashing.js';
 import * as masking from '../masking.js';
 import * as regex from '../regex.js';
+import { devInfo } from '../dev-mode.js';
 import { Sensitive } from '../sensitive-string.js';
 import * as strings from '../strings.js';
 
@@ -180,7 +182,6 @@ const BASE_MEMBERS = [
   'toBSON',
   'toJSON',
   'toString',
-  '__devInfo',
 ];
 
 /** A protected value, of any bound class. */
@@ -283,6 +284,7 @@ describe('the operations are functions, not members of the base', () => {
       'isRevoked',
       'revocationReason',
       'revokedAt',
+      '__devInfo',
     ]);
     const own = Object.getOwnPropertyNames(SensitiveString.prototype).filter(
       (name) => !notOperations.has(name)
@@ -373,7 +375,7 @@ describe('development mode names the caller, not an operation module', () => {
     ['a facade member', (v: Value) => (v as SensitiveString).hash('sha256')],
   ])('%s', (_name, operate) => {
     withDevMode({ enabled: true, captureStackTraces: true }, () => {
-      const Bound = createSensitive();
+      const Bound = createSensitive({ observers: [devModeObserver] });
       const value =
         _name === 'a facade member'
           ? new SensitiveString('value', 'sensitive')
@@ -381,7 +383,7 @@ describe('development mode names the caller, not an operation module', () => {
 
       operate(value);
 
-      const first = (value.__devInfo?.lastRevealStack ?? '').split('\n')[0] ?? '';
+      const first = (devInfo(value)?.lastRevealStack ?? '').split('\n')[0] ?? '';
 
       expect(first).toContain('operations.test.ts');
       for (const file of [
@@ -391,6 +393,8 @@ describe('development mode names the caller, not an operation module', () => {
         'operations.ts:',
         'facade.ts',
         'sensitive-string.ts',
+        'observer.ts',
+        'dev-mode.ts',
       ]) {
         expect(first).not.toContain(file);
       }

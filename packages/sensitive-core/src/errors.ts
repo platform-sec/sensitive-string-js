@@ -37,3 +37,31 @@ export abstract class GuardRefusal extends SensitiveStringError {
   /** The slot of the gate whose guard refused. */
   abstract readonly slot: GuardSlot;
 }
+
+/**
+ * Raised when an operation needs the raw value of a cleared instance.
+ *
+ * Distinguished from `ExpiredSensitiveValueError` so a caller can tell a value
+ * that lapsed from one this process destroyed: the first may be worth fetching
+ * again, the second means the code holds a reference it was done with.
+ */
+export class ClearedSensitiveValueError extends SensitiveStringError {
+  override readonly name = 'ClearedSensitiveValueError';
+  override readonly code = 'cleared-value';
+
+  constructor(
+    readonly clearedAt: Date,
+    readonly attemptedAt: Date,
+    readonly label?: string
+  ) {
+    super(
+      `Sensitive value${label !== undefined ? ` '${label}'` : ''} was cleared at ` +
+        clearedAt.toISOString()
+    );
+  }
+
+  /** Milliseconds between the clear and the attempted access. */
+  get clearedFor(): number {
+    return this.attemptedAt.getTime() - this.clearedAt.getTime();
+  }
+}

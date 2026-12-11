@@ -13,7 +13,7 @@
  * @internal
  */
 
-import { registerLibraryFile } from './dev-mode.js';
+import { registerLibraryFile } from './library-files.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 import {
   deriveSensitiveString,

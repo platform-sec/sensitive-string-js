@@ -23,9 +23,15 @@ import {
   type CompiledKind,
   type GuardKind,
 } from './guard-kind.js';
+import { registerLibraryFile } from './library-files.js';
+import { compileObservers, type CompiledObservers, type ValueObserver } from './observer.js';
 import { defaultPolicyFor, validateRedactFunction } from './policy.js';
 import { bindClass, Sensitive, type BoundClass, type PolicySource } from './sensitive-string.js';
 import { SENSITIVITY_PRECEDENCE, type SensitivityClass, type SensitivityPolicy } from './types.js';
+
+// The bound class's constructor is this file's, so it sits between development
+// mode's creation stack and the caller.
+registerLibraryFile();
 
 /** What `createSensitive()` takes. */
 export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive> {
@@ -43,6 +49,15 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
    */
   readonly kinds?: readonly GuardKind[];
   /**
+   * What hears of the class's values: `devModeObserver`, `redactionObserver`
+   * and `memoryHygieneObserver`, which `SensitiveString` has all three of. Each
+   * is called in the order given, and none is by default, so a value of the
+   * class is not recorded by development mode, not reported to
+   * `observeRedactions()`, and neither tracked nor frozen by memory hygiene
+   * unless its class was given the observer that does it.
+   */
+  readonly observers?: readonly ValueObserver[];
+  /**
    * Receives the bound class and returns a subclass of it, which the factory
    * binds to the same policies and returns instead. How a class adds members,
    * or a constructor of its own: the package never runs that constructor for a
@@ -56,8 +71,9 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
  *
  * @throws TypeError For a policy keyed under a class it does not name, an
  *   unknown class, a policy field no kind reads, two kinds that claim one name or
- *   field, a kind that claims a field the class reads, or an `extend` that does
- *   not return a subclass of its argument.
+ *   field, a kind that claims a field the class reads, an observer the package
+ *   did not make or one given twice, or an `extend` that does not return a
+ *   subclass of its argument.
  * @throws Error For a `redact` that returns the value it was given.
  */
 export function createSensitive(options?: CreateSensitiveOptions): typeof Sensitive;
@@ -67,7 +83,11 @@ export function createSensitive<R extends BoundClass>(
 export function createSensitive<R extends BoundClass>(
   options: CreateSensitiveOptions<R> = {}
 ): typeof Sensitive | R {
-  const binding = freezePolicies(options.policies ?? {}, compileKinds(options.kinds));
+  const binding = freezePolicies(
+    options.policies ?? {},
+    compileKinds(options.kinds),
+    compileObservers(options.observers, 'createSensitive')
+  );
 
   // A class expression extending a generic class loses the generic construct
   // signature, so the declared type is restored by hand. It adds no member.
@@ -106,7 +126,8 @@ const SensitiveBase = Sensitive;
 
 function freezePolicies(
   given: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>>,
-  kinds: ReadonlyMap<string, CompiledKind>
+  kinds: ReadonlyMap<string, CompiledKind>,
+  observers: CompiledObservers
 ): PolicySource {
   if (given === null || typeof given !== 'object') {
     throw new TypeError('createSensitive: policies must be an object keyed by sensitivity class');
@@ -158,6 +179,7 @@ function freezePolicies(
     classes: () => [...policies.keys()],
     kinds,
     refuseUnknownFields: true,
+    ...observers,
   });
 }
 
