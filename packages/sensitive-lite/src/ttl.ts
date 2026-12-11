@@ -431,13 +431,13 @@ function planRenewal(
 
   if (typeof additionalTtl !== 'number') {
     throw new TypeError(
-      'SensitiveString.renew: additionalTtl must be a number of milliseconds, received ' +
+      'renew: additionalTtl must be a number of milliseconds, received ' +
         describeType(additionalTtl)
     );
   }
 
   if (!Number.isFinite(additionalTtl) || additionalTtl <= 0) {
-    throw new RangeError('SensitiveString.renew: additionalTtl must be a positive, finite number');
+    throw new RangeError('renew: additionalTtl must be a positive, finite number');
   }
 
   const maxExtension = requireDeadline(options.maxExtension, 'maxExtension');

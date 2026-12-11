@@ -380,9 +380,7 @@ function isContinuation(byte: number | undefined): boolean {
 }
 
 function invalidUtf8(offset: number): TypeError {
-  return new TypeError(
-    `SensitiveString.fromBuffer expects valid UTF-8; the sequence at byte ${offset} is not`
-  );
+  return new TypeError(`fromBuffer expects valid UTF-8; the sequence at byte ${offset} is not`);
 }
 
 /**

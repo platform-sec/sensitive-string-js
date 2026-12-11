@@ -137,7 +137,7 @@ describe('SensitiveString regular-expression operations', () => {
       const value = new SensitiveString(CANARY, 'credential');
 
       expect(() => value.matchAll(/CANARY/)).toThrowError(
-        new TypeError('SensitiveString.matchAll requires a global regular expression')
+        new TypeError('matchAll requires a global regular expression')
       );
     });
   });

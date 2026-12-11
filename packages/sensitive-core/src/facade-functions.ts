@@ -53,6 +53,11 @@ import {
   type ClassifiedWrapOptions,
   type SensitiveFieldConfig,
 } from '@platform-sec/sensitive-string-lite/wrap';
+import { registerLibraryFile } from '@platform-sec/sensitive-string-lite/dev-mode';
+
+// These run between the caller and the class, so a stack development mode
+// captures drops their frames along with the class's.
+registerLibraryFile();
 
 // Template literals
 

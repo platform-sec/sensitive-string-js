@@ -16,9 +16,14 @@ import {
   getPolicy,
   registerPolicy,
   resetPolicies,
+  fromWorkerPayload,
   SensitiveString,
+  st,
+  toWorkerPayload,
+  unwrapSensitiveByPath,
   withDevMode,
   withRevealContext,
+  wrapSensitiveByPath,
   type RevealContext,
   type RevealDetails,
   type SensitivityClass,
@@ -26,6 +31,14 @@ import {
 } from '../index.js';
 import { createSensitive } from '@platform-sec/sensitive-string-lite';
 import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
+import { revocationKind, revoke } from '@platform-sec/sensitive-string-lite/revocation';
+import { renew, ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { templateFor } from '@platform-sec/sensitive-string-lite/template';
+import { wrapFor } from '@platform-sec/sensitive-string-lite/wrap';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
+import { toWorkerPayload as toWorkerPayloadExplicit } from '../../../sensitive-lite/src/worker.js';
+import { unwrapSensitiveByPath as unwrapExplicit } from '../../../sensitive-lite/src/wrap.js';
 import * as hashing from '../../../sensitive-lite/src/hashing.js';
 import * as masking from '../../../sensitive-lite/src/masking.js';
 import * as regex from '../../../sensitive-lite/src/regex.js';
@@ -469,5 +482,152 @@ describe("a value's policy is its binding's, whatever is written on it", () => {
       deriveSensitiveString('derived', 'bogus' as SensitivityClass, 'r', [value])
     ).toThrow("No policy registered for sensitivity class 'bogus'");
     expect(deriveSensitiveString('derived', 'sensitive', 'r', [value]).klass).toBe('sensitive');
+  });
+});
+
+describe('a refusal names the function or member called, not SensitiveString', () => {
+  // A class from createSensitive() has no member `mask`, so a message naming
+  // `SensitiveString.mask` would send its caller to an API it does not have.
+  const Plain = createSensitive({ kinds: [revocationKind, ttlKind] });
+  const Sealed = createSensitive({ storage: sealedStorage });
+  const value = (): Sensitive<'credential'> =>
+    new Plain(CANARY, 'credential', 'ops', {
+      guards: [ttlGuard({ ttl: 60_000, allowRenewal: true })],
+    });
+  const bad = <T>(input: unknown): T => input as T;
+
+  it.each([
+    [
+      'mask',
+      () => masking.mask(new Plain(CANARY, 'sensitive'), { maskChar: 'ab' }, undefined),
+      /^mask: maskChar/,
+    ],
+    ['hash', () => hashing.hash(value(), bad('md0'), {}, undefined), /^hash: unknown algorithm/],
+    ['hmac', () => hashing.hmac(value(), 'sha256', bad(7), {}, undefined), /^hmac: key/],
+    ['split', () => strings.split(value(), bad(7), undefined, undefined), /^split requires/],
+    ['replaceAll', () => strings.replaceAll(value(), /x/, '', undefined), /^replaceAll requires/],
+    ['matchAll', () => regex.matchAll(value(), /x/, undefined), /^matchAll requires/],
+    ['test', () => regex.test(value(), bad('x'), undefined), /^test requires/],
+    ['revoke', () => revoke(value(), bad(7), undefined), /^revoke: reason/],
+    ['renew', () => renew(value(), -1, {}, undefined), /^renew: additionalTtl/],
+    [
+      'equals',
+      () =>
+        new Sealed(CANARY, 'credential', 'ops', { sealed: true }).equals(
+          bad(Buffer.from(CANARY)),
+          undefined
+        ),
+      /^equals expects/,
+    ],
+    ['fromBuffer', () => Plain.fromBuffer(bad('x'), 'credential'), /^fromBuffer expects/],
+  ])('%s', (_name, call, message) => {
+    let thrown: unknown;
+    try {
+      call();
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect((thrown as Error).message).toMatch(message);
+    expect((thrown as Error).message).not.toContain('SensitiveString');
+    expect((thrown as Error).message).not.toContain(CANARY);
+  });
+
+  it('names the member the same way on a SensitiveString', () => {
+    const facade = new SensitiveString(CANARY, 'sensitive', 'ops');
+
+    expect(() => facade.mask({ maskChar: 'ab' })).toThrow(/^mask: maskChar/);
+    expect(() => facade.matchAll(/x/)).toThrow(/^matchAll requires/);
+  });
+});
+
+describe('development mode names the caller of a builder, not the builder', () => {
+  // A builder sits between the caller and the class: the template tags, the
+  // wrap and unwrap helpers, the worker handoff. Each registers as a library
+  // file, or its frame would be the first one development mode shows.
+  const LIBRARY = [
+    'template.ts',
+    'wrap.ts',
+    'worker.ts',
+    'facade-functions.ts',
+    'facade.ts',
+    'sensitive-string.ts',
+    'observer.ts',
+    'dev-mode.ts',
+  ];
+  const Bound = createSensitive({ observers: [devModeObserver] });
+  const firstFrame = (stack: string | undefined): string => (stack ?? '').split('\n')[0] ?? '';
+  const ctx: RevealContext = { name: 'builders' };
+  const expectCaller = (frame: string): void => {
+    expect(frame).toContain('operations.test.ts');
+    for (const file of LIBRARY) {
+      expect(frame).not.toContain(file);
+    }
+  };
+
+  it.each<[string, () => Value]>([
+    ['st', () => st`a${new SensitiveString(CANARY, 'sensitive')}`],
+    [
+      'templateFor(cls)',
+      () => templateFor(Bound)({ ctx: undefined })`a${new Bound(CANARY, 'sensitive')}`,
+    ],
+    [
+      'wrapSensitiveByPath',
+      () => wrapSensitiveByPath({ a: CANARY }, { a: 'sensitive' }).a as unknown as Value,
+    ],
+    [
+      'wrapFor(cls).wrapSensitiveByPath',
+      () =>
+        wrapFor(Bound).wrapSensitiveByPath({ a: CANARY }, { a: 'sensitive' }).a as unknown as Value,
+    ],
+    [
+      'fromWorkerPayload',
+      () =>
+        fromWorkerPayload<{ a: SensitiveString }>(
+          toWorkerPayload({ a: new SensitiveString(CANARY, 'sensitive') }, { context: ctx })
+        ).values.a,
+    ],
+    [
+      'workerFor(cls).fromWorkerPayload',
+      () =>
+        workerFor(Bound).fromWorkerPayload<{ a: Value }>(
+          toWorkerPayloadExplicit({ a: new Bound(CANARY, 'sensitive') }, { context: ctx })
+        ).values.a,
+    ],
+  ])('the creation stack of a value from %s', (_name, build) => {
+    withDevMode({ enabled: true, captureCreationStack: true }, () => {
+      expectCaller(firstFrame(devInfo(build())?.creationStack));
+    });
+  });
+
+  it.each<[string, () => Value, (value: Value) => unknown]>([
+    [
+      'unwrapSensitiveByPath',
+      () => new SensitiveString(CANARY, 'sensitive'),
+      (value) => unwrapSensitiveByPath({ a: value }, { a: 'sensitive' }, ctx),
+    ],
+    [
+      'the explicit unwrapSensitiveByPath',
+      () => new Bound(CANARY, 'sensitive'),
+      (value) => unwrapExplicit({ a: value }, { a: 'sensitive' }, ctx),
+    ],
+    [
+      'toWorkerPayload',
+      () => new SensitiveString(CANARY, 'sensitive'),
+      (value) => toWorkerPayload({ a: value as SensitiveString }, { context: ctx }),
+    ],
+    [
+      'the explicit toWorkerPayload',
+      () => new Bound(CANARY, 'sensitive'),
+      (value) => toWorkerPayloadExplicit({ a: value }, { context: ctx }),
+    ],
+  ])('the reveal stack of a read by %s', (_name, make, read) => {
+    withDevMode({ enabled: true, captureStackTraces: true }, () => {
+      const value = make();
+
+      read(value);
+
+      expectCaller(firstFrame(devInfo(value)?.lastRevealStack));
+    });
   });
 });

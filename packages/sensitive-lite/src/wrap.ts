@@ -3,6 +3,11 @@ import type { SensitivityClass, RevealContext, SensitiveStringOptions } from './
 import { assignOwn } from './own-property.js';
 import { compileClassification } from './classification.js';
 import type { ClassificationSpec, CompiledClassification, FieldClass } from './classification.js';
+import { registerLibraryFile } from './library-files.js';
+
+// These run between the caller and the class, so a stack development mode
+// captures drops their frames along with the class's.
+registerLibraryFile();
 
 /** Class, optional audit label, and optional lifetime for one configured field path. */
 export interface SensitiveFieldOptions {

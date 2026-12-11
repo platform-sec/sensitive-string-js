@@ -15,3 +15,7 @@ imported. It reads no ambient reveal context and no policy registry unless a cla
 with every context optional, and it now declares the lite package as a peer dependency. Its root
 exports every name it exported before. The base class, the factory, the guard API and the kinds are
 imported from the lite package. The two are versioned together.
+
+An error from an operation names the operation as it is called (`mask: ...`, `matchAll requires ...`)
+rather than `SensitiveString.mask`, since a class of one's own has no such member. Development mode's
+stacks skip the template tags, the wrap helpers and the worker handoff as they skip the class.

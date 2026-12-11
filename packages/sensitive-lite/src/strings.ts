@@ -302,7 +302,7 @@ export function split<C extends SensitivityClass>(
   ctx: RevealContext | undefined
 ): Sensitive<C>[] {
   const safeSeparator =
-    typeof separator === 'string' ? separator : snapshotRegExp(separator, 'SensitiveString.split');
+    typeof separator === 'string' ? separator : snapshotRegExp(separator, 'split');
   return readExposed(value, ctx)
     .split(safeSeparator, limit)
     .map((part) => derivePart(value, part));
@@ -331,9 +331,7 @@ export function replace<C extends SensitivityClass>(
   }
 
   const safeSearchValue =
-    typeof searchValue === 'string'
-      ? searchValue
-      : snapshotRegExp(searchValue, 'SensitiveString.replace');
+    typeof searchValue === 'string' ? searchValue : snapshotRegExp(searchValue, 'replace');
   return transform(value, (raw) => raw.replace(safeSearchValue, replaceValue), ctx);
 }
 
@@ -359,12 +357,10 @@ export function replaceAll<C extends SensitivityClass>(
   }
 
   const safeSearchValue =
-    typeof searchValue === 'string'
-      ? searchValue
-      : snapshotRegExp(searchValue, 'SensitiveString.replaceAll');
+    typeof searchValue === 'string' ? searchValue : snapshotRegExp(searchValue, 'replaceAll');
 
   if (safeSearchValue instanceof RegExp && !safeSearchValue.global) {
-    throw new TypeError('SensitiveString.replaceAll requires a global regular expression');
+    throw new TypeError('replaceAll requires a global regular expression');
   }
 
   return transform(value, (raw) => raw.replaceAll(safeSearchValue, replaceValue), ctx);

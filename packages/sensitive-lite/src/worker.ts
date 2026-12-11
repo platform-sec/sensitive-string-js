@@ -44,6 +44,11 @@ import type {
   SerializedSensitiveString,
   WorkerHandoffAuditDetails,
 } from './types.js';
+import { registerLibraryFile } from './library-files.js';
+
+// These run between the caller and the class, so a stack development mode
+// captures drops their frames along with the class's.
+registerLibraryFile();
 
 /**
  * The marker a payload carries.

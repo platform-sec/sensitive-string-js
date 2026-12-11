@@ -97,7 +97,7 @@ function describeType(value: unknown): string {
 function requireAlgorithm(algorithm: unknown, operation: 'hash' | 'hmac'): HashAlgorithm {
   if (typeof algorithm !== 'string') {
     throw new TypeError(
-      `SensitiveString.${operation}: algorithm must be a string, received ${describeType(algorithm)}`
+      `${operation}: algorithm must be a string, received ${describeType(algorithm)}`
     );
   }
 
@@ -106,14 +106,14 @@ function requireAlgorithm(algorithm: unknown, operation: 'hash' | 'hmac'): HashA
 
   if (broken !== undefined) {
     throw new Error(
-      `SensitiveString.${operation}: '${algorithm}' is not available because ${broken}; ` +
+      `${operation}: '${algorithm}' is not available because ${broken}; ` +
         `use one of ${ALLOWED_ALGORITHMS.join(', ')}`
     );
   }
 
   if (!ALLOWED_ALGORITHM_SET.has(normalized)) {
     throw new TypeError(
-      `SensitiveString.${operation}: unknown algorithm '${algorithm}'; ` +
+      `${operation}: unknown algorithm '${algorithm}'; ` +
         `use one of ${ALLOWED_ALGORITHMS.join(', ')}`
     );
   }
@@ -122,7 +122,7 @@ function requireAlgorithm(algorithm: unknown, operation: 'hash' | 'hmac'): HashA
 
   if (!isAvailable(known)) {
     throw new Error(
-      `SensitiveString.${operation}: '${known}' is not available in this Node build's crypto ` +
+      `${operation}: '${known}' is not available in this Node build's crypto ` +
         'provider, which a FIPS build is the usual reason for'
     );
   }
@@ -137,7 +137,7 @@ function requireEncoding(encoding: unknown, operation: 'hash' | 'hmac'): HashEnc
 
   if (typeof encoding !== 'string' || !ALLOWED_ENCODING_SET.has(encoding)) {
     throw new TypeError(
-      `SensitiveString.${operation}: encoding must be one of ${ALLOWED_ENCODINGS.join(', ')}, ` +
+      `${operation}: encoding must be one of ${ALLOWED_ENCODINGS.join(', ')}, ` +
         `received ${typeof encoding === 'string' ? `'${encoding}'` : describeType(encoding)}`
     );
   }
@@ -166,13 +166,13 @@ function requireSalt(salt: unknown): Uint8Array | undefined {
 
   if (bytes === undefined) {
     throw new TypeError(
-      `SensitiveString.hash: salt must be a string or a Uint8Array, received ${describeType(salt)}`
+      `hash: salt must be a string or a Uint8Array, received ${describeType(salt)}`
     );
   }
 
   if (bytes.length === 0) {
     throw new RangeError(
-      'SensitiveString.hash: salt must not be empty; a zero-length salt is the unsalted digest ' +
+      'hash: salt must not be empty; a zero-length salt is the unsalted digest ' +
         'under another name'
     );
   }
@@ -194,7 +194,7 @@ export function planHash(
 ): HashPlan {
   if (options === null || typeof options !== 'object') {
     throw new TypeError(
-      `SensitiveString.${operation}: options must be an object, received ${describeType(options)}`
+      `${operation}: options must be an object, received ${describeType(options)}`
     );
   }
 
@@ -207,9 +207,7 @@ export function planHash(
   // An HMAC takes a key, not a salt. Silently ignoring one would leave a caller
   // believing a keyed digest was also salted.
   if (operation === 'hmac' && (options as HashOptions).salt !== undefined) {
-    throw new Error(
-      'SensitiveString.hmac: salt does not apply to a keyed digest; the key is what separates it'
-    );
+    throw new Error('hmac: salt does not apply to a keyed digest; the key is what separates it');
   }
 
   return {
@@ -241,7 +239,7 @@ export function requireHmacKey(key: unknown): Uint8Array {
 
   if (bytes === undefined) {
     throw new TypeError(
-      'SensitiveString.hmac: key must be a string, a Uint8Array, or a SensitiveString, ' +
+      'hmac: key must be a string, a Uint8Array, or a sensitive value, ' +
         `received ${describeType(key)}`
     );
   }
@@ -250,7 +248,7 @@ export function requireHmacKey(key: unknown): Uint8Array {
     // The length is metadata about the key rather than the key, so naming it is
     // safe and it is the one thing that tells the caller what to fix.
     throw new RangeError(
-      `SensitiveString.hmac: key must be at least ${MIN_DERIVATION_KEY_BYTES} bytes, received ` +
+      `hmac: key must be at least ${MIN_DERIVATION_KEY_BYTES} bytes, received ` +
         `${bytes.length}; 32 bytes from randomBytes or a secrets manager is the recommendation`
     );
   }

@@ -163,7 +163,7 @@ describe('SensitiveString regular-expression security', () => {
     );
 
     expect(() => source.replaceAll(/CANARY/, 'SAFE', { name: 'replace-all', auditReveal })).toThrow(
-      'SensitiveString.replaceAll requires a global regular expression'
+      'replaceAll requires a global regular expression'
     );
     expect(checkRevealAllowed).not.toHaveBeenCalled();
     expect(auditReveal).not.toHaveBeenCalled();
@@ -187,7 +187,7 @@ describe('SensitiveString regular-expression security', () => {
     );
 
     expect(() => unsafeSource.match('CANARY', { name: 'regex', auditReveal })).toThrow(
-      'SensitiveString.match requires a regular expression'
+      'match requires a regular expression'
     );
     expect(checkRevealAllowed).not.toHaveBeenCalled();
     expect(auditReveal).not.toHaveBeenCalled();

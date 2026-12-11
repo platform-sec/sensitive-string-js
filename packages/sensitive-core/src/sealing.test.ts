@@ -556,7 +556,7 @@ describe('equals', () => {
     }
 
     expect(thrown).toBeInstanceOf(TypeError);
-    expect((thrown as Error).message).toMatch(/string or a SensitiveString/);
+    expect((thrown as Error).message).toMatch(/string or a sensitive value/);
     expect((thrown as Error).message).not.toContain(CANARY);
   });
 

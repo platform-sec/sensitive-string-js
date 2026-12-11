@@ -934,7 +934,7 @@ export function revoke(
   reason: string,
   ctx: RevealContext | undefined
 ): void {
-  const why = requireReason(reason, 'SensitiveString.revoke');
+  const why = requireReason(reason, 'revoke');
   const record = revokeCells(cellsOfValue(value), why, 'instance');
 
   if (record === undefined) {

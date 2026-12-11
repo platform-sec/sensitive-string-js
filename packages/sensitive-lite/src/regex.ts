@@ -39,7 +39,7 @@ export function test(
   pattern: RegExp,
   ctx: RevealContext | undefined
 ): boolean {
-  const regex = snapshotRegExp(pattern, 'SensitiveString.test');
+  const regex = snapshotRegExp(pattern, 'test');
   return regex.test(readPartialQuery(value, ctx));
 }
 
@@ -57,7 +57,7 @@ export function search(
   pattern: RegExp,
   ctx: RevealContext | undefined
 ): number {
-  const regex = snapshotRegExp(pattern, 'SensitiveString.search');
+  const regex = snapshotRegExp(pattern, 'search');
   return readPartialQuery(value, ctx).search(regex);
 }
 
@@ -75,7 +75,7 @@ export function match<C extends SensitivityClass>(
   pattern: RegExp,
   ctx: RevealContext | undefined
 ): Sensitive<C>[] | null {
-  const regex = snapshotRegExp(pattern, 'SensitiveString.match');
+  const regex = snapshotRegExp(pattern, 'match');
   const matches = readExposed(value, ctx).match(regex);
 
   if (matches === null) {
@@ -103,7 +103,7 @@ export function matchGroups<C extends SensitivityClass>(
   pattern: RegExp,
   ctx: RevealContext | undefined
 ): Record<string, Sensitive<C>> | null {
-  const regex = snapshotRegExp(pattern, 'SensitiveString.matchGroups');
+  const regex = snapshotRegExp(pattern, 'matchGroups');
   const found = regex.exec(readExposed(value, ctx));
 
   if (found === null) {
@@ -145,10 +145,10 @@ export function matchAll<C extends SensitivityClass>(
   pattern: RegExp,
   ctx: RevealContext | undefined
 ): IterableIterator<Sensitive<C>[]> {
-  const regex = snapshotRegExp(pattern, 'SensitiveString.matchAll');
+  const regex = snapshotRegExp(pattern, 'matchAll');
 
   if (!regex.global) {
-    throw new TypeError('SensitiveString.matchAll requires a global regular expression');
+    throw new TypeError('matchAll requires a global regular expression');
   }
 
   const matches = readExposed(value, ctx).matchAll(regex);

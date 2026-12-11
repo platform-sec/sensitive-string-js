@@ -1798,8 +1798,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         // `createHmac` refuses it. A comparison that answers at all for a
         // comparand nobody meant to pass is the wrong outcome for this method.
         throw new TypeError(
-          `SensitiveString.equals expects a string or a SensitiveString; ` +
-            `received ${describeNonString(other)}`
+          `equals expects a string or a sensitive value; ` + `received ${describeNonString(other)}`
         );
       }
 
@@ -2060,14 +2059,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     options?: SensitiveStringOptions
   ): Sensitive<C> {
     if (!Buffer.isBuffer(bytes)) {
-      throw new TypeError(
-        `SensitiveString.fromBuffer expects a Buffer; received ${describeNonString(bytes)}`
-      );
+      throw new TypeError(`fromBuffer expects a Buffer; received ${describeNonString(bytes)}`);
     }
 
     if (options?.sealed === false) {
       throw new TypeError(
-        'SensitiveString.fromBuffer always seals; pass the value to the constructor ' +
+        'fromBuffer always seals; pass the value to the constructor ' +
           'instead of asking for { sealed: false }'
       );
     }
@@ -2077,7 +2074,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     if (storage === undefined) {
       throw new TypeError(
-        'SensitiveString.fromBuffer: this class cannot seal a value; give createSensitive() ' +
+        'fromBuffer: this class cannot seal a value; give createSensitive() ' +
           '{ storage: sealedStorage }'
       );
     }

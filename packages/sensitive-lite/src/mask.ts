@@ -412,13 +412,11 @@ function requireCount(value: unknown, name: string, fallback: number): number {
   }
 
   if (typeof value !== 'number') {
-    throw new TypeError(
-      `SensitiveString.mask: ${name} must be a number, received ${describeType(value)}`
-    );
+    throw new TypeError(`mask: ${name} must be a number, received ${describeType(value)}`);
   }
 
   if (!Number.isInteger(value) || value < 0) {
-    throw new RangeError(`SensitiveString.mask: ${name} must be a non-negative integer`);
+    throw new RangeError(`mask: ${name} must be a non-negative integer`);
   }
 
   return value;
@@ -430,9 +428,7 @@ function requireMaskChar(value: unknown): string {
   }
 
   if (typeof value !== 'string') {
-    throw new TypeError(
-      `SensitiveString.mask: maskChar must be a string, received ${describeType(value)}`
-    );
+    throw new TypeError(`mask: maskChar must be a string, received ${describeType(value)}`);
   }
 
   // Code points, not UTF-16 units, so an emoji is one character and a surrogate
@@ -440,9 +436,7 @@ function requireMaskChar(value: unknown): string {
   const length = [...value].length;
 
   if (length !== 1) {
-    throw new RangeError(
-      `SensitiveString.mask: maskChar must be exactly one character, received ${length}`
-    );
+    throw new RangeError(`mask: maskChar must be exactly one character, received ${length}`);
   }
 
   return value;
@@ -460,7 +454,7 @@ function requireStrategy(value: unknown): MaskStrategy | undefined {
     const received = typeof value === 'string' ? `'${value}'` : describeType(value);
 
     throw new TypeError(
-      `SensitiveString.mask: strategy ${received} is not a masking strategy; expected ` +
+      `mask: strategy ${received} is not a masking strategy; expected ` +
         STRATEGY_NAMES.map((name) => `'${name}'`).join(', ')
     );
   }
@@ -488,7 +482,7 @@ export function planMask(options: MaskOptions, klass: SensitivityClass): MaskPla
 
   if (minMasked < floor) {
     throw new RangeError(
-      `SensitiveString.mask: minMasked ${minMasked} is below the floor of ${floor} for ` +
+      `mask: minMasked ${minMasked} is below the floor of ${floor} for ` +
         `sensitivity class '${klass}'; the floor may be raised but not lowered`
     );
   }
@@ -499,28 +493,24 @@ export function planMask(options: MaskOptions, klass: SensitivityClass): MaskPla
     strategy !== undefined &&
     (options.showFirst !== undefined || options.showLast !== undefined)
   ) {
-    throw new Error(
-      `SensitiveString.mask: showFirst and showLast do not apply to strategy '${strategy}'`
-    );
+    throw new Error(`mask: showFirst and showLast do not apply to strategy '${strategy}'`);
   }
 
   if (options.customStrategy !== undefined && typeof options.customStrategy !== 'function') {
     throw new TypeError(
-      `SensitiveString.mask: customStrategy must be a function, received ${describeType(
-        options.customStrategy
-      )}`
+      `mask: customStrategy must be a function, received ${describeType(options.customStrategy)}`
     );
   }
 
   if (options.customStrategy !== undefined && strategy !== 'custom') {
     throw new Error(
-      "SensitiveString.mask: customStrategy requires strategy: 'custom'; it receives the raw " +
+      "mask: customStrategy requires strategy: 'custom'; it receives the raw " +
         'value, so it may not be supplied to a built-in strategy'
     );
   }
 
   if (strategy === 'custom' && options.customStrategy === undefined) {
-    throw new Error("SensitiveString.mask: strategy 'custom' requires customStrategy");
+    throw new Error("mask: strategy 'custom' requires customStrategy");
   }
 
   return {
@@ -562,12 +552,12 @@ function runCustomStrategy(value: string, customStrategy: (value: string) => str
 
   if (typeof masked !== 'string') {
     throw new TypeError(
-      `SensitiveString.mask: customStrategy must return a string, received ${describeType(masked)}`
+      `mask: customStrategy must return a string, received ${describeType(masked)}`
     );
   }
 
   if (masked === value) {
-    throw new Error('SensitiveString.mask: customStrategy returned the value unmasked');
+    throw new Error('mask: customStrategy returned the value unmasked');
   }
 
   return masked;
@@ -591,7 +581,7 @@ export function applyMask(
     // planMask rejects 'custom' without a formatter, so reaching this is a bug
     // in the package rather than a caller mistake.
     if (customStrategy === undefined) {
-      throw new Error("SensitiveString.mask: strategy 'custom' requires customStrategy");
+      throw new Error("mask: strategy 'custom' requires customStrategy");
     }
 
     // A formatter is handed the raw value, so its output cannot be measured

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An error thrown by an operation names the operation as it is called, `mask: maskChar must be a
+  string` or `matchAll requires a global regular expression`, where it named
+  `SensitiveString.mask` and the rest. The operations are functions of a value in the lite package,
+  and a class of one's own has no such member. The same holds for `equals`, `fromBuffer`, `renew`
+  and `revoke`. A message that called a comparand or key "a SensitiveString" now says "a sensitive
+  value". The errors' types are unchanged.
+- Development mode drops the frames of the template tags, the wrap and unwrap helpers and the worker
+  handoff from a captured stack, as it drops the class's own, so a value built or read through one of
+  them shows the caller's frame first rather than the helper's.
+
 - `SensitiveString.deserialize()` refuses a payload field it does not know, with
   `UnknownWireFieldError`, where it used to ignore one. Every field the class reads now belongs to one
   of the package's guard kinds, and a field none of them owns is a constraint the sender meant that

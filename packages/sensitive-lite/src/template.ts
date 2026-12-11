@@ -9,6 +9,11 @@ import {
   type PolicySource,
 } from './sensitive-string.js';
 import { defaultCombineClasses } from './default-policies.js';
+import { registerLibraryFile } from './library-files.js';
+
+// These run between the caller and the class, so a stack development mode
+// captures drops their frames along with the class's.
+registerLibraryFile();
 
 /**
  * `instanceof SensitiveString` narrows to `SensitiveString<any>`, because the

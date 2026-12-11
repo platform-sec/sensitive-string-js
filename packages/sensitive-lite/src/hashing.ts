@@ -52,7 +52,7 @@ function requireHashingAllowed(
   if (livePolicyOf(value).advisory?.allowHash === false) {
     const label = value.label !== undefined ? ` (${value.label})` : '';
     throw new Error(
-      `SensitiveString.${operation}: hashing is not allowed for sensitivity class ` +
+      `${operation}: hashing is not allowed for sensitivity class ` +
         `'${value.klass}'${label}; its policy sets advisory.allowHash: false`
     );
   }
