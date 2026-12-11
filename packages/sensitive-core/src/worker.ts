@@ -35,7 +35,7 @@ import {
   type PolicySource,
 } from './sensitive-string.js';
 import { SensitiveString } from './facade.js';
-import { ExpiredSensitiveValueError } from './ttl.js';
+import { expiresAt, ExpiredSensitiveValueError, isExpired } from './ttl.js';
 import type {
   RevealContext,
   SensitiveStringOptions,
@@ -1164,8 +1164,8 @@ function receive<T extends SensitiveValues<T>>(
     // A value with milliseconds left when the payload was built can be dead
     // by the time a thread has started. Refused here, where the cause is
     // visible, rather than handed back to throw from inside application code.
-    if (value.isExpired()) {
-      const deadline = value.expiresAt ?? new Date(NaN);
+    if (isExpired(value)) {
+      const deadline = expiresAt(value) ?? new Date(NaN);
 
       if (options.keepPayload !== true) {
         consume(container, values);

@@ -7,7 +7,6 @@ import type {
   HashAlgorithm,
   HashOptions,
   HmacOptions,
-  RenewalOptions,
   RevealContext,
   RevealDetails,
 } from './types.js';
@@ -27,15 +26,7 @@ import {
   requireHmacKey,
 } from './hash.js';
 import { devMode, readDevInfo, recordCreation, recordReveal, type DevInfo } from './dev-mode.js';
-import {
-  ExpiredSensitiveValueError,
-  expiredDeadline,
-  planExpiry,
-  planRenewal,
-  renewAuditDetails,
-  RenewalNotAllowedError,
-  type ExpiryState,
-} from './ttl.js';
+import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpecs } from './ttl.js';
 import {
   budgetKind,
   budgetSpecs,
@@ -95,6 +86,7 @@ import {
   type GuardEntry,
   type GuardSlot,
   type ResolvedGuard,
+  type GuardHooks,
 } from './guard.js';
 import {
   notifyRedaction,
@@ -215,7 +207,6 @@ type RawValueAccess = 'safe' | 'compare' | 'expose';
  */
 interface SensitiveStringState {
   readonly options: SensitiveStringOptions;
-  readonly expiry: ExpiryState;
   /**
    * Exposures charged against this value. Monotonic, counted whether or not
    * the value limits them, so `revealCount` answers for every value.
@@ -301,7 +292,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
-  kinds: compileKinds([environmentKind, destinationKind, releaseKind, budgetKind]),
+  kinds: compileKinds([environmentKind, destinationKind, ttlKind, releaseKind, budgetKind]),
   refuseUnknownFields: false,
 });
 
@@ -480,6 +471,23 @@ export let renewGuard: (
   ctx: RevealContext | undefined
 ) => void;
 
+/**
+ * Renew through the guard of `kind` the value owns, in `renew()`'s order:
+ * refuse a cleared value, then a derivative, then run every guard's `'renew'`
+ * check, then throw `missing(label)` when the value owns no guard of the kind,
+ * then the guard's plan, the policy, the audit hook and the renewal. Assigned
+ * from the class's static block.
+ *
+ * @internal
+ */
+export let renewOwned: (
+  value: Sensitive<SensitivityClass>,
+  kind: string,
+  request: unknown,
+  ctx: RevealContext | undefined,
+  missing: (label: string | undefined) => Error
+) => void;
+
 /** A value's guards, in gate order, each marked with whether the value owns it. */
 export let guardsOf: (value: Sensitive<SensitivityClass>) => readonly GuardEntry[];
 
@@ -506,33 +514,6 @@ export let policyOf: (value: Sensitive<SensitivityClass>) => Readonly<Sensitivit
  * const raw = apiKey.reveal({ name: 'api-call', reason: 'authenticating' });
  * ```
  */
-/**
- * ISO 8601 renderings of deadlines, memoized.
- *
- * `serialize()` formatted one on every call, which cost more than the rest of
- * the method put together. A deadline is a plain number that already travels
- * on the wire in this form, so nothing secret is held here. Keyed by the
- * deadline itself, so a renewal misses and re-renders on its own.
- */
-const isoDeadlines = new Map<number, string>();
-
-function isoDeadline(deadline: number): string {
-  let iso = isoDeadlines.get(deadline);
-
-  if (iso === undefined) {
-    iso = new Date(deadline).toISOString();
-
-    // A service with many distinct deadlines must not grow this without bound.
-    if (isoDeadlines.size >= 256) {
-      isoDeadlines.clear();
-    }
-
-    isoDeadlines.set(deadline, iso);
-  }
-
-  return iso;
-}
-
 export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   /**
    * The raw value, when this instance is not sealed. Using ES2022 #private for
@@ -696,13 +677,15 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       return;
     }
 
+    // The guards first: the expiry options were checked ahead of the
+    // revocation registry before the expiry became a guard.
+    const guards = Sensitive.#createGuards(this.#binding, options, klass, label);
     const state: SensitiveStringState = {
       options: options ?? {},
-      expiry: planExpiry(options, klass, this.#binding.policyFor(klass)),
       reveals: 0,
       revocation: planRevocation(options, label),
       clearedAt: undefined,
-      guards: Sensitive.#createGuards(this.#binding, options, klass),
+      guards,
     };
 
     this.#own = state;
@@ -724,12 +707,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   static #createGuards(
     binding: PolicySource,
     options: SensitiveStringOptions | undefined,
-    klass: SensitivityClass
+    klass: SensitivityClass,
+    label: string | undefined
   ): readonly Guard[] {
     const builtin: readonly GuardSpec[] =
       options === undefined
         ? []
         : [
+            ...ttlSpecs(options),
             ...budgetSpecs(options),
             ...environmentSpecs(options),
             ...destinationSpecs(options),
@@ -749,11 +734,13 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
             : given;
 
     const { kinds } = binding;
+    const policy = binding.policyFor(klass);
 
     return createGuards(
       kinds.size === 0 || !kindsShape(kinds)
         ? specs
-        : shapeSpecs(kinds, specs, binding.policyFor(klass) as BoundPolicy, klass)
+        : shapeSpecs(kinds, specs, policy as BoundPolicy, klass),
+      { klass, policy, label }
     );
   }
 
@@ -863,66 +850,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * The earliest deadline among the values this one was built from, or
-   * undefined when none of them expires.
-   *
-   * Private on purpose: `serialize()` puts this on the wire, so it must not read
-   * an `expiresAt` getter that a subclass could override.
-   */
-  #earliestDeadline(): number | undefined {
-    let earliest: number | undefined;
-
-    for (const state of this.#states) {
-      const { deadline } = state.expiry;
-
-      if (deadline !== undefined && (earliest === undefined || deadline < earliest)) {
-        earliest = deadline;
-      }
-    }
-
-    return earliest;
-  }
-
-  /**
-   * The earliest deadline this value has passed, or undefined while it is live.
-   *
-   * Private on purpose: the gate must not route its decision through the public
-   * `isExpired()`, which a subclass could override to lift it.
-   */
-  #expiredDeadline(notify: boolean): number | undefined {
-    // Read at most once, and only when a state can actually expire. An
-    // unconditional read cost more than the rest of the gate put together on a
-    // value with no deadline, which is most of them.
-    let now = -1;
-    let earliest: number | undefined;
-
-    // Every source state is checked rather than only the first match, so a
-    // derivative of two expiring values fires both onExpire callbacks.
-    for (const state of this.#states) {
-      if (state.expiry.deadline === undefined) {
-        continue;
-      }
-
-      if (now < 0) {
-        now = Date.now();
-      }
-
-      const deadline = expiredDeadline(state.expiry, now, notify);
-
-      if (deadline !== undefined && (earliest === undefined || deadline < earliest)) {
-        earliest = deadline;
-      }
-    }
-
-    return earliest;
-  }
-
-  /**
    * The earliest clear affecting this value: its own, or one that destroyed a
    * value it was derived from.
    *
-   * Mirrors `#earliestDeadline`, and private for the same reason: the gate must
-   * not route its decision through a public `isCleared` that a subclass could
+   * Private for the reason the gate's checks are: the gate must not route its decision through a public `isCleared` that a subclass could
    * override. Reporting the earliest rather than the most recent means an error
    * says when the value stopped being usable rather than when the last clear in
    * its lineage happened to run.
@@ -1095,12 +1026,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     // Before authorization and before the audit hook: a denied read is not a
-    // reveal, and must not be logged as one.
-    const expired = this.#expiredDeadline(true);
-    if (expired !== undefined) {
-      throw new ExpiredSensitiveValueError(new Date(expired), new Date(), this.label);
-    }
-
+    // reveal, and must not be logged as one. The `ttl` guards run first in the
+    // slot, all of a value's deadlines at once: the earliest that has passed is
+    // reported, and every expired source's `onExpire` fires.
     if (slots & SLOT_BIT.expired) {
       checkSlot(guards, 'expired', access, guardCtx, this.label);
     }
@@ -1334,6 +1262,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     renewGuard = (value, guard, request, ctx) => {
       value.#renewGuard(guard, request, ctx);
     };
+    renewOwned = (value, kind, request, ctx, missing) => {
+      value.#renewOwned(kind, request, ctx, missing);
+    };
     guardsOf = (value) => {
       const own = value.#own?.guards ?? [];
       return Object.freeze(
@@ -1377,8 +1308,54 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     const effectiveCtx = ctx ?? getCurrentRevealContext();
     this.#checkRenewal(effectiveCtx ?? undefined);
+    this.#planAndRenew(guard, hooks, request, effectiveCtx);
+  }
 
-    const plan = hooks.planRenewal(request);
+  /** `renewOwned()`; see there. */
+  #renewOwned(
+    kind: string,
+    request: unknown,
+    ctx: RevealContext | undefined,
+    missing: (label: string | undefined) => Error
+  ): void {
+    // Renewal reads nothing, so it does not route through the gate, and
+    // without this a value that no longer exists would still have its deadline
+    // moved. Ahead of the ownership check as well, and ahead of everything
+    // else here for the same reason the gate puts it first: whatever else is
+    // true of a destroyed value, extending its life is not a thing to report
+    // success for.
+    this.#refuseIfCleared();
+
+    const own = this.#own;
+
+    if (own === undefined) {
+      throw new RenewalNotAllowedError('derived', this.label);
+    }
+
+    const effectiveCtx = ctx ?? getCurrentRevealContext();
+    this.#checkRenewal(effectiveCtx ?? undefined);
+
+    const guard = own.guards.find((candidate) => candidate.kind === kind);
+    const hooks = guard === undefined ? undefined : hooksFor(guard);
+
+    if (guard === undefined || hooks?.planRenewal === undefined) {
+      throw missing(this.label);
+    }
+
+    this.#planAndRenew(guard, hooks, request, effectiveCtx);
+  }
+
+  /**
+   * The guard's plan, then the policy and the audit hook, then the renewal:
+   * a refused plan is never audited, and a sink that throws stops it.
+   */
+  #planAndRenew(
+    guard: Guard,
+    hooks: GuardHooks,
+    request: unknown,
+    effectiveCtx: RevealContext | null
+  ): void {
+    const plan = hooks.planRenewal!(request);
 
     if (typeof plan !== 'object' || plan === null || typeof plan.commit !== 'function') {
       throw new TypeError(
@@ -1491,7 +1468,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // would not.
     const cleared = this.#clearedFlag() !== undefined ? ' CLEARED' : '';
     const revoked = observedRevocation(this.#states) !== undefined ? ' REVOKED' : '';
-    const expired = this.#expiredDeadline(false) !== undefined ? ' EXPIRED' : '';
+    const expired = isPastDeadline(deadlinesOf(this.#guards.map(({ handle }) => handle)))
+      ? ' EXPIRED'
+      : '';
     const exhausted = isBudgetExhausted(cellsOf(this.#guards.map(({ handle }) => handle)))
       ? ' EXHAUSTED'
       : '';
@@ -1767,136 +1746,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * The deadline after which this value can no longer be read, if it has one.
-   *
-   * A derived value carries the deadlines of every value it came from, and this
-   * reports the earliest of them: a substring of an expired OTP is expired, and
-   * a concatenation is only usable while both of its operands are.
-   *
-   * Returns a copy, so the deadline cannot be moved through it.
-   */
-  get expiresAt(): Date | undefined {
-    const earliest = this.#earliestDeadline();
-    return earliest === undefined ? undefined : new Date(earliest);
-  }
-
-  /**
-   * Whether the deadline has passed. A value is not usable at its own deadline.
-   *
-   * The first detection fires the `onExpire` callback of every expired source.
-   */
-  isExpired(): boolean {
-    return this.#expiredDeadline(true) !== undefined;
-  }
-
-  /**
-   * Milliseconds until the deadline, `-1` once it has passed, or `undefined`
-   * when this value does not expire.
-   */
-  ttlRemaining(): number | undefined {
-    const earliest = this.#earliestDeadline();
-
-    if (earliest === undefined) {
-      return undefined;
-    }
-
-    const remaining = earliest - Date.now();
-    return remaining <= 0 ? -1 : remaining;
-  }
-
-  /**
-   * Whether `renew()` would be accepted right now.
-   *
-   * Renewal needs a deadline to extend, permission from the class policy and
-   * the construction options, an unexhausted renewal budget, and ownership of
-   * the deadline: a derived value cannot renew one it shares.
-   */
-  isRenewable(): boolean {
-    const own = this.#own;
-
-    if (own === undefined || own.expiry.deadline === undefined || !own.expiry.allowRenewal) {
-      return false;
-    }
-
-    const { maxRenewals, renewalCount } = own.expiry;
-    return maxRenewals === undefined || renewalCount < maxRenewals;
-  }
-
-  /**
-   * How many times this value has extended the deadline it owns.
-   *
-   * A derived value owns no deadline and reports `0`, however often the value
-   * it came from has been renewed.
-   */
-  get renewalCount(): number {
-    return this.#own?.expiry.renewalCount ?? 0;
-  }
-
-  /**
-   * Extend the deadline, when the class policy and the construction options
-   * allow it.
-   *
-   * An expired value extends from now rather than from its lapsed deadline, so
-   * a sliding session that missed a heartbeat is granted the full duration.
-   * Reviving a value this way is why `allowRenewal` defaults to `false` for
-   * `credential` and why a policy may forbid it outright.
-   *
-   * The extension is audited before it takes effect, so an audit sink that
-   * throws stops it, and a refused renewal leaves no record of one that never
-   * happened. Renewing is not a read: it does not disclose the value, and it
-   * works on an expired one. It does not work on a revoked one, or on one this
-   * environment may not read, because neither of those is a lapsed deadline:
-   * both say the value must not be used here, and extending its life is using
-   * it.
-   *
-   * @param additionalTtl - Milliseconds to add. Must be positive.
-   * @param options - `maxExtension` clamps the resulting deadline.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   * @throws ClearedSensitiveValueError If the value, or one it was derived from, has been cleared.
-   * @throws RenewalNotAllowedError If renewal is refused, or a cap leaves no room to extend.
-   * @throws RangeError If `additionalTtl` is not a positive, finite number.
-   * @throws RevokedSensitiveValueError If the value has been revoked.
-   * @throws EnvironmentRestrictedError If this environment may not read the value.
-   *
-   * @example
-   * ```ts
-   * const session = new SensitiveString(token, 'sensitive', 'session', { ttl: 15 * 60_000 });
-   * session.renew(15 * 60_000, { maxExtension: absoluteSessionDeadline });
-   * ```
-   */
-  renew(additionalTtl: number, options: RenewalOptions = {}, ctx?: RevealContext): void {
-    // Renewal reads nothing, so it does not route through the gate, and
-    // without this a value that no longer exists would still have its deadline
-    // moved. Ahead of the ownership check as well, and ahead of everything
-    // else here for the same reason the gate puts it first: whatever else is
-    // true of a destroyed value, extending its life is not a thing to report
-    // success for.
-    this.#refuseIfCleared();
-
-    const own = this.#own;
-
-    if (own === undefined) {
-      throw new RenewalNotAllowedError('derived', this.label);
-    }
-
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
-    this.#checkRenewal(effectiveCtx ?? undefined);
-
-    const { expiry } = own;
-    const plan = planRenewal(expiry, additionalTtl, options, this.label);
-
-    this.#authorizeRenewal(effectiveCtx, renewAuditDetails(expiry, plan));
-
-    expiry.deadline = plan.next;
-    expiry.renewalCount++;
-    // The new deadline is a new expiration, so its own notification is due.
-    expiry.notified = false;
-  }
-
-  /**
    * The checks a renewal runs before its plan: the ones that refuse whatever
-   * the plan would be. Shared by `renew()` and `renewGuard()`, so a guard's
-   * renewal cannot skip what the deadline's own renewal is held to.
+   * the plan would be. Shared by `renewGuard()` and `renewOwned()`, so a
+   * guard's renewal cannot skip what the deadline's own renewal is held to.
    */
   #checkRenewal(ctx: RevealContext | undefined): void {
     // Renewal does not read the value, so it does not go through the gate, and
@@ -2851,8 +2703,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const guardFields = this.#encodeGuards(to);
 
     const value = this.#readRawValue('expose', ctx, details);
-    const deadline = this.#earliestDeadline();
-
     const serialized: SerializedSensitiveString = {
       __sensitive: true as const,
       klass: this.klass,
@@ -2861,10 +2711,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     if (this.label !== undefined) {
       serialized.label = this.label;
-    }
-
-    if (deadline !== undefined) {
-      serialized.expiresAt = isoDeadline(deadline);
     }
 
     // Last, and only fields the kind declared: the factory refused any kind
@@ -2939,11 +2785,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       label,
       bound.binding.refuseUnknownFields
     );
-    let options = Sensitive.#deserializeOptions(serialized);
-
-    if (guards.length !== 0) {
-      options = { ...options, guards };
-    }
+    const options = guards.length === 0 ? undefined : { guards };
 
     const value = Reflect.construct(
       Sensitive,
@@ -2996,37 +2838,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     return reason ?? 'revoked by the sender';
-  }
-
-  /**
-   * Rebuild the construction options carried by a serialized form.
-   *
-   * The deadline crosses here; the restrictions and the destination bindings
-   * cross through their kinds. All of them only ever narrow what the receiver
-   * may do. Renewal permission and renewal counts are decided locally, by the
-   * receiving process's policy: taking them from a payload would let a sender
-   * declare a credential renewable.
-   */
-  static #deserializeOptions(serialized: object): SensitiveStringOptions | undefined {
-    const options: SensitiveStringOptions = {};
-
-    if ('expiresAt' in serialized && serialized.expiresAt !== undefined) {
-      if (typeof serialized.expiresAt !== 'string') {
-        throw new Error('Invalid SerializedSensitiveString: expiresAt must be an ISO 8601 string');
-      }
-
-      const expiresAt = new Date(serialized.expiresAt);
-
-      if (Number.isNaN(expiresAt.getTime())) {
-        throw new Error(
-          `Invalid SerializedSensitiveString: expiresAt '${serialized.expiresAt}' is not a valid date`
-        );
-      }
-
-      options.expiresAt = expiresAt;
-    }
-
-    return Object.keys(options).length === 0 ? undefined : options;
   }
 
   /**

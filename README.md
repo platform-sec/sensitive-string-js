@@ -1439,17 +1439,22 @@ The rules a guard runs under:
   of its slot, and guards within one slot run in the order the value adopted them. `custom` is the
   slot for a constraint that is none of the others.
 - **The package's own constraints are guards too**, moving out of the gate one at a time.
-  The reveal limits, `restrictions`, `destinations` and `releasedBy` are guards now, each running
-  ahead of every other guard in its slot, which is where the built-in check ran. Their kinds
-  (`revocation`, `ttl`, `environment`, `destination`, `release`, `budget`) and the wire fields of
-  those kinds are reserved, so `defineGuard()` and `createSensitive()` refuse them. A class from
-  `createSensitive()` takes the options as `SensitiveString` does, or the specs from
-  `budgetGuard(limits)`, `environmentGuard(restrictions)`, `destinationGuard(binding)` and
-  `releaseGuard(promise)`, and sends the guards only if it was given `budgetKind`,
-  `environmentKind`, `destinationKind` and `releaseKind`. `budgetKind` drops a budget from
-  `serialize()` and refuses a handoff, as the class always has, and such a class reads a budget
-  through `revealsRemaining(value)` and `isExhausted(value)`, which are members on
-  `SensitiveString` only.
+  The expiry, the reveal limits, `restrictions`, `destinations` and `releasedBy` are guards now,
+  each running ahead of every other guard in its slot, which is where the built-in check ran. Their
+  kinds (`revocation`, `ttl`, `environment`, `destination`, `release`, `budget`) and the wire and
+  policy fields of those kinds are reserved, so `defineGuard()` and `createSensitive()` refuse them.
+  A class from `createSensitive()` takes the options as `SensitiveString` does, or the specs from
+  `ttlGuard(options)`, `budgetGuard(limits)`, `environmentGuard(restrictions)`,
+  `destinationGuard(binding)` and `releaseGuard(promise)`, and sends the guards only if it was given
+  `ttlKind`, `budgetKind`, `environmentKind`, `destinationKind` and `releaseKind`. `ttlKind` also
+  reads the policy's `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`, so a policy
+  that sets one needs it, and it gives a value one deadline at most, decided under the class's
+  policy whether it came from an option, a spec or the wire. `budgetKind` drops a budget from
+  `serialize()` and refuses a handoff, as the class always has. The members that read these
+  (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`, `renew()`,
+  `revealsRemaining`, `isExhausted()`) are on `SensitiveString` only; such a class reads a budget
+  through `revealsRemaining(value)` and `isExhausted(value)` and renews a deadline through
+  `renewGuard(value, guard, { additionalTtl, options })`.
 - **`check(access, ctx, label)` runs for every access** and refuses by throwing, preferably a
   `GuardRefusal`, whose `slot` lets a caller branch without naming the class. `access` is
   `'expose'`, `'compare'` for `equals()`, or `'renew'`, and the guard decides what each means to it.

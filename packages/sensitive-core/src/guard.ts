@@ -26,7 +26,7 @@
  * run inside the class, ahead of the guards of their slot.
  */
 
-import type { RevealContext, RevealDetails } from './types.js';
+import type { RevealContext, RevealDetails, SensitivityClass, SensitivityPolicy } from './types.js';
 
 /** What the gate is being asked for. A renewal reads no value. */
 export type GuardAccess = 'compare' | 'expose' | 'renew';
@@ -146,7 +146,7 @@ export type GroupCheck = (
  * makes a spec for it on every construction.
  */
 interface SpecRecord {
-  readonly create: (handle: Guard) => GuardHooks;
+  readonly create: (handle: Guard, context: BuiltinContext) => GuardHooks;
   readonly builtin: boolean;
   readonly group: GroupCheck | undefined;
 }
@@ -156,6 +156,19 @@ interface HandleRecord {
   readonly hooks: GuardHooks;
   readonly builtin: boolean;
   readonly group: GroupCheck | undefined;
+}
+
+/**
+ * What a built-in guard's `create` is told of the value it is made for, which a
+ * caller's guard is not: the class, the policy the value is read under, and its
+ * label. An expiry needs all three to decide its deadline at construction.
+ *
+ * @internal
+ */
+export interface BuiltinContext {
+  readonly klass: SensitivityClass;
+  readonly policy: SensitivityPolicy;
+  readonly label: string | undefined;
 }
 
 /**
@@ -295,7 +308,7 @@ export function defineGuard(
 export function defineBuiltinGuard(
   slot: GuardSlot,
   kind: string,
-  create: (handle: Guard) => GuardHooks,
+  create: (handle: Guard, context: BuiltinContext) => GuardHooks,
   group?: GroupCheck
 ): GuardSpec {
   return makeSpec(slot, kind, create, true, group);
@@ -304,7 +317,7 @@ export function defineBuiltinGuard(
 function makeSpec(
   slot: GuardSlot,
   kind: string,
-  create: (handle: Guard) => GuardHooks,
+  create: (handle: Guard, context: BuiltinContext) => GuardHooks,
   builtin: boolean,
   group: GroupCheck | undefined
 ): GuardSpec {
@@ -355,7 +368,7 @@ export function requireSpecs(specs: unknown): readonly GuardSpec[] {
  * handle would let whoever held it share the guard's budget with a value of
  * their own making.
  */
-export function createGuards(specs: unknown): readonly Guard[] {
+export function createGuards(specs: unknown, context: BuiltinContext): readonly Guard[] {
   const list = requireSpecs(specs);
 
   if (list.length === 0) {
@@ -367,7 +380,11 @@ export function createGuards(specs: unknown): readonly Guard[] {
   for (const spec of list) {
     const { create, builtin, group } = GuardRecipe.recordOf(spec)!;
     const handle = new GuardHandle(MINT, spec.slot, spec.kind);
-    const made = create(handle as unknown as Guard);
+    // Only the package's own are told about the value: a caller's guard gets
+    // its handle, and never the policy object, which it could change.
+    const made = builtin
+      ? create(handle as unknown as Guard, context)
+      : (create as (handle: Guard) => GuardHooks)(handle as unknown as Guard);
 
     // The package's own hooks are taken as they are: each is a fresh object
     // nothing outside the package holds, so there is nobody to swap a hook,
@@ -452,11 +469,13 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
   // Stable, so guards within a slot keep the order the value adopted them in,
   // except that the package's own run first, across every state: the built-in
   // check of a slot ran ahead of its guards before it became one.
-  resolved.sort(
-    (a, b) =>
-      SLOT_ORDER.get(a.handle.slot)! - SLOT_ORDER.get(b.handle.slot)! ||
-      Number(!a.builtin) - Number(!b.builtin)
-  );
+  // The slot bits rise in gate order, so they order the slots as well.
+  if (resolved.length > 1) {
+    resolved.sort(
+      (a, b) =>
+        SLOT_BIT[a.handle.slot] - SLOT_BIT[b.handle.slot] || Number(!a.builtin) - Number(!b.builtin)
+    );
+  }
 
   return Object.freeze(grouped ? groupChecks(resolved) : resolved);
 }
@@ -466,6 +485,22 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
  * rest none, so the gate asks the kind once.
  */
 function groupChecks(resolved: ResolvedGuard[]): readonly ResolvedGuard[] {
+  // A value with one guard, the common case for an option: its group is itself.
+  if (resolved.length === 1) {
+    const only = resolved[0]!;
+    const { group } = GuardHandle.recordOf(only.handle)!;
+    const all = Object.freeze([only.hooks]);
+
+    return [
+      {
+        ...only,
+        group: (access: GuardAccess, ctx: RevealContext | undefined, label: string | undefined) => {
+          group!(all, access, ctx, label);
+        },
+      },
+    ];
+  }
+
   const members = new Map<string, GuardHooks[]>();
 
   for (const { handle, hooks } of resolved) {

@@ -13,6 +13,11 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ExpiredSensitiveValueError,
+  RenewalNotAllowedError,
+  renewGuard,
+  ttlGuard,
+  ttlKind,
   budgetGuard,
   budgetKind,
   createSensitive,
@@ -41,12 +46,16 @@ import {
   SensitiveString,
   UnreleasedSensitiveValueError,
   UnserializableGuardError,
+  getPolicy,
   type GuardKind,
   type GuardSlot,
+  type SensitivityPolicy,
   type RevealContext,
 } from '../index.js';
 // Internal: the construction point every derivation routes through.
 import { deriveSensitiveString } from '../sensitive-string.js';
+// Internal: what the facade's expiry members read, for a class without them.
+import { expiresAt, isExpired, renew } from '../ttl.js';
 
 const CANARY = 'LEAKED_SECRET_builtin_guards_5e02aa';
 const NEVER = new Promise<boolean>(() => undefined);
@@ -728,5 +737,277 @@ describe('budget', () => {
       constructor: UnshareableConstraintError,
       constraints: ['maxReveals'],
     });
+  });
+});
+
+describe('ttl', () => {
+  const policy = (klass: 'sensitive' | 'credential', extra: Partial<SensitivityPolicy>) => ({
+    ...getPolicy(klass),
+    ...extra,
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const ownTtl = (value: object) =>
+    guardsOf(value as SensitiveString).find(({ guard }) => guard.kind === 'ttl')?.guard;
+
+  it('lists the guard the expiry options build, owned by the value', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 't', { ttl: 60_000 });
+
+    expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['expired', 'ttl', true],
+    ]);
+  });
+
+  it('builds no guard for a value with no expiry option under a policy that sets none', () => {
+    expect(guardsOf(new SensitiveString(CANARY, 'credential', 't'))).toEqual([]);
+  });
+
+  it("builds the policy's deadline for a value whose caller set none", () => {
+    vi.useFakeTimers({ now: 0 });
+    const Bound = createSensitive({
+      policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) },
+      kinds: [ttlKind],
+    });
+    const value = new Bound(CANARY, 'sensitive', 't');
+
+    expect(expiresAt(value)?.getTime()).toBe(1_000);
+  });
+
+  it("keeps an onExpire given alone for the policy's deadline", () => {
+    vi.useFakeTimers({ now: 0 });
+    const fired: string[] = [];
+    const Bound = createSensitive({
+      policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) },
+      kinds: [ttlKind],
+    });
+    const value = new Bound(CANARY, 'sensitive', 't', { onExpire: () => void fired.push('t') });
+    vi.setSystemTime(1_000);
+
+    expect(isExpired(value)).toBe(true);
+    expect(fired).toEqual(['t']);
+  });
+
+  it("reports a derivative's renewals as none, however often its source renewed", () => {
+    const owner = new SensitiveString(CANARY, 'sensitive', 'o', { ttl: 60_000 });
+    owner.renew(1_000);
+    const derived = owner.substring(1);
+
+    expect(owner.renewalCount).toBe(1);
+    expect(derived.renewalCount).toBe(0);
+    expect(derived.isRenewable()).toBe(false);
+  });
+
+  it('runs ahead of a caller guard in its slot across the states of a derivative', () => {
+    vi.useFakeTimers({ now: 0 });
+    const first = new SensitiveString('a', 'sensitive', 'a', {
+      guards: [refusing('expired', 'mine')],
+    });
+    const second = new SensitiveString('b', 'sensitive', 'b', { ttl: 0 });
+
+    const derived = deriveSensitiveString('ab', 'sensitive', 'ab', [first, second]);
+
+    expect(caught(() => derived.reveal(undefined))).toMatchObject({
+      constructor: ExpiredSensitiveValueError,
+      label: 'ab',
+    });
+  });
+
+  it('reports the earliest passed deadline and notifies every expired source once', () => {
+    vi.useFakeTimers({ now: 10_000 });
+    const fired: string[] = [];
+    const early = new SensitiveString('a', 'sensitive', 'a', {
+      expiresAt: new Date(1_000),
+      onExpire: () => void fired.push('early'),
+    });
+    const late = new SensitiveString('b', 'sensitive', 'b', {
+      expiresAt: new Date(5_000),
+      onExpire: () => void fired.push('late'),
+    });
+    const live = new SensitiveString('c', 'sensitive', 'c', {
+      ttl: 60_000,
+      onExpire: () => void fired.push('live'),
+    });
+
+    const derived = deriveSensitiveString('abc', 'sensitive', undefined, [late, early, live]);
+
+    expect(caught(() => derived.reveal(undefined))).toMatchObject({
+      expiredAt: new Date(1_000),
+    });
+    expect(caught(() => derived.equals('abc', undefined))).toBeInstanceOf(
+      ExpiredSensitiveValueError
+    );
+    expect(fired.sort()).toEqual(['early', 'late']);
+  });
+
+  it('refuses a read and a comparison once expired, and passes a renewal', () => {
+    vi.useFakeTimers({ now: 0 });
+    const value = new SensitiveString(CANARY, 'sensitive', 't', { ttl: 1_000 });
+    vi.setSystemTime(1_000);
+
+    const error = caught(() => value.reveal());
+
+    expect(error).toMatchObject({ constructor: ExpiredSensitiveValueError, slot: 'expired' });
+    expect((error as Error).message).not.toContain(CANARY);
+    expect(caught(() => value.equals(CANARY))).toBeInstanceOf(ExpiredSensitiveValueError);
+
+    value.renew(5_000);
+
+    expect(value.expiresAt?.getTime()).toBe(6_000);
+    expect(value.reveal()).toBe(CANARY);
+  });
+
+  it('validates the options when the spec is made', () => {
+    expect(() => ttlGuard({})).toThrow('ttlGuard: expected ttl or expiresAt');
+    expect(() => ttlGuard({ ttl: -1 })).toThrow(RangeError);
+    expect(() => ttlGuard({ ttl: 1, expiresAt: new Date() })).toThrow(/mutually exclusive/);
+    expect(() => ttlGuard(null as never)).toThrow(/options object/);
+  });
+
+  it('decides the deadline under the policy of the class, for a spec passed as a guard too', () => {
+    vi.useFakeTimers({ now: 0 });
+    const Bound = createSensitive({
+      policies: { sensitive: policy('sensitive', { maxTtl: 1_000, allowRenewal: false }) },
+      kinds: [ttlKind],
+    });
+    const value = new Bound(CANARY, 'sensitive', 't', { guards: [ttlGuard({ ttl: 60_000 })] });
+
+    expect(expiresAt(value)?.getTime()).toBe(1_000);
+    expect(caught(() => renew(value, 1_000, {}, undefined))).toMatchObject({
+      constructor: RenewalNotAllowedError,
+      reason: 'policy',
+    });
+  });
+
+  it('refuses a value without a deadline when the policy requires one, and two deadlines', () => {
+    const Bound = createSensitive({
+      policies: { credential: policy('credential', { requireExpiration: true }) },
+      kinds: [ttlKind],
+    });
+
+    expect(() => new Bound(CANARY, 'credential', 't')).toThrow(/requires an expiration/);
+    expect(
+      () => new Bound(CANARY, 'credential', 't', { ttl: 1_000, guards: [ttlGuard({ ttl: 2_000 })] })
+    ).toThrow('a value has one deadline');
+  });
+
+  it('refuses a policy field of the ttl kind in a class not given it, naming the kind', () => {
+    expect(() =>
+      createSensitive({ policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) } })
+    ).toThrow(
+      "sets 'defaultTtl', which no kind reads; pass the guard kind that reads it in kinds, which is ttlKind"
+    );
+  });
+
+  it('applies the class default for renewal in a class not given the kind', () => {
+    const Bound = createSensitive();
+    const credential = new Bound(CANARY, 'credential', 'c', { ttl: 60_000 });
+    const sensitive = new Bound(CANARY, 'sensitive', 's', { ttl: 60_000 });
+
+    expect(caught(() => renew(credential, 1_000, {}, undefined))).toMatchObject({
+      reason: 'policy',
+    });
+    expect(() => renew(sensitive, 1_000, {}, undefined)).not.toThrow();
+  });
+
+  it('renews through renewGuard(), and refuses a request that is not a renewal', () => {
+    vi.useFakeTimers({ now: 0 });
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'sensitive', 't', { ttl: 1_000 });
+    const guard = ownTtl(value)!;
+
+    renewGuard(value, guard, { additionalTtl: 2_000 }, undefined);
+
+    expect(expiresAt(value)?.getTime()).toBe(3_000);
+    expect(() => renewGuard(value, guard, 2_000, undefined)).toThrow(
+      "a 'ttl' guard renews with { additionalTtl, options }"
+    );
+  });
+
+  it('refuses a renewal of a derivative and of a value with no deadline, in that order', () => {
+    const owner = new SensitiveString(CANARY, 'sensitive', 'o');
+    const derived = owner.substring(1);
+
+    expect(caught(() => derived.renew(1_000))).toMatchObject({ reason: 'derived' });
+    expect(caught(() => owner.renew(1_000))).toMatchObject({ reason: 'no-expiration' });
+  });
+
+  it('gives each value built from one spec its own deadline', () => {
+    vi.useFakeTimers({ now: 0 });
+    const spec = ttlGuard({ ttl: 1_000 });
+    const Bound = createSensitive({ kinds: [ttlKind] });
+    const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
+    const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
+
+    renew(one, 5_000, {}, undefined);
+    vi.setSystemTime(1_000);
+
+    expect(isExpired(one)).toBe(false);
+    expect(isExpired(two)).toBe(true);
+  });
+
+  it('keeps the members on the facade only', () => {
+    const Bound = createSensitive({ kinds: [ttlKind] });
+    const value = new Bound(CANARY, 'sensitive', 't', { ttl: 1_000 });
+
+    for (const member of ['expiresAt', 'isExpired', 'ttlRemaining', 'isRenewable', 'renew']) {
+      expect(member in value).toBe(false);
+    }
+  });
+
+  it('refuses the wire in a class not given the ttl kind, both ways', () => {
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'sensitive', 't', { ttl: 60_000 });
+
+    expect(caught(() => value.serialize(undefined))).toMatchObject({
+      constructor: UnserializableGuardError,
+      kinds: ['ttl'],
+    });
+
+    const wire = new SensitiveString(CANARY, 'sensitive', 't', { ttl: 60_000 }).serialize();
+    const error = caught(() => Bound.deserialize(wire));
+
+    expect(error).toMatchObject({ constructor: UnknownWireFieldError, fields: ['expiresAt'] });
+    expect((error as Error).message).toContain('ttlKind');
+    expect((error as Error).message).not.toContain(CANARY);
+  });
+
+  it('carries the earliest deadline across the wire in a class given the kind', () => {
+    vi.useFakeTimers({ now: 0 });
+    const Bound = createSensitive({ kinds: [ttlKind] });
+    const first = new Bound('a', 'sensitive', 'a', { ttl: 5_000 });
+    const second = new Bound('b', 'sensitive', 'b', { ttl: 2_000 });
+    const joined = first.concat(second, undefined);
+
+    const wire = joined.serialize(undefined);
+
+    expect(wire.expiresAt).toBe(new Date(2_000).toISOString());
+    expect(expiresAt(Bound.deserialize(wire))?.getTime()).toBe(2_000);
+  });
+
+  it("caps a deadline from the wire by the receiver's policy", () => {
+    vi.useFakeTimers({ now: 0 });
+    const Bound = createSensitive({
+      policies: { sensitive: policy('sensitive', { maxTtl: 1_000 }) },
+      kinds: [ttlKind],
+    });
+
+    const value = Bound.deserialize({
+      __sensitive: true,
+      klass: 'sensitive',
+      value: CANARY,
+      expiresAt: new Date(60_000).toISOString(),
+    });
+
+    expect(expiresAt(value)?.getTime()).toBe(1_000);
+  });
+
+  it('drops a guard with no deadline from the wire', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 't', { allowRenewal: true });
+
+    expect(guardsOf(value)).toHaveLength(1);
+    expect(value.serialize()).not.toHaveProperty('expiresAt');
   });
 });

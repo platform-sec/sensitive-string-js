@@ -125,15 +125,15 @@ export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
   'value',
   'klass',
   'label',
-  'expiresAt',
   'revoked',
   'revocationReason',
 ]);
 
 /**
- * Every field of `SensitivityPolicy`. Checked against the interface below, so
- * a field added there without one here is a compile error rather than a
- * policy field the factory refuses as read by no kind.
+ * The fields of `SensitivityPolicy` the class reads itself. With the fields of
+ * the package's kinds below, checked against the interface, so a field added
+ * there without one here is a compile error rather than a policy field the
+ * factory refuses as read by no kind.
  */
 export const CORE_POLICY_FIELDS = Object.freeze([
   'name',
@@ -142,16 +142,22 @@ export const CORE_POLICY_FIELDS = Object.freeze([
   'requireConstantTimeEquals',
   'allowPartialQueries',
   'allowMask',
-  'allowRenewal',
-  'defaultTtl',
-  'maxTtl',
-  'requireExpiration',
   'checkRevealAllowed',
   'combineClasses',
   'advisory',
 ] as const satisfies readonly (keyof SensitivityPolicy)[]);
 
-type MissingPolicyField = Exclude<keyof SensitivityPolicy, (typeof CORE_POLICY_FIELDS)[number]>;
+/**
+ * The fields of `SensitivityPolicy` the package's kinds read, which a class
+ * accepts only with the kind. Each kind declares its own; this list only lets
+ * the compiler see that every field of the interface is read by someone.
+ */
+type KindPolicyField = 'allowRenewal' | 'defaultTtl' | 'maxTtl' | 'requireExpiration';
+
+type MissingPolicyField = Exclude<
+  keyof SensitivityPolicy,
+  (typeof CORE_POLICY_FIELDS)[number] | KindPolicyField
+>;
 const policyFieldsComplete: [MissingPolicyField] extends [never] ? true : MissingPolicyField = true;
 void policyFieldsComplete;
 
@@ -340,9 +346,15 @@ export function requirePolicyFieldsClaimed(
     }
 
     if (![...kinds.values()].some((kind) => kind.policyFields.includes(field))) {
+      const builtin = reservedPolicyFields.get(field);
+
       throw new TypeError(
         `createSensitive: the policy under '${klass}' sets '${field}', which no kind reads; ` +
-          'pass the guard kind that reads it in kinds, or remove the field'
+          'pass the guard kind that reads it in kinds' +
+          (builtin === undefined
+            ? ''
+            : `, which is ${camel(builtin)}Kind from '@platform-sec/sensitive-string-core'`) +
+          ', or remove the field'
       );
     }
   }
@@ -384,6 +396,45 @@ export function shapeSpecs(
   klass: SensitivityClass
 ): readonly GuardSpec[] {
   const specs = requireSpecs(given);
+
+  // The common construction passes no guards: each kind may still add its own,
+  // and nothing needs placing among a caller's.
+  if (specs.length === 0) {
+    let added: GuardSpec[] | undefined;
+
+    for (const kind of kinds.values()) {
+      if (!kind.passive) {
+        const own = requireOwnSpecs(kind.shape([], policy, klass), kind.kind, 'shape');
+
+        if (own.length !== 0) {
+          (added ??= []).push(...own);
+        }
+      }
+    }
+
+    return added ?? specs;
+  }
+
+  let active: CompiledKind | undefined;
+  let several = false;
+
+  for (const kind of kinds.values()) {
+    if (!kind.passive) {
+      several = active !== undefined;
+      active ??= kind;
+
+      if (several) {
+        break;
+      }
+    }
+  }
+
+  // One kind that shapes, which is the facade's case: place its answer where
+  // its first spec was, without the bookkeeping several kinds need.
+  if (active !== undefined && !several) {
+    return shapeOne(active, specs, policy, klass);
+  }
+
   const shaped = new Map<string, readonly GuardSpec[]>();
 
   for (const kind of kinds.values()) {
@@ -411,6 +462,47 @@ export function shapeSpecs(
 
   for (const [kind, own] of shaped) {
     if (!placed.has(kind)) {
+      result.push(...own);
+    }
+  }
+
+  return result;
+}
+
+/** `shapeSpecs()` for a class with one kind that shapes, with the same result. */
+function shapeOne(
+  kind: CompiledKind,
+  specs: readonly GuardSpec[],
+  policy: BoundPolicy,
+  klass: SensitivityClass
+): readonly GuardSpec[] {
+  const mine: GuardSpec[] = [];
+  let first = -1;
+
+  for (let index = 0; index < specs.length; index++) {
+    if (specs[index]!.kind === kind.kind) {
+      if (first < 0) {
+        first = index;
+      }
+
+      mine.push(specs[index]!);
+    }
+  }
+
+  const own = requireOwnSpecs(kind.shape(mine, policy, klass), kind.kind, 'shape');
+
+  if (first < 0) {
+    return own.length === 0 ? specs : [...specs, ...own];
+  }
+
+  const result: GuardSpec[] = [];
+
+  for (let index = 0; index < specs.length; index++) {
+    const spec = specs[index]!;
+
+    if (spec.kind !== kind.kind) {
+      result.push(spec);
+    } else if (index === first) {
       result.push(...own);
     }
   }

@@ -109,7 +109,14 @@ export type {
 export { guardsOf, policyOf, renewGuard } from './sensitive-string.js';
 
 // Expiration
-export { ExpiredSensitiveValueError, RenewalNotAllowedError } from './ttl.js';
+export {
+  ExpiredSensitiveValueError,
+  RenewalNotAllowedError,
+  ttlGuard,
+  ttlKind,
+  type DeadlineRenewal,
+  type ExpiryOptions,
+} from './ttl.js';
 export { RevealDuringRedactionError } from './redaction-scope.js';
 
 // BSON refusal.  on the class throws this; BSON honours toBSON() and

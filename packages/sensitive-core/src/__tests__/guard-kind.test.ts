@@ -171,7 +171,7 @@ describe('a factory given kinds', () => {
       );
     });
 
-    it.each(['__sensitive', 'value', 'klass', 'label', 'expiresAt'])(
+    it.each(['__sensitive', 'value', 'klass', 'label'])(
       'refuses a kind that claims the wire field %s',
       (field) => {
         expect(() => createSensitive({ kinds: [{ ...base(), fields: [field] }] })).toThrow(
@@ -180,7 +180,7 @@ describe('a factory given kinds', () => {
       }
     );
 
-    it.each(['redact', 'maxTtl', 'checkRevealAllowed'])(
+    it.each(['redact', 'allowMask', 'checkRevealAllowed'])(
       'refuses a kind that claims the policy field %s',
       (field) => {
         expect(() => createSensitive({ kinds: [{ ...base(), policyFields: [field] }] })).toThrow(
@@ -188,6 +188,15 @@ describe('a factory given kinds', () => {
         );
       }
     );
+
+    it.each([
+      ['fields', 'expiresAt'],
+      ['policyFields', 'maxTtl'],
+    ])("refuses a kind whose %s claims the ttl kind's %s", (list, field) => {
+      expect(() => createSensitive({ kinds: [{ ...base(), [list]: [field] }] })).toThrow(
+        "which belongs to the package's 'ttl' kind"
+      );
+    });
 
     it('refuses a malformed kind', () => {
       expect(() => createSensitive({ kinds: 'geo' as never })).toThrow(/array of guard kinds/);
@@ -460,16 +469,16 @@ describe('a factory given kinds', () => {
 
     it("still reads the class's own fields", () => {
       const Bound = createSensitive({ kinds: [geoKind().kind] });
-      const expiresAt = new Date(Date.now() + 60_000).toISOString();
 
       const value = Bound.deserialize({
         __sensitive: true,
         klass: 'sensitive',
         value: CANARY,
-        expiresAt,
+        label: 'own',
       });
 
-      expect(value.expiresAt?.toISOString()).toBe(expiresAt);
+      expect(value.label).toBe('own');
+      expect(value.reveal(undefined)).toBe(CANARY);
     });
 
     it('refuses a decode() that returns a spec of another kind', () => {

@@ -9,13 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Moved `maxReveals`, the rate limit, `restrictions`, `destinations` and `releasedBy` out of the gate
-  into guards of the reserved `budget`, `environment`, `destination` and `release` kinds, with
-  `budgetGuard()`, `budgetKind`, `environmentGuard()`, `environmentKind`, `destinationGuard()`,
-  `destinationKind`, `releaseGuard()` and `releaseKind` exported for a class from
-  `createSensitive()`. `revealsRemaining` and `isExhausted()` stay on `SensitiveString`, and a class
-  from `createSensitive()` reads them through the exported `revealsRemaining(value)` and
-  `isExhausted(value)`. A kind's `encode()` now receives the value's label and may throw an error
+- Moved the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and `releasedBy`
+  out of the gate into guards of the reserved `ttl`, `budget`, `environment`, `destination` and
+  `release` kinds, with `ttlGuard()`, `ttlKind`, `budgetGuard()`, `budgetKind`, `environmentGuard()`,
+  `environmentKind`, `destinationGuard()`, `destinationKind`, `releaseGuard()` and `releaseKind`
+  exported for a class from `createSensitive()`. `ttlKind` owns the `expiresAt` wire field and the
+  `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration` policy fields, so such a class given
+  a policy with one of them, or a payload with a deadline, needs it. The expiry members
+  (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`, `renew()`),
+  `revealsRemaining` and `isExhausted()` stay on `SensitiveString` and are not members of a class
+  from `createSensitive()`, which reads a budget through the exported `revealsRemaining(value)` and
+  `isExhausted(value)` and renews through `renewGuard()`. A kind's `encode()` now receives the value's label and may throw an error
   of its own, which is how a custom restriction still refuses `serialize()` with
   `UnserializableRestrictionError`. The wire fields of the package's
   kinds are reserved, and a payload carrying one that a class was not given the kind for names the

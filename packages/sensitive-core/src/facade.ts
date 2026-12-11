@@ -20,11 +20,13 @@
 import { registerLibraryFile } from './dev-mode.js';
 import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
 import { isExhausted, revealsRemaining } from './reveal-budget.js';
+import { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlRemaining } from './ttl.js';
 import type {
   HashAlgorithm,
   HashOptions,
   HmacOptions,
   MaskOptions,
+  RenewalOptions,
   RevealContext,
   SensitiveStringOptions,
   SensitivityClass,
@@ -61,6 +63,93 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    */
   isExhausted(): boolean {
     return isExhausted(this);
+  }
+
+  /**
+   * The deadline after which this value can no longer be read, if it has one.
+   *
+   * A derived value carries the deadlines of every value it came from, and this
+   * reports the earliest of them: a substring of an expired OTP is expired, and
+   * a concatenation is only usable while both of its operands are.
+   *
+   * Returns a copy, so the deadline cannot be moved through it.
+   */
+  get expiresAt(): Date | undefined {
+    return expiresAt(this);
+  }
+
+  /**
+   * Whether the deadline has passed. A value is not usable at its own deadline.
+   *
+   * The first detection fires the `onExpire` callback of every expired source.
+   */
+  isExpired(): boolean {
+    return isExpired(this);
+  }
+
+  /**
+   * Milliseconds until the deadline, `-1` once it has passed, or `undefined`
+   * when this value does not expire.
+   */
+  ttlRemaining(): number | undefined {
+    return ttlRemaining(this);
+  }
+
+  /**
+   * Whether `renew()` would be accepted right now.
+   *
+   * Renewal needs a deadline to extend, permission from the class policy and
+   * the construction options, an unexhausted renewal budget, and ownership of
+   * the deadline: a derived value cannot renew one it shares.
+   */
+  isRenewable(): boolean {
+    return isRenewable(this);
+  }
+
+  /**
+   * How many times this value has extended the deadline it owns.
+   *
+   * A derived value owns no deadline and reports `0`, however often the value
+   * it came from has been renewed.
+   */
+  get renewalCount(): number {
+    return renewalCount(this);
+  }
+
+  /**
+   * Extend the deadline, when the class policy and the construction options
+   * allow it.
+   *
+   * An expired value extends from now rather than from its lapsed deadline, so
+   * a sliding session that missed a heartbeat is granted the full duration.
+   * Reviving a value this way is why `allowRenewal` defaults to `false` for
+   * `credential` and why a policy may forbid it outright.
+   *
+   * The extension is audited before it takes effect, so an audit sink that
+   * throws stops it, and a refused renewal leaves no record of one that never
+   * happened. Renewing is not a read: it does not disclose the value, and it
+   * works on an expired one. It does not work on a revoked one, or on one this
+   * environment may not read, because neither of those is a lapsed deadline:
+   * both say the value must not be used here, and extending its life is using
+   * it.
+   *
+   * @param additionalTtl - Milliseconds to add. Must be positive.
+   * @param options - `maxExtension` clamps the resulting deadline.
+   * @param ctx - Optional reveal context for authorization and auditing.
+   * @throws ClearedSensitiveValueError If the value, or one it was derived from, has been cleared.
+   * @throws RenewalNotAllowedError If renewal is refused, or a cap leaves no room to extend.
+   * @throws RangeError If `additionalTtl` is not a positive, finite number.
+   * @throws RevokedSensitiveValueError If the value has been revoked.
+   * @throws EnvironmentRestrictedError If this environment may not read the value.
+   *
+   * @example
+   * ```ts
+   * const session = new SensitiveString(token, 'sensitive', 'session', { ttl: 15 * 60_000 });
+   * session.renew(15 * 60_000, { maxExtension: absoluteSessionDeadline });
+   * ```
+   */
+  renew(additionalTtl: number, options: RenewalOptions = {}, ctx?: RevealContext): void {
+    renew(this, additionalTtl, options, ctx);
   }
 
   static override deserialize<C extends SensitivityClass>(serialized: unknown): SensitiveString<C> {
