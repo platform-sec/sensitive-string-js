@@ -21,7 +21,7 @@
  */
 import { getCurrentRevealContext, withRevealContext } from './context.js';
 import { SensitiveString } from './facade.js';
-import { templateFor, type TemplateValue } from './template.js';
+import { facadeTagFor, type TemplateValue } from './template.js';
 import type { ClassificationSpec } from './classification.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 import {
@@ -108,7 +108,7 @@ export interface SensitiveTemplate {
  */
 // The tag builds under `SensitiveString`, so what it returns is one: the facade's
 // own members are on it.
-export const sensitiveTemplate = templateFor(SensitiveString) as unknown as SensitiveTemplate;
+export const sensitiveTemplate = facadeTagFor(SensitiveString) as SensitiveTemplate;
 
 /**
  * Short alias for {@link sensitiveTemplate}.

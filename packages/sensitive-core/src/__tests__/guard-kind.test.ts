@@ -493,7 +493,7 @@ describe('a factory given kinds', () => {
         fields: ['ipAllowList'],
         label: 'v',
       });
-      expect((error as Error).message).toMatch(/give createSensitive\(\{ kinds \}\) the kind/);
+      expect((error as Error).message).toMatch(/a class from createSensitive\(\) takes in kinds/);
       expect((error as Error).message).not.toContain(CANARY);
     });
 

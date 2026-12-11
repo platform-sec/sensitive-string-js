@@ -273,12 +273,29 @@ function isTemplateStringsArray(value: unknown): value is TemplateStringsArray {
  * for one. `sensitiveTemplate` and `st` are the tag made for `SensitiveString`,
  * whose context may be left out.
  *
- * The context is required in the type, so the tag has only its configured form:
+ * The context is required, so the tag has only its configured form:
  * `templateFor(cls)({ ctx: undefined })` before the template states a missing
- * context where review sees it. At runtime the direct form still builds, under
- * no context.
+ * context where review sees it. The type says so, and so does the tag at
+ * runtime, for a caller the type does not reach: the direct form and an options
+ * object without `ctx` are refused rather than read under no context.
+ *
+ * @throws TypeError From the tag, for the direct form or options without `ctx`.
  */
 export function templateFor(cls: BoundClass): TemplateFor {
+  return tagFor(cls, true) as TemplateFor;
+}
+
+/**
+ * The tag `sensitiveTemplate` is: both forms, and a context that may be left
+ * out, which `SensitiveString` fills when it reads each interpolation.
+ *
+ * @internal
+ */
+export function facadeTagFor(cls: BoundClass): unknown {
+  return tagFor(cls, false);
+}
+
+function tagFor(cls: BoundClass, requireContext: boolean): unknown {
   // The bound class, not a subclass of it, so a subclass constructor never runs
   // for a value the package builds.
   const bound = resolveBinding(cls).cls;
@@ -290,6 +307,13 @@ export function templateFor(cls: BoundClass): TemplateFor {
     | Sensitive<SensitivityClass>
     | ((strings: TemplateStringsArray, ...values: TemplateValue[]) => Sensitive<SensitivityClass>) {
     if (isTemplateStringsArray(stringsOrOptions)) {
+      if (requireContext) {
+        throw new TypeError(
+          'templateFor(cls): the tag has only its configured form; write ' +
+            'templateFor(cls)({ ctx })`...`, with ctx undefined to state that there is none'
+        );
+      }
+
       return buildTemplate(bound, stringsOrOptions, values, {});
     }
 
@@ -303,9 +327,15 @@ export function templateFor(cls: BoundClass): TemplateFor {
       );
     }
 
+    if (requireContext && !('ctx' in candidate)) {
+      throw new TypeError(
+        'templateFor(cls): options need ctx, undefined to state that there is none'
+      );
+    }
+
     const options = stringsOrOptions;
     return (strings, ...interpolations) => buildTemplate(bound, strings, interpolations, options);
   }
 
-  return tag as TemplateFor;
+  return tag;
 }

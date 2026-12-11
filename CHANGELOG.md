@@ -19,8 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused and a known one is read. The error names the fields and the label, never the value. A class from `createSensitive()` already refused such a field.
 - The constructor checks a `revocationRegistry` where it did before step 2a: after the expiry options
   and the reveal limits, ahead of the restrictions, the destinations, `releasedBy` and `guards`. Of
-  two faults in one construction the first in that order is reported. A policy's expiry rule
-  (`requireExpiration` with no deadline) is now decided after every option rather than first.
+  two faults in one construction the first in that order is reported. Three expiry checks now run
+  after every other option rather than first: a policy's `requireExpiration` with no deadline, the
+  type of `allowRenewal`, and a deadline past the largest representable date. `deserialize()` checks
+  the contents of `restrictions` and `destinations` as it decodes each, so with two faults a bad
+  restriction is reported ahead of a malformed `destinations` or `expiresAt`. Each fault on its own
+  is refused as before.
 
 ### Added
 
@@ -50,12 +54,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Moved the ambient context out of the base class into `SensitiveString`. A class from
   `createSensitive()` reads no ambient context: its values are read under the context each call
   passes and no other, so neither an audit hook nor a policy sees a context `withRevealContext()`
-  set unless the call passes it. `SensitiveString` fills a missing context from the ambient one in
+  set unless the call passes it, or a `SensitiveString` member passes it on: `equals()` and
+  `hmac()` read their other operand under the context they filled. `SensitiveString` fills a missing context from the ambient one in
   every member, `clear()`, `renew()` and `revoke()` included, and so do the root functions that take
   a context: `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
   `withWorkerPayload()` and `unwrapSensitiveByPath()`, whatever the class of the values they are
   handed. `renewGuard()` takes what it is given, on a `SensitiveString` too. A tag from
-  `templateFor()` has only its configured form, `templateFor(cls)({ ctx })`, with `ctx` required;
+  `templateFor()` has only its configured form, `templateFor(cls)({ ctx })`, with `ctx` required,
+  and refuses the direct form and options without `ctx` at runtime too;
   `workerFor()` returns `fromWorkerPayload` alone, with no ambient hook forwarded and no
   `withWorkerPayload`, since installing an ambient context reaches no value of such a class.
   `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and the root's
@@ -73,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks a `revocationRegistry` it is given but cannot send that value. `ttlKind` owns the
   `expiresAt` wire field and the `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`
   policy fields, so such a class given a policy with one of them, or a payload with a deadline,
-  needs it. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the
+  needs it, and without it refuses to serialize a value with any expiry option, `onExpire`,
+  `allowRenewal` or `maxRenewals` alone included. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the
   expiry members (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`,
   `renew()`), `revealsRemaining` and `isExhausted()` stay on `SensitiveString` and are not members
   of a class from `createSensitive()`, which reads a budget through the exported

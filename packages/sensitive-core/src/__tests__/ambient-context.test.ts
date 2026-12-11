@@ -488,3 +488,30 @@ describe('only the facade reaches the ambient store', () => {
     }
   );
 });
+
+describe('a missing context is stated, not assumed, at runtime too', () => {
+  it("refuses templateFor()'s direct form and options without ctx", () => {
+    const tag = templateFor(createSensitive()) as unknown as (...args: unknown[]) => unknown;
+
+    expect(() => tag(Object.assign(['a'], { raw: ['a'] }))).toThrow(/only its configured form/);
+    expect(() => tag({ label: 'x' })).toThrow(/options need ctx/);
+    expect(typeof tag({ ctx: undefined })).toBe('function');
+  });
+
+  it('reads a SensitiveString in the explicit unwrap under the context given, not the ambient one', () => {
+    const records: unknown[] = [];
+    const ambient: RevealContext = { name: 'ambient', auditReveal: () => records.push('ambient') };
+    const value = new SensitiveString(CANARY, 'sensitive', 'token');
+
+    const result = withRevealContext(ambient, () =>
+      unwrapExplicit(
+        { token: value, list: [value] },
+        { token: 'sensitive', list: 'sensitive' },
+        undefined
+      )
+    );
+
+    expect(result).toEqual({ token: CANARY, list: [CANARY] });
+    expect(records).toEqual([]);
+  });
+});

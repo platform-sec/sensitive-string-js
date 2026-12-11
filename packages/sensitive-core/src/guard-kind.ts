@@ -731,14 +731,15 @@ export class UnknownWireFieldError extends SensitiveStringError {
     super(
       `Serialized sensitive value${label !== undefined ? ` '${label}'` : ''} carries ` +
         `${fields.length === 1 ? 'a field' : 'fields'} ${fields.map((f) => `'${f}'`).join(', ')} ` +
-        'that no guard kind of this class owns. The sender likely has a guard kind this ' +
-        'receiver was made without: give createSensitive({ kinds }) the kind that owns ' +
-        `${fields.length === 1 ? 'it' : 'them'}` +
+        'that no guard kind of this class owns. Either the sender has a guard kind this ' +
+        'receiver was made without, which a class from createSensitive() takes in kinds' +
         (imports.length === 0
           ? ''
-          : `, which for the package's own is ${imports.join(' and ')} from ` +
-            "'@platform-sec/sensitive-string-core'") +
-        '. Ignoring the field would accept the value without its constraint.'
+          : ` (for this field, ${imports.join(' and ')} from ` +
+            "'@platform-sec/sensitive-string-core')") +
+        " and SensitiveString already has for each of the package's own; or the field is " +
+        'one the wire never carries, such as a reveal budget or renewal rights. Ignoring ' +
+        'the field would accept the value without its constraint.'
     );
   }
 }

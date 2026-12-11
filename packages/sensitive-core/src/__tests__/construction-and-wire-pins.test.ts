@@ -257,6 +257,12 @@ describe('the wire format', () => {
       fields: ['maxReveals', 'futureGuard'],
       label: 'unknown-field',
     });
+    // Advice a SensitiveString user can follow: the class has every kind the
+    // package makes, and a budget never crosses.
+    expect((error as Error).message).toContain(
+      "SensitiveString already has for each of the package's own"
+    );
+    expect((error as Error).message).toContain('such as a reveal budget or renewal rights');
     expect(String(error) + JSON.stringify(error)).not.toContain(CANARY);
   });
 

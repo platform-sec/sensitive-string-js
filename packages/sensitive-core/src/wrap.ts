@@ -1,4 +1,4 @@
-import { resolveBinding, Sensitive, type BoundClass } from './sensitive-string.js';
+import { readExposed, resolveBinding, Sensitive, type BoundClass } from './sensitive-string.js';
 import type { SensitivityClass, RevealContext, SensitiveStringOptions } from './types.js';
 import { assignOwn } from './own-property.js';
 import { compileClassification } from './classification.js';
@@ -224,7 +224,7 @@ function wrapElements(cls: BoundClass, list: unknown[], resolved: SensitiveField
 function unwrapElements(list: unknown[], ctx: RevealContext | undefined): void {
   list.forEach((item, index) => {
     if (item instanceof Sensitive) {
-      list[index] = item.reveal(ctx);
+      list[index] = readExposed(item as Sensitive<SensitivityClass>, ctx);
     } else if (Array.isArray(item)) {
       unwrapElements(item, ctx);
     }
@@ -454,8 +454,9 @@ export function checkClassifiedFieldsWrapped(
 
 /**
  * `unwrapSensitiveByPath()` with the context required: pass `undefined` to
- * state that there is none. Each instance is read through its own `reveal()`
- * under exactly this context. The root's `unwrapSensitiveByPath` is this with a
+ * state that there is none. Each instance is read through the base's gate under
+ * exactly this context, a `SensitiveString` included, whose own `reveal()` would
+ * fill a missing one from the ambient context. The root's `unwrapSensitiveByPath` is this with a
  * missing context filled from the ambient one, and documents what both do.
  *
  * Not exported from the package root, which has the facade's function under
@@ -473,7 +474,7 @@ export function unwrapSensitiveByPath<T extends object>(
     const value = getByPath(result, path);
 
     if (value instanceof Sensitive) {
-      const raw = value.reveal(ctx);
+      const raw = readExposed(value as Sensitive<SensitivityClass>, ctx);
       setByPath(result, path, raw);
     } else if (Array.isArray(value)) {
       // The wrap side's counterpart: every instance in the clone's array is

@@ -594,6 +594,13 @@ function requireRenewal(request: unknown): { additionalTtl: number; options: Ren
   }
 
   const { additionalTtl, options } = request as DeadlineRenewal;
+
+  if (options !== undefined && (typeof options !== 'object' || options === null)) {
+    throw new TypeError(
+      `renewGuard: a 'ttl' guard's renewal options must be an object, received ${describeType(options)}`
+    );
+  }
+
   return { additionalTtl, options: options === undefined ? {} : options };
 }
 

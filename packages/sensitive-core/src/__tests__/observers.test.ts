@@ -279,10 +279,16 @@ describe('the base loads none of them', () => {
   const SRC = join(__dirname, '..');
 
   function runtimeImports(file: string): string[] {
-    const source = readFileSync(join(SRC, file), 'utf8');
-    const statement = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?'([^']+)'/gm;
-    return [...source.matchAll(statement)]
-      .map((match) => match[1]!)
+    return importsOf(readFileSync(join(SRC, file), 'utf8'));
+  }
+
+  function importsOf(source: string): string[] {
+    // Static imports and re-exports, `type`-only ones excepted, and every
+    // dynamic `import()` or `require()` of a relative path, in either quote.
+    const statement = /^(?:import|export)\s+(?!type\s)(?:[^;'"]*?\sfrom\s+)?(['"])(\.[^'"]+)\1/gm;
+    const dynamic = /\b(?:import|require)\s*\(\s*(['"])(\.[^'"]+)\1/g;
+    return [...source.matchAll(statement), ...source.matchAll(dynamic)]
+      .map((match) => match[2]!)
       .filter((specifier) => specifier.startsWith('./'))
       .map((specifier) => specifier.slice(2).replace(/\.js$/, '.ts'));
   }
@@ -321,6 +327,21 @@ describe('the base loads none of them', () => {
     'bson.ts',
     'winston.ts',
   ];
+
+  it('sees every form of a runtime import, and no type-only one', () => {
+    const source = [
+      "import { a } from './static.js';",
+      'import "./quoted.js";',
+      "export * from './star.js';",
+      "import type { T } from './typed.js';",
+      "const lazy = await import('./dynamic.js');",
+      "const old = require('./required.js');",
+    ].join('\n');
+
+    expect(importsOf(source).sort()).toEqual(
+      ['dynamic.ts', 'quoted.ts', 'required.ts', 'star.ts', 'static.ts'].sort()
+    );
+  });
 
   it('reads the module graph it claims to', () => {
     expect(closure('facade.ts')).toContain('dev-mode.ts');

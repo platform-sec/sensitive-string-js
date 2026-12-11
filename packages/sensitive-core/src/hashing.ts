@@ -16,7 +16,13 @@ import {
   planHash,
   requireHmacKey,
 } from './hash.js';
-import { deriveSensitiveString, livePolicyOf, readExposed, Sensitive } from './sensitive-string.js';
+import {
+  deriveSensitiveString,
+  livePolicyOf,
+  readExposed,
+  requireOneBinding,
+  Sensitive,
+} from './sensitive-string.js';
 import type {
   HashAlgorithm,
   HashOptions,
@@ -144,6 +150,12 @@ export function hmac(
   options: HmacOptions = {},
   ctx: RevealContext | undefined
 ): Sensitive<'credential'> {
+  const sources: Sensitive<SensitivityClass>[] = key instanceof Sensitive ? [value, key] : [value];
+
+  // Before anything is read, as `concat()` checks: a value that is not one, or
+  // a protected key of another binding, would otherwise have its key read,
+  // audited and charged, and then the derivation refuse.
+  requireOneBinding(sources);
   requireHashingAllowed(value, 'hmac');
 
   const plan = planHash('hmac', algorithm, options);
@@ -155,8 +167,6 @@ export function hmac(
   // after the value had been read would charge an exposure for nothing.
   const keyBytes = requireHmacKey(key instanceof Sensitive ? readExposed(key, ctx, details) : key);
   const raw = readExposed(value, ctx, details);
-
-  const sources: Sensitive<SensitivityClass>[] = key instanceof Sensitive ? [value, key] : [value];
 
   return deriveSensitiveString(
     applyHmac(raw, keyBytes, plan),

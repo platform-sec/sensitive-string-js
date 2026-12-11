@@ -401,3 +401,36 @@ describe('development mode names the caller, not an operation module', () => {
     });
   });
 });
+
+describe('hmac() checks its operands before it reads either', () => {
+  function recording(): { log: string[]; ctx: RevealContext } {
+    const log: string[] = [];
+    return {
+      log,
+      ctx: { name: 'hmac', auditReveal: (value) => log.push(value.label ?? '?') },
+    };
+  }
+
+  it('refuses a key of another binding with nothing read', () => {
+    const { log, ctx } = recording();
+    const value = new SensitiveString(CANARY, 'sensitive', 'value');
+    const key = new (createSensitive())('k'.repeat(32), 'credential', 'key');
+
+    expect(() => hashing.hmac(value, 'sha256', key, {}, ctx)).toThrow(/two different factories/);
+    expect(() => value.hmac('sha256', key, {}, ctx)).toThrow(/two different factories/);
+    expect(log).toEqual([]);
+    expect([value.revealCount, key.revealCount]).toEqual([0, 0]);
+  });
+
+  it('refuses a value that is not one with nothing read', () => {
+    const { log, ctx } = recording();
+    const key = new SensitiveString('k'.repeat(32), 'credential', 'key');
+    const fake = {
+      policy: getPolicy('sensitive'),
+      label: 'fake',
+    } as unknown as Sensitive<'sensitive'>;
+
+    expect(() => hashing.hmac(fake, 'sha256', key, {}, ctx)).toThrow(TypeError);
+    expect(log).toEqual([]);
+  });
+});

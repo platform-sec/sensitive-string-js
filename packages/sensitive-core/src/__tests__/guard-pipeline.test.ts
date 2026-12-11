@@ -849,3 +849,19 @@ describe("the README's example", () => {
     expect(token.equals(CANARY)).toBe(true);
   });
 });
+
+describe('renewGuard() on a ttl guard', () => {
+  it('refuses renewal options that are not an object, before anything changes', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'ttl', {
+      ttl: 60_000,
+      allowRenewal: true,
+    });
+    const ttl = guardsOf(value).find(({ guard }) => guard.kind === 'ttl')!.guard;
+    const before = value.expiresAt?.getTime();
+
+    expect(() =>
+      renewGuard(value, ttl, { additionalTtl: 1_000, options: null }, undefined)
+    ).toThrow("renewGuard: a 'ttl' guard's renewal options must be an object, received null");
+    expect(value.expiresAt?.getTime()).toBe(before);
+  });
+});
