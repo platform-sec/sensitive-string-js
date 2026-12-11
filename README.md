@@ -1544,8 +1544,9 @@ const Regional = createSensitive({
   one wire field or one policy field, or a kind that claims a field the class reads itself, refuse it
   too.
 
-`SensitiveString` has no kinds, so its guarded values still refuse the wire, and its `deserialize()`
-still ignores a field it does not know.
+`SensitiveString` has the package's six kinds and no others, so a value with a guard of your own
+refuses the wire, and its `deserialize()` refuses a field none of the six owns, as a class from
+`createSensitive()` does.
 
 ### Memory Hygiene
 
@@ -2688,6 +2689,12 @@ const PayloadSchema = z.object({
 const { token } = PayloadSchema.parse(req.body);
 // token is SensitiveString<'credential'>
 ```
+
+`deserialize()` refuses a payload field it does not know with `UnknownWireFieldError`, naming the
+field and, when it belongs to one of the package's kinds, the kind to import. A field nobody reads
+is a constraint the sender meant and the receiver would drop, so a sender newer than its receiver is
+refused rather than half-honoured. `zSensitiveDeserialize()` lists the wire fields it passes on, and
+Zod drops any other key before `deserialize()` sees it.
 
 > ⚠️ **Security Note**: Serialized sensitive strings contain the **RAW UNREDACTED STRING**. Never log serialized outputs. Only use this method when transmitting data over secure channels (mTLS, encrypted message buses, or VPC-internal communication) to another trusted service.
 

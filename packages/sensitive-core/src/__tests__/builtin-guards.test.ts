@@ -1121,32 +1121,53 @@ describe('revocation', () => {
     });
   });
 
-  it('refuses a bad registry last, after every other option and the policy', () => {
+  // Before 2a the constructor checked the expiry options, the budget, the
+  // registry, the restrictions, the destinations, the release and the guards,
+  // in that order, and a value with two bad options reports the first.
+  it('checks a registry where it always did: after the expiry and budget, before the rest', () => {
+    const bad = { revocationRegistry: 'redis' as never };
+    const build = (options: object) => () =>
+      new SensitiveString(CANARY, 'sensitive', 'r', { ...bad, ...options });
+
+    expect(build({ ttl: -1 })).toThrow(RangeError);
+    expect(build({ maxReveals: -1 })).toThrow(RangeError);
+    expect(build({ restrictions: [] })).toThrow('revocationRegistry must be an object');
+    expect(build({ destinations: [] })).toThrow('revocationRegistry must be an object');
+    expect(build({ releasedBy: 'soon' })).toThrow('revocationRegistry must be an object');
+    expect(build({ guards: 'not a list' })).toThrow('revocationRegistry must be an object');
+    expect(build({})).toThrow('revocationRegistry must be an object');
+  });
+
+  // Not as before 2a, where a policy's expiry was decided with the expiry
+  // options, first: it is decided when the value's ttl guard is created, after
+  // every option has been checked. Only a value with two faults can tell.
+  it("decides the policy's expiry after every option", () => {
+    const Bound = createSensitive({
+      policies: { sensitive: { ...getPolicy('sensitive'), requireExpiration: true } },
+      kinds: [ttlKind, environmentKind, revocationKind],
+    });
+
+    expect(() => new Bound(CANARY, 'sensitive', 'r', {})).toThrow('requires an expiration');
+    expect(() => new Bound(CANARY, 'sensitive', 'r', { restrictions: [] })).toThrow(RangeError);
+    expect(
+      () => new Bound(CANARY, 'sensitive', 'r', { revocationRegistry: 'redis' as never })
+    ).toThrow('revocationRegistry must be an object');
+  });
+
+  // Not as before 2a either, where the revocation fields were read after the
+  // value was built: they are the revocation kind's, decoded with the rest.
+  it('refuses a malformed revoked field before the policy decides the expiry', () => {
     const Bound = createSensitive({
       policies: { sensitive: { ...getPolicy('sensitive'), requireExpiration: true } },
       kinds: [ttlKind, revocationKind],
     });
 
-    expect(
-      () =>
-        new SensitiveString(CANARY, 'sensitive', 'r', {
-          maxReveals: -1,
-          revocationRegistry: 'redis' as never,
-        })
-    ).toThrow(RangeError);
-    expect(
-      () =>
-        new SensitiveString(CANARY, 'sensitive', 'r', {
-          guards: 'not a list' as never,
-          revocationRegistry: 'redis' as never,
-        })
-    ).toThrow('guards must be an array');
-    expect(
-      () => new Bound(CANARY, 'sensitive', 'r', { revocationRegistry: 'redis' as never })
+    expect(() =>
+      Bound.deserialize({ __sensitive: true, klass: 'sensitive', value: CANARY, revoked: false })
+    ).toThrow('revoked must be true or absent');
+    expect(() =>
+      Bound.deserialize({ __sensitive: true, klass: 'sensitive', value: CANARY })
     ).toThrow('requires an expiration');
-    expect(
-      () => new SensitiveString(CANARY, 'sensitive', 'r', { revocationRegistry: 'redis' as never })
-    ).toThrow('revocationRegistry must be an object');
   });
 
   it("rebuilds a payload marked revoked with one guard, latched as the wire's", () => {

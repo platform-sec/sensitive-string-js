@@ -508,10 +508,9 @@ const REVOCATION_SPEC: GuardSpec = defineBuiltinGuard(
 
 /**
  * The revocation guard for a value, given its `revocationRegistry` option as
- * read: the shared spec without one, and one that checks the registry when the
- * value is created with it. Checked at creation rather than here, which the
- * class runs after every other guard's, so a bad registry is still the last
- * thing a construction refuses.
+ * read: the shared spec without one, and one that checks the registry with it.
+ * The registry is checked here, where the class reads the option, which is
+ * where it was checked before revocation became a guard.
  *
  * @internal
  */
@@ -520,8 +519,10 @@ export function revocationSpec(registry: unknown): GuardSpec {
     return REVOCATION_SPEC;
   }
 
+  const checked = requireRegistry(registry);
+
   return defineBuiltinGuard('revoked', 'revocation', (_handle, { label }) =>
-    revocationHooks(undefined, label, requireRegistry(registry))
+    revocationHooks(undefined, label, checked)
   );
 }
 

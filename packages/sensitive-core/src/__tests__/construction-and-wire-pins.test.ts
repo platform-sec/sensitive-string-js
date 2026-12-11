@@ -17,6 +17,7 @@ import {
   RenewalNotAllowedError,
   RevokedSensitiveValueError,
   SensitiveString,
+  UnknownWireFieldError,
   UnreleasedSensitiveValueError,
   getPolicy,
   pruneRevocations,
@@ -235,21 +236,42 @@ describe('the wire format', () => {
     });
   });
 
-  // Step 2a of the plan makes deserialize() refuse a field no guard kind owns, and
-  // changes this test with it.
-  it('ignores a field it does not know', () => {
+  // Ignored until the end of step 2a, which gave every field the class reads
+  // to a guard kind. A field nobody reads is a constraint the sender meant and
+  // the receiver would drop, so it is refused, before the value is built.
+  it('refuses a field it does not know, naming it and never the value', () => {
+    const error = caught(() =>
+      SensitiveString.deserialize({
+        __sensitive: true,
+        klass: 'sensitive',
+        value: CANARY,
+        label: 'unknown-field',
+        maxReveals: 1,
+        futureGuard: { anything: true },
+      })
+    );
+
+    expect(error).toMatchObject({
+      constructor: UnknownWireFieldError,
+      code: 'unknown-wire-field',
+      fields: ['maxReveals', 'futureGuard'],
+      label: 'unknown-field',
+    });
+    expect(String(error) + JSON.stringify(error)).not.toContain(CANARY);
+  });
+
+  it('still reads every field a kind of the class owns', () => {
     const value = SensitiveString.deserialize({
       __sensitive: true,
       klass: 'sensitive',
       value: CANARY,
-      label: 'unknown-field',
-      maxReveals: 1,
-      futureGuard: { anything: true },
+      label: 'known-fields',
+      expiresAt: '2026-12-10T12:01:00.000Z',
+      restrictions: [{ allowedRegions: ['eu'] }],
+      destinations: [{ sinks: ['vault'] }],
     });
 
-    expect(value.reveal()).toBe(CANARY);
-    expect(value.reveal()).toBe(CANARY);
-    expect(value.expiresAt).toBeUndefined();
+    expect(value.expiresAt?.toISOString()).toBe('2026-12-10T12:01:00.000Z');
   });
 
   it('round-trips every field it writes', () => {

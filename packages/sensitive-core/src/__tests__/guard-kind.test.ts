@@ -472,8 +472,8 @@ describe('a factory given kinds', () => {
       const wire = { __sensitive: true, klass: 'sensitive', value: CANARY, geoFences: [['eu']] };
 
       expect(() => Bound.deserialize(wire)).toThrow(UnknownWireFieldError);
-      // The facade keeps ignoring it until its own features are kinds.
-      expect(SensitiveString.deserialize(wire).reveal()).toBe(CANARY);
+      // So does the facade, whose kinds are the package's own.
+      expect(() => SensitiveString.deserialize(wire)).toThrow(UnknownWireFieldError);
     });
 
     it("still reads the class's own fields", () => {

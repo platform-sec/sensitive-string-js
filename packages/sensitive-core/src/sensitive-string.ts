@@ -258,8 +258,8 @@ export interface PolicySource {
   readonly kinds: ReadonlyMap<string, CompiledKind>;
   /**
    * Whether `deserialize()` refuses a field neither the class nor a kind owns.
-   * True for every class the factory makes; the facade keeps ignoring one until
-   * its own features are kinds.
+   * True for every class the package binds: a field nobody reads is a
+   * constraint the receiver would drop without a word.
    */
   readonly refuseUnknownFields: boolean;
 }
@@ -291,7 +291,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
     budgetKind,
     revocationKind,
   ]),
-  refuseUnknownFields: false,
+  refuseUnknownFields: true,
 });
 
 /**
@@ -703,15 +703,21 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     label: string | undefined
   ): readonly Guard[] {
     let specs = NO_SPECS;
-    let registry: unknown;
+    let registered: GuardSpec | undefined;
 
     if (options !== undefined) {
-      // Read in the order the options were validated before they became
-      // guards, which is also why the budget is not in gate order. The list is
-      // sorted once its guards exist, and is usually in order already.
+      // Read and checked in the order the options were checked before they
+      // became guards: the expiry, the budget, the registry, the restrictions,
+      // the destinations, the release, and the caller's guards last. That is
+      // also why the budget is not in gate order; the list is sorted once its
+      // guards exist, and is usually in order already.
+      const ttl = ttlSpec(options);
+      const budget = budgetSpec(options);
+      const registry = options.revocationRegistry;
+      registered = registry === undefined ? undefined : revocationSpec(registry);
       const made = [
-        ttlSpec(options),
-        budgetSpec(options),
+        ttl,
+        budget,
         environmentSpec(options),
         destinationSpec(options),
         releaseSpec(options),
@@ -726,9 +732,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       }
 
       specs = list === undefined ? given : given.length === 0 ? list : [...list, ...given];
-      // Read last, as it was before revocation became a guard, and checked
-      // last too: its guard is the last one created.
-      registry = options.revocationRegistry;
     }
 
     const { kinds } = binding;
@@ -739,8 +742,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // what crosses the wire. A payload marked revoked has given the value its
     // revocation guard already, latched.
     const lead =
-      registry !== undefined
-        ? revocationSpec(registry)
+      registered !== undefined
+        ? registered
         : kinds.has('revocation') && (specs.length === 0 || !specs.some(isRevocationSpec))
           ? revocationSpec(undefined)
           : undefined;

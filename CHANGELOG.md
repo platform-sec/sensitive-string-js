@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `SensitiveString.deserialize()` refuses a payload field it does not know, with
+  `UnknownWireFieldError`, where it used to ignore one. Every field the class reads now belongs to one
+  of the package's guard kinds, and a field none of them owns is a constraint the sender meant that
+  this receiver would drop without a word. A payload carrying `maxReveals`, the rate limit,
+  `allowRenewal`, `maxRenewals` or `renewalCount`, which were ignored because a payload may not set
+  its own budget or renewal rights, is refused for the same reason. The error names the fields and
+  the label, never the value. A class from `createSensitive()` already refused such a field.
+- The constructor checks a `revocationRegistry` where it did before step 2a: after the expiry options
+  and the reveal limits, ahead of the restrictions, the destinations, `releasedBy` and `guards`. Of
+  two faults in one construction the first in that order is reported. A policy's expiry rule
+  (`requireExpiration` with no deadline) is now decided after every option rather than first.
+
 ### Added
 
 - Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and

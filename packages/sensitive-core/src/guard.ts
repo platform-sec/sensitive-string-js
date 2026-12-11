@@ -458,10 +458,9 @@ export function createGuards(
   }
 
   // The package's guard of the first slot, which every value of a class with
-  // its kind gets: created last, so whatever its creation checks is refused
-  // after everything else, and placed first, which is where sorting would put
-  // it, so a list that was in order stays in order. Its place is held from the
-  // start because `unshift()` costs more than the rest of building the list.
+  // its kind gets: placed first, which is where sorting would put it, so a
+  // list that was in order stays in order. Its place is held from the start
+  // because `unshift()` costs more than the rest of building the list.
   const guards: Guard[] = lead === undefined ? [] : [undefined as unknown as Guard];
 
   for (const spec of specs) {

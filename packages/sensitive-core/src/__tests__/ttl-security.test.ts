@@ -9,6 +9,7 @@ import {
   SensitiveString,
   st,
   withRevealContext,
+  UnknownWireFieldError,
 } from '../index.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
 
@@ -521,16 +522,26 @@ describe('TTL security', () => {
     });
 
     it('does not let a payload grant the right to renew a credential', () => {
-      const received = SensitiveString.deserialize({
+      const wire = {
         __sensitive: true,
         klass: 'credential',
         value: CANARY,
         label: 'token',
         expiresAt: new Date(START.getTime() + MINUTE).toISOString(),
-        allowRenewal: true,
-        maxRenewals: 99,
-        renewalCount: 0,
-      });
+      };
+
+      // Renewal fields are no kind's, so a payload carrying them is refused
+      // rather than read; once it ignored them, which granted nothing either.
+      expect(() =>
+        SensitiveString.deserialize({
+          ...wire,
+          allowRenewal: true,
+          maxRenewals: 99,
+          renewalCount: 0,
+        })
+      ).toThrow(UnknownWireFieldError);
+
+      const received = SensitiveString.deserialize(wire);
 
       expect(received.isRenewable()).toBe(false);
       expect(() => received.renew(MINUTE)).toThrow(RenewalNotAllowedError);

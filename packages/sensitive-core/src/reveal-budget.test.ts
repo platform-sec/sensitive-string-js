@@ -10,6 +10,7 @@ import {
   st,
   withDevMode,
   withRevealContext,
+  UnknownWireFieldError,
 } from './index.js';
 import { chargeReveal, checkRevealBudget, planRevealBudget } from './reveal-budget.js';
 import type { RevealDetails } from './index.js';
@@ -634,20 +635,20 @@ describe('reveal counting and rate limiting', () => {
       expect(received.reveal()).toBe('api-key');
     });
 
-    it('ignores limits a payload claims for itself', () => {
-      const received = SensitiveString.deserialize<'credential'>({
-        __sensitive: true,
-        klass: 'credential',
-        value: 'api-key',
-        label: 'api_key',
-        maxReveals: 0,
-        revealWindow: 1,
-        maxRevealsPerWindow: 1,
-      });
-
-      expect(received.isExhausted()).toBe(false);
-      expect(received.reveal()).toBe('api-key');
-      expect(received.reveal()).toBe('api-key');
+    it('refuses limits a payload claims for itself', () => {
+      // A budget never travels, so these are no kind's fields, and a payload
+      // carrying them is refused rather than read; once it ignored them.
+      expect(() =>
+        SensitiveString.deserialize<'credential'>({
+          __sensitive: true,
+          klass: 'credential',
+          value: 'api-key',
+          label: 'api_key',
+          maxReveals: 0,
+          revealWindow: 1,
+          maxRevealsPerWindow: 1,
+        })
+      ).toThrow(UnknownWireFieldError);
     });
   });
 
