@@ -12,7 +12,6 @@ import type {
 } from './types.js';
 import { constantTimeEquals, constantTimeEqualsBytes } from './compare.js';
 import { getPolicy, defaultCombineClasses, getRegisteredClasses, hasPolicy } from './policy.js';
-import { getCurrentRevealContext } from './context.js';
 import { isInsideRedaction, RevealDuringRedactionError } from './redaction-scope.js';
 import { SensitiveBsonError } from './bson.js';
 import { applyMask, maskAuditDetails, planMask } from './mask.js';
@@ -1001,7 +1000,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     access: 'compare' | 'expose',
     ctx: RevealContext | undefined,
     details: RevealDetails
-  ): RevealContext | null | undefined {
+  ): RevealContext | null {
     // A walk that is running a toJSON() on the object's behalf gets no raw
     // value: whatever the toJSON() returned would be logged as it is. Refused
     // before the deadline check, the policy and the audit hook, because a log
@@ -1022,10 +1021,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // to be told when both are true.
     this.#refuseIfCleared();
 
-    // Resolved ahead of the checks rather than after the environment, where it
-    // used to be, because a guard in any slot is handed it. Reading the ambient
-    // store has no effect of its own, so no check sees a different answer.
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
+    // The context the caller passed and nothing else: this class never reads an
+    // ambient one. `SensitiveString` fills a missing context from the ambient
+    // store in its own members before they reach here, so the one place an
+    // ambient context exists is the facade. A policy hook and the audit hook
+    // still receive `null` for none, as they always have.
+    const effectiveCtx = ctx ?? null;
     const guards = this.#guards;
     const slots = this.#slots;
 
@@ -1290,9 +1291,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       throw new TypeError(`renewGuard: a guard of kind '${guardKind(guard)}' has nothing to renew`);
     }
 
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
-    this.#checkRenewal(effectiveCtx ?? undefined);
-    this.#planAndRenew(guard, hooks, request, effectiveCtx);
+    this.#checkRenewal(ctx);
+    this.#planAndRenew(guard, hooks, request, ctx ?? null);
   }
 
   /** `renewOwned()`; see there. */
@@ -1316,8 +1316,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       throw new RenewalNotAllowedError('derived', this.label);
     }
 
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
-    this.#checkRenewal(effectiveCtx ?? undefined);
+    this.#checkRenewal(ctx);
 
     const guard = own.guards.find((candidate) => guardKind(candidate) === kind);
     const hooks = guard === undefined ? undefined : hooksFor(guard);
@@ -1326,7 +1325,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       throw missing(this.label);
     }
 
-    this.#planAndRenew(guard, hooks, request, effectiveCtx);
+    this.#planAndRenew(guard, hooks, request, ctx ?? null);
   }
 
   /**
@@ -1812,7 +1811,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * cleared has still not dropped its own copy, so `clear()` on it is not a
    * no-op.
    *
-   * @param ctx - Optional reveal context for auditing. The ambient context is used when this is omitted.
+   * @param ctx - The reveal context to audit under, or `undefined` for none. `SensitiveString`
+   *   fills a missing one from the ambient context; this class reads none.
    *
    * @example
    * ```ts
@@ -1822,7 +1822,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * token.reveal();    // throws ClearedSensitiveValueError
    * ```
    */
-  clear(ctx?: RevealContext): void {
+  clear(ctx: RevealContext | undefined): void {
     // Guarded on this instance's own clear, never on the inherited flag. A
     // derivative whose origin was cleared is already refused for every read,
     // and still holds its own copy of the plaintext and its own pin on the
@@ -1875,18 +1875,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     this.#box = undefined;
     this.#value = '';
 
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
-
     try {
       // After the state change, which is the inverse of renew()'s order and the
       // same as revoke()'s. renew() audits first so a sink that throws stops the
       // extension; a clear is not something a sink may veto, and a sink that
       // fails must not make it look as though the destruction did not happen.
-      effectiveCtx?.auditReveal?.(
-        this,
-        { operation: 'clear', propagated: own !== undefined },
-        effectiveCtx
-      );
+      ctx?.auditReveal?.(this, { operation: 'clear', propagated: own !== undefined }, ctx);
     } catch {
       // See above. The value is already gone.
     }

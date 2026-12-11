@@ -2,12 +2,14 @@
  * `SensitiveString`: the class core exports, and the only one most code names.
  *
  * It is the lean base class `Sensitive` bound to the process-wide policy
- * registry, with every gated member's context made optional again. The base
- * requires the context on every member that runs the gate, so code written
- * against it states the missing context where review sees it; this class keeps
- * today's signatures for the code already written against them. Until the
- * ambient context moves here from the base, each override only passes the
- * argument on.
+ * registry, with every gated member's context made optional again and filled,
+ * when the caller passes none, from the ambient context `withRevealContext()`
+ * sets. The base requires the context on every member that runs the gate and
+ * never reads an ambient one, so code written against it states the missing
+ * context where review sees it; this class keeps today's signatures, and
+ * today's fallback, for the code already written against them. This file and
+ * the root functions made for this class (`facade-functions.ts`) are the only
+ * readers of the ambient store.
  *
  * Bound in its own static block rather than by a call beside it, so the binding
  * is part of the class definition: importing the class is importing the binding,
@@ -17,6 +19,7 @@
  * user's subclass constructor never runs for them.
  */
 
+import { getCurrentRevealContext } from './context.js';
 import { registerLibraryFile } from './dev-mode.js';
 import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
 import { isExhausted, revealsRemaining } from './reveal-budget.js';
@@ -37,6 +40,16 @@ import type {
 // Every override here runs the base's member, so a stack development mode
 // captures would otherwise name this file instead of the caller.
 registerLibraryFile();
+
+/**
+ * The context a member runs under: the one passed, or the ambient one when the
+ * call passed none. Read once per call, before the base's member runs, so every
+ * value a member reads, `equals()`'s other operand and `hmac()`'s key included,
+ * is read under the same context, as it was when the base read the store.
+ */
+function orAmbient(ctx: RevealContext | undefined): RevealContext | undefined {
+  return ctx ?? getCurrentRevealContext() ?? undefined;
+}
 
 export class SensitiveString<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
   static {
@@ -136,7 +149,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    *
    * @param additionalTtl - Milliseconds to add. Must be positive.
    * @param options - `maxExtension` clamps the resulting deadline.
-   * @param ctx - Optional reveal context for authorization and auditing.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
    * @throws ClearedSensitiveValueError If the value, or one it was derived from, has been cleared.
    * @throws RenewalNotAllowedError If renewal is refused, or a cap leaves no room to extend.
    * @throws RangeError If `additionalTtl` is not a positive, finite number.
@@ -150,7 +163,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    * ```
    */
   renew(additionalTtl: number, options: RenewalOptions = {}, ctx?: RevealContext): void {
-    renew(this, additionalTtl, options, ctx);
+    renew(this, additionalTtl, options, orAmbient(ctx));
   }
 
   /**
@@ -177,7 +190,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    *
    * @param reason - Why, for the error message and the audit record. Developer
    *   text: it must not carry any part of the protected value.
-   * @param ctx - Optional reveal context for auditing.
+   * @param ctx - Reveal context for auditing; the ambient one when omitted.
    * @throws TypeError If `reason` is not a string.
    *
    * @example
@@ -187,7 +200,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    * ```
    */
   revoke(reason: string, ctx?: RevealContext): void {
-    revoke(this, reason, ctx);
+    revoke(this, reason, orAmbient(ctx));
   }
 
   /**
@@ -246,24 +259,32 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     return super.fromOptional<C>(value, klass, label, options) as SensitiveString<C> | null;
   }
 
+  /**
+   * Destroy this instance's copy of the plaintext; see `Sensitive.clear()`.
+   * Audited under the context passed, or the ambient one.
+   */
+  override clear(ctx?: RevealContext): void {
+    super.clear(orAmbient(ctx));
+  }
+
   override reveal(ctx?: RevealContext): string {
-    return super.reveal(ctx);
+    return super.reveal(orAmbient(ctx));
   }
 
   override revealBytes(ctx?: RevealContext): Buffer {
-    return super.revealBytes(ctx);
+    return super.revealBytes(orAmbient(ctx));
   }
 
   override serialize(ctx?: RevealContext): SerializedSensitiveString {
-    return super.serialize(ctx);
+    return super.serialize(orAmbient(ctx));
   }
 
   override equals(other: string | Sensitive<SensitivityClass>, ctx?: RevealContext): boolean {
-    return super.equals(other, ctx);
+    return super.equals(other, orAmbient(ctx));
   }
 
   override mask(options: MaskOptions = {}, ctx?: RevealContext): string {
-    return super.mask(options, ctx);
+    return super.mask(options, orAmbient(ctx));
   }
 
   override hash(
@@ -271,7 +292,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     options: HashOptions = {},
     ctx?: RevealContext
   ): SensitiveString<'credential'> {
-    return super.hash(algorithm, options, ctx) as SensitiveString<'credential'>;
+    return super.hash(algorithm, options, orAmbient(ctx)) as SensitiveString<'credential'>;
   }
 
   override hmac(
@@ -280,18 +301,18 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     options: HmacOptions = {},
     ctx?: RevealContext
   ): SensitiveString<'credential'> {
-    return super.hmac(algorithm, key, options, ctx) as SensitiveString<'credential'>;
+    return super.hmac(algorithm, key, options, orAmbient(ctx)) as SensitiveString<'credential'>;
   }
 
   override concat<D extends SensitivityClass>(
     other: string | Sensitive<D>,
     ctx?: RevealContext
   ): SensitiveString<SensitivityClass> {
-    return super.concat<D>(other, ctx) as SensitiveString<SensitivityClass>;
+    return super.concat<D>(other, orAmbient(ctx)) as SensitiveString<SensitivityClass>;
   }
 
   override map(fn: (value: string) => string, ctx?: RevealContext): SensitiveString<C> {
-    return super.map(fn, ctx) as SensitiveString<C>;
+    return super.map(fn, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override reclassify<D extends SensitivityClass>(
@@ -299,35 +320,35 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     newLabel?: string,
     ctx?: RevealContext
   ): SensitiveString<D> {
-    return super.reclassify<D>(newKlass, newLabel, ctx) as SensitiveString<D>;
+    return super.reclassify<D>(newKlass, newLabel, orAmbient(ctx)) as SensitiveString<D>;
   }
 
   override substring(start: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.substring(start, end, ctx) as SensitiveString<C>;
+    return super.substring(start, end, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override slice(start?: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.slice(start, end, ctx) as SensitiveString<C>;
+    return super.slice(start, end, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override trim(ctx?: RevealContext): SensitiveString<C> {
-    return super.trim(ctx) as SensitiveString<C>;
+    return super.trim(orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override trimStart(ctx?: RevealContext): SensitiveString<C> {
-    return super.trimStart(ctx) as SensitiveString<C>;
+    return super.trimStart(orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override trimEnd(ctx?: RevealContext): SensitiveString<C> {
-    return super.trimEnd(ctx) as SensitiveString<C>;
+    return super.trimEnd(orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override toLowerCase(ctx?: RevealContext): SensitiveString<C> {
-    return super.toLowerCase(ctx) as SensitiveString<C>;
+    return super.toLowerCase(orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override toUpperCase(ctx?: RevealContext): SensitiveString<C> {
-    return super.toUpperCase(ctx) as SensitiveString<C>;
+    return super.toUpperCase(orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override padStart(
@@ -335,7 +356,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     padString?: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.padStart(targetLength, padString, ctx) as SensitiveString<C>;
+    return super.padStart(targetLength, padString, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override padEnd(
@@ -343,58 +364,58 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     padString?: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.padEnd(targetLength, padString, ctx) as SensitiveString<C>;
+    return super.padEnd(targetLength, padString, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override charAt(index: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.charAt(index, ctx) as SensitiveString<C>;
+    return super.charAt(index, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override at(index: number, ctx?: RevealContext): SensitiveString<C> | undefined {
-    return super.at(index, ctx) as SensitiveString<C> | undefined;
+    return super.at(index, orAmbient(ctx)) as SensitiveString<C> | undefined;
   }
 
   override startsWith(searchString: string, position?: number, ctx?: RevealContext): boolean {
-    return super.startsWith(searchString, position, ctx);
+    return super.startsWith(searchString, position, orAmbient(ctx));
   }
 
   override endsWith(searchString: string, endPosition?: number, ctx?: RevealContext): boolean {
-    return super.endsWith(searchString, endPosition, ctx);
+    return super.endsWith(searchString, endPosition, orAmbient(ctx));
   }
 
   override includes(searchString: string, position?: number, ctx?: RevealContext): boolean {
-    return super.includes(searchString, position, ctx);
+    return super.includes(searchString, position, orAmbient(ctx));
   }
 
   override indexOf(searchString: string, position?: number, ctx?: RevealContext): number {
-    return super.indexOf(searchString, position, ctx);
+    return super.indexOf(searchString, position, orAmbient(ctx));
   }
 
   override lastIndexOf(searchString: string, position?: number, ctx?: RevealContext): number {
-    return super.lastIndexOf(searchString, position, ctx);
+    return super.lastIndexOf(searchString, position, orAmbient(ctx));
   }
 
   override test(pattern: RegExp, ctx?: RevealContext): boolean {
-    return super.test(pattern, ctx);
+    return super.test(pattern, orAmbient(ctx));
   }
 
   override search(pattern: RegExp, ctx?: RevealContext): number {
-    return super.search(pattern, ctx);
+    return super.search(pattern, orAmbient(ctx));
   }
 
   override match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null {
-    return super.match(pattern, ctx) as SensitiveString<C>[] | null;
+    return super.match(pattern, orAmbient(ctx)) as SensitiveString<C>[] | null;
   }
 
   override matchGroups(
     pattern: RegExp,
     ctx?: RevealContext
   ): Record<string, SensitiveString<C>> | null {
-    return super.matchGroups(pattern, ctx) as Record<string, SensitiveString<C>> | null;
+    return super.matchGroups(pattern, orAmbient(ctx)) as Record<string, SensitiveString<C>> | null;
   }
 
   override matchAll(pattern: RegExp, ctx?: RevealContext): IterableIterator<SensitiveString<C>[]> {
-    return super.matchAll(pattern, ctx) as IterableIterator<SensitiveString<C>[]>;
+    return super.matchAll(pattern, orAmbient(ctx)) as IterableIterator<SensitiveString<C>[]>;
   }
 
   override split(
@@ -402,7 +423,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     limit?: number,
     ctx?: RevealContext
   ): SensitiveString<C>[] {
-    return super.split(separator, limit, ctx) as SensitiveString<C>[];
+    return super.split(separator, limit, orAmbient(ctx)) as SensitiveString<C>[];
   }
 
   override replace(
@@ -410,7 +431,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     replaceValue: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.replace(searchValue, replaceValue, ctx) as SensitiveString<C>;
+    return super.replace(searchValue, replaceValue, orAmbient(ctx)) as SensitiveString<C>;
   }
 
   override replaceAll(
@@ -418,6 +439,6 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     replaceValue: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.replaceAll(searchValue, replaceValue, ctx) as SensitiveString<C>;
+    return super.replaceAll(searchValue, replaceValue, orAmbient(ctx)) as SensitiveString<C>;
   }
 }

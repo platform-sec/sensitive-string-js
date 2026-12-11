@@ -331,7 +331,8 @@ await withRevealContext(
 ```
 
 The context is the one passed to the call, or the ambient one when the call passed none, which is
-the same context the policy's `checkRevealAllowed` was asked to authorize. It is not always the
+the same context the policy's `checkRevealAllowed` was asked to authorize. A class from
+`createSensitive()` reads no ambient context, so for its values it is always the one passed. It is not always the
 context the hook was installed on: an integration that nests a child through `createChildContext()`
 to tag a reveal with a table, a column or an argument path is audited under the child, and that is
 what arrives here. `getCurrentRevealContext()` inside the hook answers a different question, namely

@@ -1,4 +1,3 @@
-import { getCurrentRevealContext } from './context.js';
 import { GuardRefusal } from './errors.js';
 import { getGlobalSingleton } from './global-state.js';
 import {
@@ -918,10 +917,10 @@ export function revoke(
     return;
   }
 
-  const effectiveCtx = ctx ?? getCurrentRevealContext();
-
+  // The context passed and no other: `SensitiveString.revoke()` fills a missing
+  // one from the ambient store before calling here.
   try {
-    effectiveCtx?.auditReveal?.(value, revokeAuditDetails(record), effectiveCtx);
+    ctx?.auditReveal?.(value, revokeAuditDetails(record), ctx);
   } catch {
     // Swallowed; see above.
   }

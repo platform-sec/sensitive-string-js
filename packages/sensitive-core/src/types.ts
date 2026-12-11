@@ -723,7 +723,9 @@ export interface AuditContext {
 
 /**
  * Context for tracking and auditing reveal operations.
- * Can be passed explicitly or set via AsyncLocalStorage.
+ * Passed explicitly, or, for `SensitiveString` alone, set through
+ * `withRevealContext()` and read from the ambient store when a call passes
+ * none. A class from `createSensitive()` reads only the one passed.
  */
 export interface RevealContext {
   /** Descriptive name for the context (e.g., "http-request", "migration-job") */
@@ -739,13 +741,14 @@ export interface RevealContext {
    * mask options that produced it.
    *
    * `context` is the context the operation actually ran under: the one passed
-   * to the call, or the ambient one when the call passed none, which is the
-   * same context the policy's `checkRevealAllowed` was asked to authorize
-   * against. It is not always the context this hook was installed on. A hook
-   * inherited through `createChildContext()` is called with the child, so an
-   * integration that tags a reveal with the table, the column or the argument
-   * path reaches a sink here rather than through `getCurrentRevealContext()`,
-   * which reports where the caller stood and not what the reveal was for.
+   * to the call, or, on a `SensitiveString`, the ambient one when the call
+   * passed none, which is the same context the policy's `checkRevealAllowed`
+   * was asked to authorize against. It is not always the context this hook
+   * was installed on. A hook inherited through `createChildContext()` is
+   * called with the child, so an integration that tags a reveal with the
+   * table, the column or the argument path reaches a sink here rather than
+   * through `getCurrentRevealContext()`, which reports where the caller stood
+   * and not what the reveal was for.
    *
    * The return value is ignored. A sink that must stop the reveal throws
    * synchronously; a Promise it returns is not awaited, so a rejection after an

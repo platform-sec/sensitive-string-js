@@ -12,7 +12,7 @@ import { bench, describe } from 'vitest';
 
 import { SensitiveString } from '../facade.js';
 import { getDefaultPolicy, getPolicy, hasPolicy, getRegisteredClasses } from '../policy.js';
-import { st } from '../template.js';
+import { st } from '../facade-functions.js';
 import { benchFloor, consume, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';
 
 /**

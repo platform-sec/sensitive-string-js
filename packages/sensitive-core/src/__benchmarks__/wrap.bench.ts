@@ -16,12 +16,8 @@
 
 import { bench, describe } from 'vitest';
 
-import {
-  checkSensitiveFieldsWrapped,
-  unwrapSensitiveByPath,
-  validateSensitiveFieldConfig,
-  wrapSensitiveByPath,
-} from '../wrap.js';
+import { checkSensitiveFieldsWrapped, validateSensitiveFieldConfig } from '../wrap.js';
+import { unwrapSensitiveByPath, wrapSensitiveByPath } from '../facade-functions.js';
 import { classifyField, compileClassification } from '../classification.js';
 import type { ClassificationSpec } from '../classification.js';
 import { benchFloor, consume, PAYLOAD_FIELDS, plainPayload, requestPayload } from './fixtures.js';

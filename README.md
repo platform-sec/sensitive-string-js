@@ -284,7 +284,8 @@ app.post('/payment', async (req, res) => {
 
 The hook's third argument is the context the operation actually ran under: the one passed to the
 call, or the ambient one when the call passed none, which is the same context the policy's
-`checkRevealAllowed` was asked to authorize. It is not always the context the hook was installed on.
+`checkRevealAllowed` was asked to authorize. A class from [`createSensitive()`](#bound-policies) reads
+no ambient context, so for its values it is always the one passed. It is not always the context the hook was installed on.
 An integration that nests a child context to tag a reveal with a table, a column or an argument path
 is audited under the child, so those tags arrive here rather than through `getCurrentRevealContext()`,
 which reports where the caller stood. It carries `name`, `reason` and `tags` and no `auditReveal`,
@@ -2645,6 +2646,26 @@ String(key); // '[api-key]', whatever the registry says
 `SensitiveString` is the same mechanism bound to the live registry. Every class the factory makes,
 and `SensitiveString` itself, extends the base class `Sensitive`, whose gated members take the
 reveal context as a required argument. Pass `undefined` to state that there is none.
+
+A class from `createSensitive()` never reads the ambient context. Its values are read under the
+context each call passes and no other, so `withRevealContext()` does not reach them: no audit hook
+it installs is called and no policy sees it. `SensitiveString` fills a missing context from the
+ambient one in each of its members, as it always has. So do the root functions, whatever the class
+of the values they are handed: `toWorkerPayload()` and `unwrapSensitiveByPath()` fill the context,
+`fromWorkerPayload()` forwards the ambient audit hook, and `withWorkerPayload()` installs the
+payload's context as the ambient one. The builders made for a class follow the class: a tag from `templateFor(cls)` has only the
+configured form, `templateFor(cls)({ ctx })`, with `ctx` required, and `workerFor(cls)` returns
+`fromWorkerPayload` alone, whose audit hook is its `auditReveal` option and nothing ambient. It has
+no `withWorkerPayload`, because installing the payload's context as the ambient one would reach none
+of the class's values; pass the returned `context` to each read instead.
+
+```typescript
+const tag = templateFor(ApiKey)({ ctx: undefined });   // a missing context, stated
+const url = tag`https://api.example.com/?key=${key}`;
+
+const { values, context } = workerFor(ApiKey).fromWorkerPayload(workerData, { auditReveal });
+callApi(values.token.reveal(context));
+```
 
 The package builds a value under the bound class with the base constructor alone: a derivative, a
 `deserialize()`, `fromBuffer()` or `fromOptional()` result, and whatever the builders made for the

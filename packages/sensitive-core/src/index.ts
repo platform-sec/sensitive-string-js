@@ -168,10 +168,8 @@ export { UnreleasedSensitiveValueError } from './release.js';
 export type { ReleaseStatus } from './release.js';
 
 // Worker thread and child process handoff
+export { toWorkerPayload, fromWorkerPayload, withWorkerPayload } from './facade-functions.js';
 export {
-  toWorkerPayload,
-  fromWorkerPayload,
-  withWorkerPayload,
   MalformedWorkerPayloadError,
   ConsumedWorkerPayloadError,
   MissingWorkerValueError,
@@ -283,14 +281,14 @@ export {
 export type { DeterministicRedactorOptions } from './deterministic.js';
 
 // Template literals
-export { sensitiveTemplate, st, templateFor } from './template.js';
+export { sensitiveTemplate, st } from './facade-functions.js';
 export type {
-  TemplateValue,
   SensitiveTemplateOptions,
   SensitiveTemplateTag,
   SensitiveTemplate,
-  TemplateFor,
-} from './template.js';
+} from './facade-functions.js';
+export { templateFor } from './template.js';
+export type { TemplateValue, TemplateFor, TemplateForOptions } from './template.js';
 
 // Policy management
 export {
@@ -359,9 +357,11 @@ export type {
 export {
   wrapSensitiveByPath,
   unwrapSensitiveByPath,
+  wrapSensitiveByClassification,
+} from './facade-functions.js';
+export {
   validateSensitiveFieldConfig,
   checkSensitiveFieldsWrapped,
-  wrapSensitiveByClassification,
   checkClassifiedFieldsWrapped,
   wrapFor,
 } from './wrap.js';

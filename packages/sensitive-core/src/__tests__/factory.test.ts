@@ -336,7 +336,7 @@ describe('createSensitive', () => {
 
     it('builds a template under the class it was made for', () => {
       const Bound = createSensitive({ policies: { sensitive: policy('sensitive', 'BOUND') } });
-      const tag = templateFor(Bound);
+      const tag = templateFor(Bound)({ ctx: undefined });
 
       const plain = tag`id=${42}`;
       const derived = tag`token=${new Bound(CANARY, 'sensitive')}`;
@@ -353,7 +353,7 @@ describe('createSensitive', () => {
         policies: { sensitive: policy('sensitive', 'SUB') },
         extend: (Base) => class Sub extends Base {},
       });
-      const result = templateFor(Sub)`id=${42}`;
+      const result = templateFor(Sub)({ ctx: undefined })`id=${42}`;
 
       expect(Object.getPrototypeOf(result)).toBe(Sub.prototype);
       expect(String(result)).toBe('[SUB]');
@@ -445,7 +445,9 @@ describe('createSensitive', () => {
       const A = createSensitive();
       const value = new SensitiveString(CANARY, 'sensitive', 'facade', { maxReveals: 1 });
 
-      expect(() => templateFor(A)`token=${value}`).toThrow(/two different factories/);
+      expect(() => templateFor(A)({ ctx: undefined })`token=${value}`).toThrow(
+        /two different factories/
+      );
       expect(value.revealCount).toBe(0);
     });
 

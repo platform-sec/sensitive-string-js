@@ -8,7 +8,6 @@ import {
   type BoundClass,
   type PolicySource,
 } from './sensitive-string.js';
-import { SensitiveString } from './facade.js';
 import { defaultCombineClasses } from './policy.js';
 
 /**
@@ -32,11 +31,27 @@ function isSensitiveString(value: unknown): value is Sensitive<SensitivityClass>
 export type TemplateValue = string | number | boolean | Sensitive<SensitivityClass>;
 
 /**
- * Options for the configured form of {@link sensitiveTemplate}.
+ * What the template needs besides its parts: the context to read the
+ * interpolations under, the result's label, and a class to tighten to. The
+ * facade's options and `templateFor()`'s both have this shape; they differ in
+ * whether the context may be left out.
  */
-export interface SensitiveTemplateOptions<K extends SensitivityClass = SensitivityClass> {
-  /** Reveal context for the interpolated values. Defaults to the ambient context. */
-  ctx?: RevealContext;
+export interface TemplateBuildOptions<K extends SensitivityClass = SensitivityClass> {
+  readonly ctx?: RevealContext | undefined;
+  readonly label?: string | undefined;
+  readonly klass?: K | undefined;
+}
+
+/**
+ * Options for a tag made by `templateFor()`.
+ */
+export interface TemplateForOptions<K extends SensitivityClass = SensitivityClass> {
+  /**
+   * Reveal context for the interpolated values, required: pass `undefined` to
+   * state that there is none. Each value is read through its own `reveal()`
+   * under exactly this context; nothing here reads an ambient one.
+   */
+  ctx: RevealContext | undefined;
   /** Label for the result. No label is inferred from the interpolations. */
   label?: string;
   /** Class for the result. May only tighten the inherited class, never loosen it. */
@@ -44,26 +59,12 @@ export interface SensitiveTemplateOptions<K extends SensitivityClass = Sensitivi
 }
 
 /**
- * The tagged-template function returned by the configured form.
+ * A template tag made for a class by `templateFor()`. Only the configured form,
+ * `tag({ ctx })` followed by the template, because the context is required.
  */
-export type SensitiveTemplateTag<K extends SensitivityClass = SensitivityClass> = (
-  strings: TemplateStringsArray,
-  ...values: TemplateValue[]
-) => SensitiveString<K>;
-
-/** The facade's template tag: `sensitiveTemplate` and `st`. */
-export interface SensitiveTemplate {
-  (strings: TemplateStringsArray, ...values: TemplateValue[]): SensitiveString<SensitivityClass>;
-  <K extends SensitivityClass = SensitivityClass>(
-    options: SensitiveTemplateOptions<K>
-  ): SensitiveTemplateTag<K>;
-}
-
-/** A template tag made for a class by `templateFor()`. */
 export interface TemplateFor {
-  (strings: TemplateStringsArray, ...values: TemplateValue[]): Sensitive<SensitivityClass>;
   <K extends SensitivityClass = SensitivityClass>(
-    options: SensitiveTemplateOptions<K>
+    options: TemplateForOptions<K>
   ): (strings: TemplateStringsArray, ...values: TemplateValue[]) => Sensitive<K>;
 }
 
@@ -126,7 +127,7 @@ function planTemplate(
   policies: PolicySource,
   strings: TemplateStringsArray,
   values: readonly unknown[],
-  options: SensitiveTemplateOptions
+  options: TemplateBuildOptions
 ): TemplatePlan {
   // A tagged template always supplies one more part than interpolations. A
   // direct call that disagrees would silently drop values from the result.
@@ -216,7 +217,7 @@ function buildTemplate(
   cls: BoundClass,
   strings: TemplateStringsArray,
   values: readonly unknown[],
-  options: SensitiveTemplateOptions
+  options: TemplateBuildOptions
 ): Sensitive<SensitivityClass> {
   const { binding } = resolveBinding(cls);
   const plan = planTemplate(binding, strings, values, options);
@@ -235,7 +236,9 @@ function buildTemplate(
       const value = values[index];
       assembled.push(
         // reveal() authorizes and audits the read; a denial throws before the
-        // result exists.
+        // result exists. The value's own member, so a `SensitiveString` fills a
+        // missing context from the ambient store and a value of a class from
+        // `createSensitive()` is read under exactly the one given.
         value instanceof Sensitive ? value.reveal(options.ctx) : String(value)
       );
     }
@@ -267,7 +270,13 @@ function isTemplateStringsArray(value: unknown): value is TemplateStringsArray {
  * with one is derived from what it interpolates, under their class.
  *
  * A tagged template cannot take the class as an argument, so the tag is made
- * for one. `sensitiveTemplate` and `st` are the tag made for `SensitiveString`.
+ * for one. `sensitiveTemplate` and `st` are the tag made for `SensitiveString`,
+ * whose context may be left out.
+ *
+ * The context is required in the type, so the tag has only its configured form:
+ * `templateFor(cls)({ ctx: undefined })` before the template states a missing
+ * context where review sees it. At runtime the direct form still builds, under
+ * no context.
  */
 export function templateFor(cls: BoundClass): TemplateFor {
   // The bound class, not a subclass of it, so a subclass constructor never runs
@@ -275,7 +284,7 @@ export function templateFor(cls: BoundClass): TemplateFor {
   const bound = resolveBinding(cls).cls;
 
   function tag(
-    stringsOrOptions: TemplateStringsArray | SensitiveTemplateOptions,
+    stringsOrOptions: TemplateStringsArray | TemplateBuildOptions,
     ...values: TemplateValue[]
   ):
     | Sensitive<SensitivityClass>
@@ -300,48 +309,3 @@ export function templateFor(cls: BoundClass): TemplateFor {
 
   return tag as TemplateFor;
 }
-
-/**
- * Build a `SensitiveString` from a template literal.
- *
- * Every interpolated `SensitiveString` is read through `reveal()`, so policy
- * checks and audit hooks run once per value, and the raw values are never
- * exposed to the caller as a plain string. The result inherits the most
- * restrictive interpolated class and retains the state of every value it read.
- *
- * Plain interpolations do not affect the class, but they are part of the
- * protected value: the whole result redacts, message text included. For a log
- * line use an untagged template literal, where `toString()` redacts only the
- * interpolation, or pass the value through `safeLog()` as a structured field.
- *
- * @throws TypeError If an interpolation is not a string, number, boolean, or `SensitiveString`.
- * @throws Error If a policy denies a reveal, or if `klass` would loosen the inherited class.
- *
- * @example
- * ```ts
- * const apiKey = new SensitiveString('sk_live_abc123', 'credential', 'api_key');
- * const userId = new SensitiveString('user_456', 'sensitive', 'user_id');
- *
- * const url = st`https://api.example.com/users/${userId}?key=${apiKey}`;
- * console.log(url.klass); // 'credential'
- * console.log(String(url)); // '[REDACTED:credential]'
- * ```
- *
- * @example
- * ```ts
- * // Configured form: audit context, label, and a tightened class.
- * const url = sensitiveTemplate({
- *   ctx: { name: 'build-api-url', reason: 'constructing external API request' },
- *   label: 'gateway_url',
- *   klass: 'credential',
- * })`https://gateway.example.com/charge?user=${userId}`;
- * ```
- */
-// The tag builds under `SensitiveString`, so what it returns is one: the facade's
-// own members are on it.
-export const sensitiveTemplate = templateFor(SensitiveString) as unknown as SensitiveTemplate;
-
-/**
- * Short alias for {@link sensitiveTemplate}.
- */
-export const st: SensitiveTemplate = sensitiveTemplate;

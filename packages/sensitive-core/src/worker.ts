@@ -21,7 +21,6 @@
  * `postMessage`, a `MessagePort`, a `BroadcastChannel`, and, with
  * `transport: 'json'`, `child_process` IPC.
  */
-import { getCurrentRevealContext, withRevealContext } from './context.js';
 import { SensitiveStringError } from './errors.js';
 import { assignOwn } from './own-property.js';
 import { probeBuiltin, probeEntries, probeProperty, probeTag } from './probe.js';
@@ -34,7 +33,7 @@ import {
   type BoundClass,
   type PolicySource,
 } from './sensitive-string.js';
-import { SensitiveString } from './facade.js';
+import type { SensitiveString } from './facade.js';
 import { expiresAt, ExpiredSensitiveValueError, isExpired } from './ttl.js';
 import type {
   RevealContext,
@@ -106,7 +105,10 @@ export interface WorkerPayloadOptions {
    */
   worker?: string | URL;
 
-  /** The context to authorize against and to carry. Defaults to the ambient context. */
+  /**
+   * The context to authorize against and to carry. Defaults to the ambient
+   * context, whatever the class of the values.
+   */
   context?: RevealContext;
 
   /**
@@ -129,6 +131,14 @@ export interface WorkerPayloadOptions {
    */
   transport?: WorkerTransport;
 }
+
+/**
+ * The options of `toWorkerPayload()` as `workerFor()`'s side of the package
+ * takes them: `context` is required, and `undefined` states that there is none.
+ */
+export type ExplicitWorkerPayloadOptions = Omit<WorkerPayloadOptions, 'context'> & {
+  readonly context: RevealContext | undefined;
+};
 
 /** The wire form of each value, under the key it had. */
 export type WorkerPayloadValues<T> = { readonly [K in keyof T]: SerializedSensitiveString };
@@ -166,7 +176,8 @@ export interface FromWorkerPayloadOptions {
    * Required when the payload was built under an audited context and no
    * ambient context on this side carries a hook, because the sender's hook
    * was dropped at the boundary and a reveal here would otherwise go
-   * unrecorded after the sender asked for it to be recorded.
+   * unrecorded after the sender asked for it to be recorded. The receiver made
+   * by `workerFor()` reads no ambient context, so for it this is the only hook.
    */
   auditReveal?: RevealContext['auditReveal'];
 
@@ -767,74 +778,23 @@ function requirePortable(value: unknown, path: string, transport: WorkerTranspor
 }
 
 /**
- * Build a payload that carries sensitive values across a thread or process
- * boundary with their class, label, and deadline intact.
+ * `toWorkerPayload()` with the context required and never read from the
+ * ambient store: pass `undefined` to state that there is none. The root's
+ * `toWorkerPayload` is this with a missing context filled from the ambient
+ * one, and documents what both do. Values of any class are accepted, since
+ * sending builds nothing.
  *
- * ⚠️ RETURNS RAW VALUES, in the wire format, one per entry. Building the
- * payload is a reveal of each value: it goes through the same gate as
- * `reveal()`, so an expired, revoked, or policy-denied value refuses here, on
- * the sending side, and each value produces one audit record with
- * `operation: 'worker-handoff'`.
- *
- * The checks that do not need the value run first, over every entry: an
- * unshareable constraint, a protected value in `data` or `tags`, and anything
- * the transport would lose. Failing one of those reveals nothing and records
- * nothing.
- *
- * The gate's own refusals cannot be hoisted that way, because deciding them
- * means reading. Values are read in key order, so an expired, revoked or
- * policy-denied value at key *n* leaves the values before it revealed and
- * audited, with the payload discarded. That is `serialize()`'s behaviour in a
- * loop, and it is why the audit record names the key.
- *
- * @param values - The instances to carry, keyed however the receiver expects.
- * @param options - Destination, context, non-sensitive data, and transport.
- * @throws TypeError If `values` is not a plain object of instances.
- * @throws UnshareableConstraintError If a value carries a reveal limit or a custom environment restriction.
- * @throws UnportableDataError If `data` holds a sensitive value, or `data` or the
- *   context's `tags` would not survive the transport.
- * @throws ExpiredSensitiveValueError, RevokedSensitiveValueError, or whatever
- *   the class policy throws, from the gate, exactly as `reveal()` would.
- *
- * @example
- * ```ts
- * const worker = new Worker(workerFile, {
- *   workerData: toWorkerPayload({ token }, { worker: workerFile, data: { batchSize: 100 } }),
- * });
- * ```
- *
- * @remarks
- * Pass the result as an expression, as above, rather than binding it: the
- * sender's copy holds plaintext until it is unreachable. For a long-lived
- * worker, `postMessage` after start keeps that window shorter than
- * `workerData` does, because a message is garbage once its handler returns
- * where `workerData` lives as long as the thread.
- *
- * The receiving thread's heap holds the plaintext once it consumes the
- * payload. `fromWorkerPayload()` deletes the raw values from the payload
- * object, which shortens the accident window; it does not erase a string from
- * memory, which nothing in JavaScript can.
- *
- * A value that crosses leaves this side's revocation reach entirely, which is
- * the part of the boundary most easily read backwards. Instance `revoke()` is
- * per copy; `revokeByLabel()` and `revokeByPattern()` act on module state, and
- * module state is per isolate; a `revocationRegistry` is a function table, so
- * it does not clone, and the receiving side cannot bind one to a rebuilt value
- * because `deserialize()` takes no options. What still reaches the copy is the
- * worker's own label list, matched on the label that crossed, so a worker that
- * must honour revocation keeps one. Revoking before the handoff is not a way
- * round it either: the gate refuses to read a revoked value, so there is no
- * payload. Measured in `__tests__/worker-boundary.test.ts` against a real
- * thread.
+ * Not exported from the package root, which has the facade's function under
+ * this name; lite's own entry point will export it.
  */
 export function toWorkerPayload<T extends SensitiveValues<T>>(
   values: T,
-  options: WorkerPayloadOptions = {}
+  options: ExplicitWorkerPayloadOptions
 ): WorkerPayload<T> {
   const entries = requireValues(values);
   const transport = requireTransport(options.transport);
   const worker = describeWorker(options.worker);
-  const context = options.context ?? getCurrentRevealContext() ?? undefined;
+  const context = options.context;
   const portable = context === undefined ? undefined : portableContext(context);
   const audited = typeof context?.auditReveal === 'function';
 
@@ -1047,73 +1007,6 @@ function consume(payload: Record<string, unknown>, values: Record<string, unknow
   }
 }
 
-/**
- * This side's audit hook: the one given, or the ambient one forwarded.
- *
- * Forwarded rather than copied, so the ambient context stays the receiver of
- * its own method. And forwarded rather than left implicit: the returned context
- * is meant to be installed, and installing a context without a hook would
- * replace the ambient one that has it.
- */
-function resolveAuditHook(
-  given: RevealContext['auditReveal'],
-  ambient: RevealContext | null
-): RevealContext['auditReveal'] {
-  if (given !== undefined) {
-    return given;
-  }
-
-  if (ambient?.auditReveal === undefined) {
-    return undefined;
-  }
-
-  return (value, details, context) => ambient.auditReveal?.(value, details, context);
-}
-
-/**
- * Rebuild the instances a payload carries, and take the raw values out of it.
- *
- * Validation runs in full before anything is rebuilt, and rebuilding runs in
- * full before the payload is consumed, so a call that throws returns no
- * partial result and, with one exception, leaves the payload intact for a
- * corrected retry. The exception is a value that expired between build and
- * consume: that cannot be fixed by retrying, so the payload is consumed before
- * the throw rather than left holding plaintext for the life of the thread.
- *
- * @param payload - What arrived: `workerData`, a message, or an IPC message.
- * @param options - This side's audit hook, and what to require.
- * @throws MalformedWorkerPayloadError If `payload` is not what `toWorkerPayload()` returns.
- * @throws ConsumedWorkerPayloadError If the payload was consumed already.
- * @throws MissingWorkerValueError If a key in `require` is absent.
- * @throws UnregisteredClassError If a value's class is not registered on this thread.
- * @throws UnauditedWorkerError If the payload is audited and no hook is available here.
- * @throws ExpiredSensitiveValueError If a value expired in transit, naming its key.
- *
- * @example
- * ```ts
- * const { values, context } = fromWorkerPayload<{ token: SensitiveString<'credential'> }>(
- *   workerData,
- *   { auditReveal: (value, details) => log.info('reveal', { klass: value.klass, ...details }) },
- * );
- * withRevealContext(context, () => callApi(values.token.reveal()));
- * ```
- *
- * @remarks
- * The type parameter is a claim about names and classes that the runtime
- * cannot check, as with `deserialize()`. `require` is what makes the names
- * enforceable.
- *
- * After this returns, the payload object holds no raw value and a second call
- * on it throws. A heap snapshot or a debugger still sees the string, which is
- * the same limitation the library has everywhere.
- */
-export function fromWorkerPayload<T extends SensitiveValues<T>>(
-  payload: unknown,
-  options: FromWorkerPayloadOptions = {}
-): ReceivedWorkerPayload<T> {
-  return receive<T>(FACADE, payload, options);
-}
-
 function receive<T extends SensitiveValues<T>>(
   cls: BoundClass,
   payload: unknown,
@@ -1139,7 +1032,10 @@ function receive<T extends SensitiveValues<T>>(
     requireWireObject(values[key], key, bound.binding),
   ]);
 
-  const hook = resolveAuditHook(options.auditReveal, getCurrentRevealContext());
+  // The hook given and no other. `fromWorkerPayload` at the package root fills
+  // it from the ambient context's before calling here; one made by
+  // `workerFor()` reads no ambient context, so its caller passes the hook.
+  const hook = options.auditReveal;
 
   if (container['audited'] === true && hook === undefined && options.allowUnaudited !== true) {
     throw new UnauditedWorkerError();
@@ -1191,70 +1087,6 @@ function receive<T extends SensitiveValues<T>>(
 }
 
 /**
- * `fromWorkerPayload()` followed by `withRevealContext()`.
- *
- * The two-call form has a failure mode that is invisible in review:
- * destructure `values`, forget `context`, and every reveal in the worker runs
- * unaudited while the code still reads as if the context were handled. This
- * form cannot express that mistake.
- *
- * Returns whatever `fn` returns, a Promise included, matching
- * `withRevealContext()`.
- *
- * @typeParam T - The values the payload is claimed to carry. Unverifiable at
- *   runtime, as with `deserialize()`; pass `require` to enforce the names.
- * @typeParam R - What `fn` returns. Inferred, and `unknown` when `T` is given
- *   explicitly, for the reason under @remarks.
- *
- * @example Annotate the callback, and both are inferred
- * ```ts
- * await withWorkerPayload(
- *   workerData,
- *   { auditReveal },
- *   ({ token }: { token: SensitiveString<'credential'> }, data) =>
- *     callApi(token.reveal(), data),
- * );
- * ```
- *
- * @example Or name both, when the return type matters and the callback is long
- * ```ts
- * const signatures = withWorkerPayload<SignerValues, string[]>(
- *   workerData,
- *   { auditReveal, require: ['signingKey'] },
- *   ({ signingKey }, data) => sign(signingKey.reveal(), data),
- * );
- * ```
- *
- * @remarks
- * TypeScript has no partial type argument inference: naming `T` alone fills
- * `R` from its default rather than inferring it, so the call still compiles
- * and its result is `unknown`. That is harmless when the result is discarded,
- * which is the common shape in a worker, and the two examples above are the
- * ways to keep it. `fromWorkerPayload()` takes one type parameter and has no
- * such wart, so the two-call form is the other way out.
- */
-export function withWorkerPayload<T extends SensitiveValues<T>, R = unknown>(
-  payload: unknown,
-  options: FromWorkerPayloadOptions,
-  fn: (values: T, data: unknown) => R
-): R {
-  return receiveWithin(FACADE, payload, options, fn);
-}
-
-function receiveWithin<T extends SensitiveValues<T>, R>(
-  cls: BoundClass,
-  payload: unknown,
-  options: FromWorkerPayloadOptions,
-  fn: (values: T, data: unknown) => R
-): R {
-  const received = receive<T>(cls, payload, options);
-
-  return withRevealContext(received.context, () => fn(received.values, received.data));
-}
-
-const FACADE: BoundClass = SensitiveString;
-
-/**
  * Rebuild one value under a bound class. Every bound class inherits the base's
  * `deserialize`, which builds under the class it is called on.
  */
@@ -1271,18 +1103,21 @@ export interface WorkerFor {
     payload: unknown,
     options?: FromWorkerPayloadOptions
   ) => ReceivedWorkerPayload<T>;
-  readonly withWorkerPayload: <T extends SensitiveValues<T>, R = unknown>(
-    payload: unknown,
-    options: FromWorkerPayloadOptions,
-    fn: (values: T, data: unknown) => R
-  ) => R;
 }
 
 /**
  * The receiving side made for a class: every value is rebuilt under `cls`, and
- * a class `cls`'s policies do not know is refused. `fromWorkerPayload` and
- * `withWorkerPayload` are the pair made for `SensitiveString`. Sending builds
- * nothing, so `toWorkerPayload` needs no class.
+ * a class `cls`'s policies do not know is refused. `fromWorkerPayload` at the
+ * package root is the one made for `SensitiveString`. Sending builds nothing,
+ * so `toWorkerPayload` needs no class.
+ *
+ * Made for a class, `fromWorkerPayload` reads no ambient context: its audit
+ * hook is the `auditReveal` option and nothing else, so an audited payload with
+ * no hook given is refused unless `allowUnaudited` is set, and the context it
+ * returns is for the caller to pass to each read. There is no
+ * `withWorkerPayload` here, because installing that context as the ambient one
+ * would reach no value of a class from `createSensitive()`: those read only the
+ * context they are given.
  */
 export function workerFor(cls: BoundClass): WorkerFor {
   const bound = resolveBinding(cls).cls;
@@ -1292,10 +1127,5 @@ export function workerFor(cls: BoundClass): WorkerFor {
       payload: unknown,
       options: FromWorkerPayloadOptions = {}
     ): ReceivedWorkerPayload<T> => receive<T>(bound, payload, options),
-    withWorkerPayload: <T extends SensitiveValues<T>, R = unknown>(
-      payload: unknown,
-      options: FromWorkerPayloadOptions,
-      fn: (values: T, data: unknown) => R
-    ): R => receiveWithin(bound, payload, options, fn),
   });
 }

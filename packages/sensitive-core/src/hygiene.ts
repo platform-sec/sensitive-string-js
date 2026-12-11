@@ -296,7 +296,10 @@ export function clearAllSensitiveValues(): number {
       continue;
     }
 
-    instance.clear();
+    // No context of this function's own: a `SensitiveString` fills its clear's
+    // from the ambient store, as every member of the facade does, and a value of
+    // a class from `createSensitive()` is cleared under none, as it reads none.
+    instance.clear(undefined);
     hygiene.finalizer.unregister(instance);
     hygiene.tracked.delete(ref);
     cleared++;

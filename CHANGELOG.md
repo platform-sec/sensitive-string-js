@@ -23,6 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Moved the ambient context out of the base class into `SensitiveString`. A class from
+  `createSensitive()` reads no ambient context: its values are read under the context each call
+  passes and no other, so neither an audit hook nor a policy sees a context `withRevealContext()`
+  set unless the call passes it. `SensitiveString` fills a missing context from the ambient one in
+  every member, `clear()`, `renew()` and `revoke()` included, and so do the root functions that take
+  a context: `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
+  `withWorkerPayload()` and `unwrapSensitiveByPath()`, whatever the class of the values they are
+  handed. `renewGuard()` takes what it is given, on a `SensitiveString` too. A tag from
+  `templateFor()` has only its configured form, `templateFor(cls)({ ctx })`, with `ctx` required;
+  `workerFor()` returns `fromWorkerPayload` alone, with no ambient hook forwarded and no
+  `withWorkerPayload`, since installing an ambient context reaches no value of such a class.
+  `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and the root's
+  functions made for it import the ambient store. `SensitiveString`'s behaviour is unchanged.
+
 - Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and
   `releasedBy` out of the gate into guards of the reserved `revocation`, `ttl`, `budget`,
   `environment`, `destination` and `release` kinds, with `revocationKind`, `ttlGuard()`, `ttlKind`,

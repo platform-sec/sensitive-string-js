@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
-  wrapSensitiveByPath,
-  unwrapSensitiveByPath,
   validateSensitiveFieldConfig,
   checkSensitiveFieldsWrapped,
-  wrapSensitiveByClassification,
   checkClassifiedFieldsWrapped,
   SensitiveFieldConfig,
 } from './wrap.js';
+import {
+  wrapSensitiveByPath,
+  unwrapSensitiveByPath,
+  wrapSensitiveByClassification,
+} from './facade-functions.js';
 import { SensitiveString } from './facade.js';
 import { withRevealContext } from './context.js';
 import { safeStringify } from './redact.js';

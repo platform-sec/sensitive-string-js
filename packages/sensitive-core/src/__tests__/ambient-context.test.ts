@@ -1,0 +1,390 @@
+/**
+ * Where the ambient reveal context is read, and where it is not.
+ *
+ * `SensitiveString` fills a missing context from the store `withRevealContext()`
+ * sets, in every member and in the root functions that take one. The base class
+ * `Sensitive`, and so every class `createSensitive()` makes, reads only the
+ * context it is given. These tests pin both sides, member by member, and pin
+ * the module boundary that keeps it so: only the facade's modules import the
+ * ambient store.
+ */
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createSensitive,
+  defineGuard,
+  fromWorkerPayload,
+  getPolicy,
+  registerPolicy,
+  renewGuard,
+  resetPolicies,
+  guardsOf,
+  SensitiveString,
+  st,
+  templateFor,
+  toWorkerPayload,
+  UnauditedWorkerError,
+  unwrapSensitiveByPath,
+  withRevealContext,
+  workerFor,
+  type RevealContext,
+  type RevealDetails,
+  type Sensitive,
+  type SensitivityClass,
+  type SensitivityPolicy,
+} from '../index.js';
+// The forms that require the context, which the root does not export yet: it
+// has the facade's functions under these names.
+import { toWorkerPayload as toWorkerPayloadExplicit } from '../worker.js';
+import { unwrapSensitiveByPath as unwrapExplicit } from '../wrap.js';
+
+const CANARY = 'LEAKED_SECRET_ambient_c41e07';
+
+type Value = Sensitive<SensitivityClass>;
+
+interface Seen {
+  readonly policy: (RevealContext | null)[];
+  readonly audit: { operation: string; context: unknown }[];
+}
+
+function recorder(): { seen: Seen; policy: SensitivityPolicy; context: RevealContext } {
+  const seen: Seen = { policy: [], audit: [] };
+  const policy: SensitivityPolicy = {
+    ...getPolicy('sensitive'),
+    checkRevealAllowed(ctx) {
+      seen.policy.push(ctx);
+    },
+  };
+  const context: RevealContext = {
+    name: 'ambient',
+    auditReveal(_value, details: RevealDetails, ctx) {
+      seen.audit.push({ operation: details.operation, context: ctx });
+    },
+  };
+  return { seen, policy, context };
+}
+
+/**
+ * Every member of `Sensitive` that runs the gate, each called with the context
+ * given. The facade overrides each of them; the test below checks this table
+ * against the facade's prototype, so a member added there needs a row here.
+ */
+const GATED: Record<string, (value: Value, ctx: RevealContext | undefined) => unknown> = {
+  reveal: (v, c) => v.reveal(c),
+  revealBytes: (v, c) => v.revealBytes(c),
+  serialize: (v, c) => v.serialize(c),
+  equals: (v, c) => v.equals('other', c),
+  mask: (v, c) => v.mask({}, c),
+  hash: (v, c) => v.hash('sha256', {}, c),
+  hmac: (v, c) => v.hmac('sha256', 'k'.repeat(32), {}, c),
+  concat: (v, c) => v.concat('-tail', c),
+  map: (v, c) => v.map((s) => s, c),
+  reclassify: (v, c) => v.reclassify('credential', undefined, c),
+  substring: (v, c) => v.substring(0, 4, c),
+  slice: (v, c) => v.slice(0, 4, c),
+  trim: (v, c) => v.trim(c),
+  trimStart: (v, c) => v.trimStart(c),
+  trimEnd: (v, c) => v.trimEnd(c),
+  toLowerCase: (v, c) => v.toLowerCase(c),
+  toUpperCase: (v, c) => v.toUpperCase(c),
+  padStart: (v, c) => v.padStart(64, '*', c),
+  padEnd: (v, c) => v.padEnd(64, '*', c),
+  charAt: (v, c) => v.charAt(0, c),
+  at: (v, c) => v.at(0, c),
+  startsWith: (v, c) => v.startsWith('LEAKED', undefined, c),
+  endsWith: (v, c) => v.endsWith('07', undefined, c),
+  includes: (v, c) => v.includes('SECRET', undefined, c),
+  indexOf: (v, c) => v.indexOf('SECRET', undefined, c),
+  lastIndexOf: (v, c) => v.lastIndexOf('_', undefined, c),
+  test: (v, c) => v.test(/SECRET/, c),
+  search: (v, c) => v.search(/SECRET/, c),
+  match: (v, c) => v.match(/SECRET/, c),
+  matchGroups: (v, c) => v.matchGroups(/(?<word>SECRET)/, c),
+  matchAll: (v, c) => [...v.matchAll(/_/g, c)],
+  split: (v, c) => v.split('_', undefined, c),
+  replace: (v, c) => v.replace('SECRET', 'X', c),
+  replaceAll: (v, c) => v.replaceAll('_', '-', c),
+};
+
+/** Facade members that take no context, or one that is not the gate's. */
+const NOT_GATED = new Set([
+  'constructor',
+  'revealsRemaining',
+  'isExhausted',
+  'expiresAt',
+  'isExpired',
+  'ttlRemaining',
+  'isRenewable',
+  'renewalCount',
+  'renew',
+  'revoke',
+  'isRevoked',
+  'revocationReason',
+  'revokedAt',
+  'clear',
+]);
+
+afterEach(() => {
+  resetPolicies();
+});
+
+describe('SensitiveString fills a missing context from the ambient one', () => {
+  it('overrides every gated member, and the table covers each', () => {
+    const own = Object.getOwnPropertyNames(SensitiveString.prototype).filter(
+      (name) => !NOT_GATED.has(name)
+    );
+
+    expect(own.sort()).toEqual(Object.keys(GATED).sort());
+  });
+
+  it.each(Object.keys(GATED))('%s reads under the ambient context when given none', (name) => {
+    const { seen, policy, context } = recorder();
+    registerPolicy(policy, { overwrite: true });
+    const value = new SensitiveString(CANARY, 'sensitive', 'facade');
+
+    withRevealContext(context, () => GATED[name]!(value, undefined));
+
+    expect(seen.policy.length).toBeGreaterThan(0);
+    expect(seen.policy.every((ctx) => ctx === context)).toBe(true);
+    expect(seen.audit.every((entry) => entry.context === context)).toBe(true);
+    expect(seen.audit.length).toBe(name === 'equals' ? 0 : 1);
+  });
+
+  it.each(Object.keys(GATED))('%s prefers the context it is given', (name) => {
+    const { seen, policy, context } = recorder();
+    registerPolicy(policy, { overwrite: true });
+    const value = new SensitiveString(CANARY, 'sensitive', 'facade');
+    const given: RevealContext = { name: 'given' };
+
+    withRevealContext(context, () => GATED[name]!(value, given));
+
+    expect(seen.policy.length).toBeGreaterThan(0);
+    expect(seen.policy.every((ctx) => ctx === given)).toBe(true);
+    expect(seen.audit).toEqual([]);
+  });
+
+  it('audits clear(), revoke() and renew() under the ambient context', () => {
+    const { seen, policy, context } = recorder();
+    registerPolicy({ ...policy, allowRenewal: true }, { overwrite: true });
+    const cleared = new SensitiveString(CANARY, 'sensitive', 'cleared');
+    const revoked = new SensitiveString(CANARY, 'sensitive', 'revoked');
+    const renewed = new SensitiveString(CANARY, 'sensitive', 'renewed', {
+      ttl: 60_000,
+      allowRenewal: true,
+    });
+
+    withRevealContext(context, () => {
+      cleared.clear();
+      revoked.revoke('rotated');
+      renewed.renew(1_000);
+    });
+
+    expect(seen.audit.map((entry) => entry.operation)).toEqual(['clear', 'revoke', 'renew']);
+    expect(seen.audit.every((entry) => entry.context === context)).toBe(true);
+    expect(seen.policy).toEqual([context]);
+  });
+});
+
+describe('a class from createSensitive() reads only the context it is given', () => {
+  function bound(policy: SensitivityPolicy) {
+    return createSensitive({ policies: { sensitive: policy } });
+  }
+
+  it.each(Object.keys(GATED))('%s reads under no context inside withRevealContext()', (name) => {
+    const { seen, policy, context } = recorder();
+    const Bound = bound(policy);
+    const value = new Bound(CANARY, 'sensitive', 'lite');
+
+    withRevealContext(context, () => GATED[name]!(value, undefined));
+
+    expect(seen.policy.length).toBeGreaterThan(0);
+    expect(seen.policy.every((ctx) => ctx === null)).toBe(true);
+    expect(seen.audit).toEqual([]);
+  });
+
+  it('clears under no context, and the audit hook it is given is the one called', () => {
+    const { seen, policy, context } = recorder();
+    const Bound = bound(policy);
+    const quiet = new Bound(CANARY, 'sensitive', 'quiet');
+    const told = new Bound(CANARY, 'sensitive', 'told');
+
+    withRevealContext(context, () => {
+      quiet.clear(undefined);
+      told.clear(context);
+    });
+
+    expect(seen.audit).toEqual([{ operation: 'clear', context }]);
+  });
+
+  it('renews a guard under the context renewGuard() is given, for either class', () => {
+    const { seen, policy, context } = recorder();
+    registerPolicy(policy, { overwrite: true });
+    const lease = defineGuard('custom', 'lease', () => ({
+      check() {},
+      planRenewal: () => ({
+        details: {
+          operation: 'renew' as const,
+          previousExpiresAt: new Date(0).toISOString(),
+          expiresAt: new Date(1).toISOString(),
+          renewalCount: 1,
+        },
+        commit() {},
+      }),
+    }));
+    const Bound = bound(policy);
+    const values = [
+      new Bound(CANARY, 'sensitive', 'lite', { guards: [lease] }),
+      new SensitiveString(CANARY, 'sensitive', 'facade', { guards: [lease] }),
+    ];
+
+    withRevealContext(context, () => {
+      for (const value of values) {
+        const guard = guardsOf(value).find((entry) => entry.guard.kind === 'lease')!.guard;
+        renewGuard(value, guard, 1, undefined);
+      }
+    });
+
+    // renewGuard() is the base's: it takes what it is given, on a facade value
+    // too, where the facade's own renew() fills.
+    expect(seen.policy).toEqual([null, null]);
+    expect(seen.audit).toEqual([]);
+  });
+
+  it('builds a template under the context in its options, not the ambient one', () => {
+    const { seen, policy, context } = recorder();
+    const Bound = bound(policy);
+    const value = new Bound(CANARY, 'sensitive', 'lite');
+
+    const result = withRevealContext(
+      context,
+      () => templateFor(Bound)({ ctx: undefined })`token=${value}`
+    );
+
+    expect(String(result)).not.toContain(CANARY);
+    expect(seen.policy).toEqual([null]);
+    expect(seen.audit).toEqual([]);
+  });
+
+  it('builds the facade template under the ambient context', () => {
+    const { seen, policy, context } = recorder();
+    registerPolicy(policy, { overwrite: true });
+    const value = new SensitiveString(CANARY, 'sensitive', 'facade');
+
+    const result = withRevealContext(context, () => st`token=${value}`);
+
+    expect(String(result)).not.toContain(CANARY);
+    expect(seen.policy).toEqual([context]);
+    expect(seen.audit).toEqual([{ operation: 'reveal', context }]);
+  });
+});
+
+describe('the root functions fill the context; the forms that require it do not', () => {
+  it('toWorkerPayload() carries the ambient context; its explicit form carries none', () => {
+    const { seen, policy, context } = recorder();
+    const Bound = createSensitive({ policies: { sensitive: policy } });
+    const value = new Bound(CANARY, 'sensitive', 'lite');
+
+    const filled = withRevealContext(context, () => toWorkerPayload({ token: value }));
+    const explicit = withRevealContext(context, () =>
+      toWorkerPayloadExplicit({ token: value }, { context: undefined })
+    );
+
+    expect(filled.context?.name).toBe('ambient');
+    expect(filled.audited).toBe(true);
+    expect(explicit.context).toBeUndefined();
+    expect(explicit.audited).toBe(false);
+    expect(seen.policy).toEqual([context, null]);
+    expect(seen.audit).toEqual([{ operation: 'worker-handoff', context }]);
+  });
+
+  it("fromWorkerPayload() forwards the ambient hook; workerFor()'s receiver does not", () => {
+    const { seen, context } = recorder();
+    const Bound = createSensitive();
+    const audited = (): unknown =>
+      toWorkerPayload({ token: new SensitiveString(CANARY, 'sensitive') }, { context });
+    seen.audit.length = 0;
+
+    const received = withRevealContext(context, () =>
+      fromWorkerPayload<{ token: SensitiveString<SensitivityClass> }>(audited())
+    );
+
+    expect(() =>
+      withRevealContext(context, () => workerFor(Bound).fromWorkerPayload(audited()))
+    ).toThrow(UnauditedWorkerError);
+
+    seen.audit.length = 0;
+    received.values.token.reveal(received.context);
+    expect(seen.audit).toEqual([{ operation: 'reveal', context: received.context }]);
+  });
+
+  it('unwrapSensitiveByPath() reveals under the ambient context; its explicit form under none', () => {
+    const { seen, policy, context } = recorder();
+    const Bound = createSensitive({ policies: { sensitive: policy } });
+    const wrapped = { token: new Bound(CANARY, 'sensitive', 'lite') };
+
+    const filled = withRevealContext(context, () =>
+      unwrapSensitiveByPath(wrapped, { token: 'sensitive' })
+    );
+    const explicit = withRevealContext(context, () =>
+      unwrapExplicit(wrapped, { token: 'sensitive' }, undefined)
+    );
+
+    expect([filled.token, explicit.token]).toEqual([CANARY, CANARY]);
+    expect(seen.policy).toEqual([context, null]);
+    expect(seen.audit).toEqual([{ operation: 'reveal', context }]);
+  });
+});
+
+describe('only the facade reaches the ambient store', () => {
+  const SRC = join(__dirname, '..');
+
+  /** The facade's modules: the class, its functions, the store, and the root. */
+  const FACADE = new Set(['facade.ts', 'facade-functions.ts', 'context.ts', 'index.ts']);
+
+  /**
+   * The modules a source file loads at runtime: every `import` and
+   * `export ... from` but the type-only ones, and every dynamic `import()`.
+   * Matched at the start of a line, so an example inside a doc comment, which
+   * starts with ` * `, is not one.
+   */
+  function runtimeImports(source: string): string[] {
+    const found: string[] = [];
+    const statement = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?'([^']+)'/gm;
+    const dynamic = /\bimport\(\s*'([^']+)'\s*\)/g;
+
+    for (const match of source.matchAll(statement)) {
+      found.push(match[1]!);
+    }
+    for (const match of source.matchAll(dynamic)) {
+      found.push(match[1]!);
+    }
+    return found;
+  }
+
+  const modules = readdirSync(SRC).filter(
+    (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('.d.ts')
+  );
+
+  it('finds the imports it is meant to find', () => {
+    expect(runtimeImports(readFileSync(join(SRC, 'facade.ts'), 'utf8'))).toContain('./context.js');
+    expect(runtimeImports(readFileSync(join(SRC, 'worker.ts'), 'utf8'))).not.toContain(
+      './facade.js'
+    );
+    expect(runtimeImports("import type { A } from './a.js';\nimport { B } from './b.js';")).toEqual(
+      ['./b.js']
+    );
+  });
+
+  it.each(modules.filter((file) => !FACADE.has(file)))(
+    '%s imports none of the facade modules',
+    (file) => {
+      const imports = runtimeImports(readFileSync(join(SRC, file), 'utf8'));
+      const facade = [...FACADE].map((name) => `./${name.replace(/\.ts$/, '.js')}`);
+
+      expect(imports.filter((specifier) => facade.includes(specifier))).toEqual([]);
+      expect(imports).not.toContain('node:async_hooks');
+    }
+  );
+});
