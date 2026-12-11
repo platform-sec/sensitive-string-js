@@ -87,6 +87,7 @@ export { defineGuard, GUARD_SLOTS } from './guard.js';
 // SensitiveString builds them from today's options and needs neither.
 export { releaseGuard, releaseKind } from './release.js';
 export { destinationGuard, destinationKind } from './destination.js';
+export { environmentGuard, environmentKind } from './environment.js';
 export { UnserializableGuardError, UnknownWireFieldError } from './guard-kind.js';
 export type { GuardKind, GuardWireTarget, WireFields, BoundPolicy } from './guard-kind.js';
 export type {

@@ -1439,13 +1439,13 @@ The rules a guard runs under:
   of its slot, and guards within one slot run in the order the value adopted them. `custom` is the
   slot for a constraint that is none of the others.
 - **The package's own constraints are guards too**, moving out of the gate one at a time.
-  `releasedBy` and `destinations` are guards now, each running ahead of every other guard in its slot,
-  which is where the built-in check ran. Their kinds (`revocation`, `ttl`, `environment`,
+  `restrictions`, `destinations` and `releasedBy` are guards now, each running ahead of every other
+  guard in its slot, which is where the built-in check ran. Their kinds (`revocation`, `ttl`, `environment`,
   `destination`, `release`, `budget`) and the wire fields of those kinds are reserved, so
   `defineGuard()` and `createSensitive()` refuse them. A class from `createSensitive()` takes the
-  options as `SensitiveString` does, or the specs from `releaseGuard(promise)` and
-  `destinationGuard(binding)`, and sends the guards only if it was given `releaseKind` and
-  `destinationKind`.
+  options as `SensitiveString` does, or the specs from `environmentGuard(restrictions)`,
+  `destinationGuard(binding)` and `releaseGuard(promise)`, and sends the guards only if it was given
+  `environmentKind`, `destinationKind` and `releaseKind`.
 - **`check(access, ctx, label)` runs for every access** and refuses by throwing, preferably a
   `GuardRefusal`, whose `slot` lets a caller branch without naming the class. `access` is
   `'expose'`, `'compare'` for `equals()`, or `'renew'`, and the guard decides what each means to it.
@@ -1513,10 +1513,11 @@ const Regional = createSensitive({
   `fromBuffer()`, `fromOptional()` and `deserialize()`. It receives the caller's specs of its kind,
   which may be none, and returns the ones the value gets. A derivative is never shaped; it shares its
   sources' guards.
-- **`encode(guards, to)`** answers once for all of a value's guards of its kind, so it merges them.
-  `to` is `'serialize'` or `'handoff'`. It returns its fields, `'drop'` to send the value without the
-  guards, or `'refuse'`. It is asked before the value is read, so a refusal is not a reveal, and the
-  handoff may ask it more than once, so it must have no other effect.
+- **`encode(guards, to, label)`** answers once for all of a value's guards of its kind, so it merges
+  them. `to` is `'serialize'` or `'handoff'`. It returns its fields, `'drop'` to send the value
+  without the guards, or `'refuse'`, or throws an error of its own, which the send throws as it is.
+  It is asked before the value is read, so a refusal is not a reveal, and the handoff may ask it more
+  than once, so it must have no other effect.
 - **`decode(fields)`** receives only its own fields, and only when the payload carries one. The
   specs it returns are shaped like a caller's, under the receiving side's policy.
 - **A class refuses what it cannot account for.** A guard whose kind the class was not given

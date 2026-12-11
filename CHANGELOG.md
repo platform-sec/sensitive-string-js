@@ -9,9 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Moved `releasedBy` and `destinations` out of the gate into guards of the reserved `release` and
-  `destination` kinds, with `releaseGuard()`, `releaseKind`, `destinationGuard()` and
-  `destinationKind` exported for a class from `createSensitive()`. The wire fields of the package's
+- Moved `restrictions`, `destinations` and `releasedBy` out of the gate into guards of the reserved
+  `environment`, `destination` and `release` kinds, with `environmentGuard()`, `environmentKind`,
+  `destinationGuard()`, `destinationKind`, `releaseGuard()` and `releaseKind` exported for a class
+  from `createSensitive()`. A kind's `encode()` now receives the value's label and may throw an error
+  of its own, which is how a custom restriction still refuses `serialize()` with
+  `UnserializableRestrictionError`. The wire fields of the package's
   kinds are reserved, and a payload carrying one that a class was not given the kind for names the
   kind to import in its `UnknownWireFieldError`. A built-in guard
   runs ahead of every other guard in its slot, across all of a derivative's sources, as the inline

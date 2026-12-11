@@ -57,16 +57,7 @@ import {
   type RevocationCell,
   type RevocationRecord,
 } from './revocation.js';
-import {
-  carriesCustomRestriction,
-  checkEnvironmentRestrictions,
-  deserializeRestrictions,
-  NO_RESTRICTIONS,
-  planRestrictions,
-  serializeRestrictions,
-  UnserializableRestrictionError,
-  type ResolvedRestrictions,
-} from './environment.js';
+import { environmentKind, environmentSpecs } from './environment.js';
 import { destinationKind, destinationSpecs } from './destination.js';
 import { releaseKind, releaseSpecs } from './release.js';
 import { snapshotRegExp } from './regexp.js';
@@ -238,14 +229,6 @@ interface SensitiveStringState {
    */
   readonly revocation: RevocationCell;
   /**
-   * Where this value may be read, or `undefined` when it may be read anywhere.
-   *
-   * Frozen at construction, unlike the revocation cell beside it: a restriction
-   * is a property of the value, and the environment it is decided against is
-   * the thing that moves.
-   */
-  readonly restrictions: readonly ResolvedRestrictions[] | undefined;
-  /**
    * When the value this state belongs to was destroyed, epoch milliseconds, or
    * `undefined` while it still exists.
    *
@@ -301,27 +284,6 @@ function constrainedStates(states: readonly SensitiveStringState[]): readonly Co
 }
 
 /**
- * Every restriction set these states carry, flattened.
- *
- * The same shape as the constrained view above and for the same reason: the
- * gate dismisses the overwhelmingly common unrestricted case with a length
- * check instead of walking states that restrict nothing.
- */
-function restrictedStates(
-  states: readonly SensitiveStringState[]
-): readonly ResolvedRestrictions[] {
-  let restrictions: ResolvedRestrictions[] | undefined;
-
-  for (const state of states) {
-    if (state.restrictions !== undefined) {
-      (restrictions ??= []).push(...state.restrictions);
-    }
-  }
-
-  return restrictions ?? NO_RESTRICTIONS;
-}
-
-/**
  * Passed in place of options by `#derived`, which supplies the state of the
  * values the derivative came from instead of planning its own.
  *
@@ -373,7 +335,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
-  kinds: compileKinds([destinationKind, releaseKind]),
+  kinds: compileKinds([environmentKind, destinationKind, releaseKind]),
   refuseUnknownFields: false,
 });
 
@@ -655,12 +617,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #constrained: readonly ConstrainedState[] = NO_BUDGETS;
 
   /**
-   * The restrictions of every state above, flattened, so the gate answers with
-   * a length check on a value that has none.
-   */
-  #restrictions: readonly ResolvedRestrictions[] = NO_RESTRICTIONS;
-
-  /**
    * This instance's own state, or undefined when it was derived from other
    * values. Only an owner may renew: a derivative shares its sources' state by
    * reference, so renewing through one would silently extend the lifetime of
@@ -784,7 +740,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       reveals: 0,
       budget: planRevealBudget(options),
       revocation: planRevocation(options, label),
-      restrictions: planRestrictions(options),
       clearedAt: undefined,
       guards: Sensitive.#createGuards(this.#binding, options, klass),
     };
@@ -810,7 +765,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     options: SensitiveStringOptions | undefined,
     klass: SensitivityClass
   ): readonly Guard[] {
-    const builtin = [...destinationSpecs(options), ...releaseSpecs(options)];
+    const builtin = [
+      ...environmentSpecs(options),
+      ...destinationSpecs(options),
+      ...releaseSpecs(options),
+    ];
     const given = options?.guards;
 
     // A caller's `guards` that is not an array is left for `createGuards` to
@@ -926,12 +885,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #adopt(
     states: readonly SensitiveStringState[],
     constrained?: readonly ConstrainedState[],
-    restricted?: readonly ResolvedRestrictions[],
     guards?: readonly ResolvedGuard[]
   ): void {
     this.#states = states;
     this.#constrained = constrained ?? constrainedStates(states);
-    this.#restrictions = restricted ?? restrictedStates(states);
     this.#guards = guards ?? orderGuards(states.map((state) => state.guards));
   }
 
@@ -1188,14 +1145,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // After the deadline and before the budget, which is the order the
     // restriction was specified in, and before the policy hook and the audit
     // hook for the reason the two above are: a refused read is not a reveal.
-    // A comparison is checked too. Rule R2 names `equals()` as a read for the
-    // purposes of expiry, revocation and restrictions alike: a value that may
-    // not be read in this region must not still be able to answer whether a
-    // guess matches it here.
-    if (this.#restrictions.length !== 0) {
-      checkEnvironmentRestrictions(this.#restrictions, this.label);
-    }
-
+    // The `restrictions` guard runs first in the slot and checks a comparison
+    // too. Rule R2 names `equals()` as a read for the purposes of expiry,
+    // revocation and restrictions alike: a value that may not be read in this
+    // region must not still be able to answer whether a guess matches it here.
     if (guarded) {
       checkSlot(guards, 'environment', access, guardCtx, this.label);
     }
@@ -1339,7 +1292,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // what the derivative needs. `#states` is assigned once and never mutated,
     // and the state objects are shared between derivatives by design.
     if (only !== undefined) {
-      derived.#adopt(only.#states, only.#constrained, only.#restrictions, only.#guards);
+      derived.#adopt(only.#states, only.#constrained, only.#guards);
       return derived;
     }
 
@@ -1380,16 +1333,21 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     unshareableConstraints = (value) => {
       const names = [...unshareableBudgetOptions(value.#constrained)];
 
-      if (carriesCustomRestriction(value.#restrictions)) {
-        names.push('restrictions');
-      }
-
       if (value.#guards.length !== 0) {
         try {
           value.#encodeGuards('handoff');
         } catch (error) {
           if (!(error instanceof UnserializableGuardError)) throw error;
-          names.push('guards');
+
+          // The environment kind refuses a handoff for a custom restriction,
+          // which the handoff has always reported by its option's name.
+          if (error.refused.includes('environment')) {
+            names.push('restrictions');
+          }
+
+          if (error.kinds.some((kind) => kind !== 'environment')) {
+            names.push('guards');
+          }
         }
       }
 
@@ -1984,17 +1942,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       checkSlot(guards, 'expired', 'renew', ctx, this.label);
     }
 
-    // The same reason, one restriction along: renewal does not read the value,
-    // so nothing else here consults the environment, and without this a process
-    // the value forbids could keep extending its life. Reading it is the thing
-    // the restriction denies, and a lifecycle control that keeps working where
-    // the value does not is one somebody will mistake for the value working.
-    if (this.#restrictions.length !== 0) {
-      checkEnvironmentRestrictions(this.#restrictions, this.label);
-    }
-
     // Every remaining slot, in order. A guard on reading passes a renewal, which
     // reads nothing; a guard that decides who may extend a value refuses here.
+    // The `restrictions` guard, first in the environment slot, is one: renewal
+    // does not read the value, so nothing else here consults the environment,
+    // and without it a process the value forbids could keep extending its life.
     if (guards.length !== 0) {
       for (const slot of RENEWAL_SLOTS) {
         checkSlot(guards, slot, 'renew', ctx, this.label);
@@ -2932,16 +2884,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     to: GuardWireTarget
   ): SerializedSensitiveString {
     // Before the read, so a value that cannot cross intact is refused without
-    // being revealed or audited. A function has no wire form: emitting the
-    // declarative half and dropping this would hand the receiver a value it
-    // believes it has fully checked.
-    if (carriesCustomRestriction(this.#restrictions)) {
-      throw new UnserializableRestrictionError(this.label);
-    }
-
-    // Beside the custom restriction and for its reason: a guard whose kind
-    // gives it no wire form is refused before the read, so the refusal is not
-    // a reveal. Each kind answers once for all of this value's guards of it.
+    // being revealed or audited: a guard whose kind gives it no wire form, and
+    // a custom restriction, which the environment kind refuses because a
+    // function has no wire form and emitting the declarative half would hand
+    // the receiver a value it believes it has fully checked. Each kind answers
+    // once for all of this value's guards of it.
     const guardFields = this.#encodeGuards(to);
 
     const value = this.#readRawValue('expose', ctx, details);
@@ -2959,10 +2906,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     if (deadline !== undefined) {
       serialized.expiresAt = isoDeadline(deadline);
-    }
-
-    if (this.#restrictions.length !== 0) {
-      serialized.restrictions = serializeRestrictions(this.#restrictions);
     }
 
     // Last, and only fields the kind declared: the factory refused any kind
@@ -3099,19 +3042,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   /**
    * Rebuild the construction options carried by a serialized form.
    *
-   * The deadline, the environment restrictions and the destination bindings
-   * cross, and nothing else. All three only ever narrow what the receiver may
-   * do. Renewal permission and renewal counts are decided locally, by the
+   * The deadline crosses here; the restrictions and the destination bindings
+   * cross through their kinds. All of them only ever narrow what the receiver
+   * may do. Renewal permission and renewal counts are decided locally, by the
    * receiving process's policy: taking them from a payload would let a sender
    * declare a credential renewable.
    */
   static #deserializeOptions(serialized: object): SensitiveStringOptions | undefined {
     const options: SensitiveStringOptions = {};
-    const restrictions = deserializeRestrictions(serialized);
-
-    if (restrictions !== undefined) {
-      options.restrictions = restrictions;
-    }
 
     if ('expiresAt' in serialized && serialized.expiresAt !== undefined) {
       if (typeof serialized.expiresAt !== 'string') {

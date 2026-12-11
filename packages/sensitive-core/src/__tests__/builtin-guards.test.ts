@@ -11,11 +11,18 @@
  * package's kind, and can be given it as a spec.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   createSensitive,
   defineGuard,
   DestinationRestrictedError,
+  EnvironmentRestrictedError,
+  environmentGuard,
+  environmentKind,
+  resetEnvironmentInfo,
+  setEnvironmentInfo,
+  UnserializableRestrictionError,
+  UnshareableConstraintError,
   destinationGuard,
   destinationKind,
   toWorkerPayload,
@@ -322,5 +329,162 @@ describe('destination', () => {
     expect(() => values.token.reveal(toward('evil.example.com'))).toThrow(
       DestinationRestrictedError
     );
+  });
+});
+
+describe('environment', () => {
+  const euOnly = { allowedRegions: ['eu-west-1'] };
+
+  afterEach(() => {
+    resetEnvironmentInfo();
+  });
+
+  function declare(region: string): void {
+    resetEnvironmentInfo();
+    setEnvironmentInfo({ environment: 'production', region });
+  }
+
+  it('lists the guard restrictions builds, owned by the value', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'e', { restrictions: euOnly });
+
+    expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['environment', 'environment', true],
+    ]);
+  });
+
+  it('refuses a read, a comparison and a renewal where it may not be read', () => {
+    declare('us-east-1');
+    const value = new SensitiveString(CANARY, 'sensitive', 'e', {
+      ttl: 60_000,
+      restrictions: euOnly,
+    });
+
+    expect(() => value.reveal()).toThrow(EnvironmentRestrictedError);
+    expect(() => value.equals(CANARY)).toThrow(EnvironmentRestrictedError);
+    expect(() => value.renew(120_000)).toThrow(EnvironmentRestrictedError);
+
+    declare('eu-west-1');
+    expect(value.reveal()).toBe(CANARY);
+  });
+
+  it('runs ahead of a caller guard in its slot across the states of a derivative', () => {
+    declare('us-east-1');
+    const first = new SensitiveString('a', 'sensitive', 'a', {
+      guards: [refusing('environment', 'mine')],
+    });
+    const second = new SensitiveString('b', 'sensitive', 'b', { restrictions: euOnly });
+    const derived = deriveSensitiveString('ab', 'sensitive', undefined, [first, second]);
+
+    expect(caught(() => derived.reveal(undefined))).toBeInstanceOf(EnvironmentRestrictedError);
+  });
+
+  it('carries every restriction set of a derivative, in adoption order', () => {
+    declare('eu-west-1');
+    const a = new SensitiveString('a', 'sensitive', 'a', { restrictions: euOnly });
+    const b = new SensitiveString('b', 'sensitive', 'b', {
+      restrictions: { allowedEnvironments: ['production'] },
+    });
+
+    expect(a.concat(b).serialize().restrictions).toEqual([
+      { allowedRegions: ['eu-west-1'] },
+      { allowedEnvironments: ['production'] },
+    ]);
+  });
+
+  it('validates the restrictions when the spec is made', () => {
+    expect(() => environmentGuard([])).toThrow(RangeError);
+    expect(() => environmentGuard({})).toThrow();
+    expect(() => environmentGuard(undefined as never)).toThrow(TypeError);
+  });
+
+  describe('a custom restriction', () => {
+    const custom = { custom: () => true };
+
+    it('refuses serialize() with its own error, before reading the value', () => {
+      const log: string[] = [];
+      const value = new SensitiveString(CANARY, 'sensitive', 'e', {
+        restrictions: [euOnly, custom],
+        maxReveals: 1,
+      });
+      declare('eu-west-1');
+
+      const error = caught(() =>
+        value.serialize({ name: 'test', auditReveal: () => void log.push('audit') })
+      );
+
+      expect(error).toMatchObject({ constructor: UnserializableRestrictionError, label: 'e' });
+      expect(log).toEqual([]);
+      expect(value.revealCount).toBe(0);
+    });
+
+    it('refuses the handoff by the option name, beside a guard with no kind', () => {
+      const value = new SensitiveString(CANARY, 'sensitive', 'e', {
+        restrictions: custom,
+        guards: [refusing('custom', 'mine')],
+      });
+
+      expect(caught(() => toWorkerPayload({ token: value }))).toMatchObject({
+        constructor: UnshareableConstraintError,
+        constraints: ['restrictions', 'guards'],
+      });
+    });
+
+    it('refuses the handoff by the option name alone when that is all', () => {
+      const value = new SensitiveString(CANARY, 'sensitive', 'e', { restrictions: custom });
+
+      expect(caught(() => toWorkerPayload({ token: value }))).toMatchObject({
+        constraints: ['restrictions'],
+      });
+    });
+  });
+
+  it('refuses a kind of its own that claims the restrictions field', () => {
+    const mine: GuardKind = {
+      kind: 'my-regions',
+      fields: ['restrictions'],
+      policyFields: [],
+      shape: (specs) => specs,
+      encode: () => 'drop',
+      decode: () => [],
+    };
+
+    expect(() => createSensitive({ kinds: [mine] })).toThrow(
+      "belongs to the package's 'environment' kind"
+    );
+  });
+
+  it('refuses the wire in a class not given the environment kind, naming the kind', () => {
+    declare('eu-west-1');
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'sensitive', 'e', { restrictions: euOnly });
+
+    expect(caught(() => value.serialize(undefined))).toMatchObject({
+      constructor: UnserializableGuardError,
+      kinds: ['environment'],
+    });
+
+    const wire = new SensitiveString(CANARY, 'sensitive', 'e', {
+      restrictions: euOnly,
+    }).serialize();
+
+    expect(caught(() => Bound.deserialize(wire))).toMatchObject({
+      constructor: UnknownWireFieldError,
+      packageKinds: ['environment'],
+    });
+  });
+
+  it('carries the restrictions across the wire in a class given the environment kind', () => {
+    declare('eu-west-1');
+    const Bound = createSensitive({ kinds: [environmentKind] });
+    const value = new Bound(CANARY, 'sensitive', 'e', { guards: [environmentGuard(euOnly)] });
+
+    const wire = value.serialize(undefined);
+    const received = Bound.deserialize(wire);
+
+    expect(wire.restrictions).toEqual([{ allowedRegions: ['eu-west-1'] }]);
+    expect(received.reveal(undefined)).toBe(CANARY);
+
+    declare('us-east-1');
+    expect(() => received.reveal(undefined)).toThrow(EnvironmentRestrictedError);
   });
 });

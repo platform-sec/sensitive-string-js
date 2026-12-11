@@ -67,9 +67,15 @@ export interface GuardKind {
    * The wire form of all of one value's guards of this kind at once, so the kind
    * merges them: `'drop'` sends the value without them, which is this kind's
    * explicit answer and never a default; `'refuse'` stops the send before the
-   * value is read. Only fields in `fields` may be written.
+   * value is read. Only fields in `fields` may be written. It may also throw an
+   * error of its own, which the send then throws as it is; `label` is the
+   * value's, for that error's message.
    */
-  encode(guards: readonly Guard[], to: GuardWireTarget): WireFields | 'refuse' | 'drop';
+  encode(
+    guards: readonly Guard[],
+    to: GuardWireTarget,
+    label: string | undefined
+  ): WireFields | 'refuse' | 'drop';
   /**
    * The specs the fields of this kind describe, called with only those of its
    * fields the payload carries, and only when it carries one. May throw to
@@ -100,7 +106,6 @@ export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
   'expiresAt',
   'revoked',
   'revocationReason',
-  'restrictions',
 ]);
 
 /**
@@ -240,7 +245,7 @@ function compileKind(candidate: unknown): CompiledKind {
     fields,
     policyFields,
     shape: (specs, policy, klass) => Reflect.apply(shapeHook, candidate, [specs, policy, klass]),
-    encode: (guards, to) => Reflect.apply(encodeHook, candidate, [guards, to]),
+    encode: (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
     decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
   } satisfies CompiledKind);
 }
@@ -425,7 +430,7 @@ export function encodeGuards(
       continue;
     }
 
-    const answer: unknown = kind.encode(Object.freeze(group), to);
+    const answer: unknown = kind.encode(Object.freeze(group), to, label);
 
     if (answer === 'drop') {
       continue;

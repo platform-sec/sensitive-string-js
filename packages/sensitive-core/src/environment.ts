@@ -5,6 +5,8 @@ import type {
   SensitiveStringOptions,
 } from './types.js';
 import { GuardRefusal, SensitiveStringError } from './errors.js';
+import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
+import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
 import { getGlobalSingleton } from './global-state.js';
 
 /**
@@ -767,3 +769,84 @@ export function deserializeRestrictions(
     return set;
   });
 }
+
+/** The restriction sets of each environment guard, by its handle. */
+const setsOf = new WeakMap<Guard, readonly ResolvedRestrictions[]>();
+
+/**
+ * The spec of the guard a value built with `restrictions` gets: every access is
+ * refused in a process whose declared environment the restrictions do not
+ * allow. A comparison is refused too, because a value that may not be read here
+ * must not answer whether a guess matches it here, and so is a renewal, which a
+ * process the value forbids must not be able to keep extending.
+ *
+ * Resolved and checked here, once, so a spec shared by many values validates
+ * once and every value built from it holds the same frozen sets.
+ *
+ * @throws TypeError If a restriction set has the wrong shape.
+ * @throws RangeError If the list is empty, a set restricts nothing, or a pattern is neither a literal nor a prefix.
+ */
+export function environmentGuard(
+  restrictions: EnvironmentRestrictions | readonly EnvironmentRestrictions[]
+): GuardSpec {
+  const resolved = planRestrictions({ restrictions });
+
+  if (resolved === undefined) {
+    throw new TypeError('environmentGuard: expected a restriction set or a list of them');
+  }
+
+  return defineBuiltinGuard('environment', 'environment', (handle) => {
+    setsOf.set(handle, resolved);
+
+    return {
+      check(_access, _ctx, label) {
+        checkEnvironmentRestrictions(resolved, label);
+      },
+    };
+  });
+}
+
+/**
+ * The guard specs today's `restrictions` option stands for.
+ *
+ * @throws TypeError If a restriction set has the wrong shape.
+ * @throws RangeError If the list is empty, a set restricts nothing, or a pattern is neither a literal nor a prefix.
+ */
+export function environmentSpecs(
+  options: SensitiveStringOptions | undefined
+): readonly GuardSpec[] {
+  const declared = options?.restrictions;
+  return declared === undefined ? [] : [environmentGuard(declared)];
+}
+
+/**
+ * The environment kind. Declarative restrictions travel as `restrictions`, every
+ * set of every guard in one list, on both sends: the receiving process is the
+ * one that might be somewhere else. A `custom` restriction is a function and
+ * has no wire form, so a value carrying one refuses both: `serialize()` with
+ * `UnserializableRestrictionError`, as it always has, and the handoff as a
+ * kind that refused, which the handoff reports as `restrictions`.
+ */
+export const environmentKind: GuardKind = defineBuiltinKind({
+  kind: 'environment',
+  fields: ['restrictions'],
+  policyFields: [],
+  shape: (specs) => specs,
+  encode: (guards, to, label) => {
+    const sets = guards.flatMap((guard) => setsOf.get(guard) ?? []);
+
+    if (carriesCustomRestriction(sets)) {
+      if (to === 'serialize') {
+        throw new UnserializableRestrictionError(label);
+      }
+
+      return 'refuse';
+    }
+
+    return { restrictions: serializeRestrictions(sets) };
+  },
+  decode: (wire) => {
+    const sets = deserializeRestrictions(wire);
+    return sets === undefined ? [] : [environmentGuard(sets)];
+  },
+});
