@@ -118,16 +118,14 @@ export function kindsShape(kinds: ReadonlyMap<string, CompiledKind>): boolean {
 }
 
 /**
- * The fields of today's wire the class still writes and reads itself. Those
- * after `label` move to kinds as step 2a moves each feature into a guard.
+ * The fields of the wire the class writes and reads itself. Every other field
+ * belongs to a kind.
  */
 export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
   '__sensitive',
   'value',
   'klass',
   'label',
-  'revoked',
-  'revocationReason',
 ]);
 
 /**

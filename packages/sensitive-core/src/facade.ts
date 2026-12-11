@@ -20,6 +20,7 @@
 import { registerLibraryFile } from './dev-mode.js';
 import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
 import { isExhausted, revealsRemaining } from './reveal-budget.js';
+import { isRevoked, revocationReason, revoke, revokedAt } from './revocation.js';
 import { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlRemaining } from './ttl.js';
 import type {
   HashAlgorithm,
@@ -150,6 +151,77 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    */
   renew(additionalTtl: number, options: RenewalOptions = {}, ctx?: RevealContext): void {
     renew(this, additionalTtl, options, ctx);
+  }
+
+  /**
+   * Stop this value from being read, permanently.
+   *
+   * There is no way back. Nothing lifts a revocation: not a policy, not a new
+   * options object, not a round trip through the wire format.
+   *
+   * Revocation runs along derivation edges in both directions. Every value this
+   * one was derived from is revoked too, and so is everything else derived from
+   * those, because a derivative is made of its sources' material: a leaked
+   * substring is a leaked secret. Refusing to revoke through the handle a
+   * caller happens to be holding would fail open in exactly the incident this
+   * exists for, which is why this is the one piece of shared state a derived
+   * value may write, where `renew()` refuses.
+   *
+   * Nothing may refuse a revocation, so no policy hook is consulted and the
+   * audit record is reported after the fact, with anything the sink throws
+   * swallowed. `renew()` audits first for the opposite reason.
+   *
+   * Revoking an already-revoked value changes nothing and reports nothing: the
+   * first reason and timestamp stand, because a revocation is a fact that
+   * already happened.
+   *
+   * @param reason - Why, for the error message and the audit record. Developer
+   *   text: it must not carry any part of the protected value.
+   * @param ctx - Optional reveal context for auditing.
+   * @throws TypeError If `reason` is not a string.
+   *
+   * @example
+   * ```ts
+   * apiKey.revoke('Rotated 2026-08-01');
+   * apiKey.reveal(); // throws RevokedSensitiveValueError
+   * ```
+   */
+  revoke(reason: string, ctx?: RevealContext): void {
+    revoke(this, reason, ctx);
+  }
+
+  /**
+   * Whether this value has been revoked, by any of the four sources: its own
+   * `revoke()`, the process-global label and pattern lists, or the registry it
+   * was constructed with.
+   *
+   * `true` as well when a registry it was given cannot be reached, because a
+   * value whose revocation cannot be checked is not one to hand out.
+   */
+  get isRevoked(): boolean {
+    return isRevoked(this);
+  }
+
+  /**
+   * Why this value was revoked, or `undefined` when it was not.
+   *
+   * The reason recorded by whichever source refused first. For a value revoked
+   * through several of them, that is the one observed earliest rather than the
+   * one highest in any precedence order: a latched revocation is a fact that
+   * already happened.
+   */
+  get revocationReason(): string | undefined {
+    return revocationReason(this);
+  }
+
+  /**
+   * When this value was revoked, or `undefined` when it was not.
+   *
+   * For a label or pattern revocation this is when the list was written, not
+   * when this value first noticed.
+   */
+  get revokedAt(): Date | undefined {
+    return revokedAt(this);
   }
 
   static override deserialize<C extends SensitivityClass>(serialized: unknown): SensitiveString<C> {

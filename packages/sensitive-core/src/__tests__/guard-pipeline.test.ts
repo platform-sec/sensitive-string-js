@@ -39,6 +39,7 @@ import {
 } from '../index.js';
 import type {
   GuardAccess,
+  GuardEntry,
   GuardSlot,
   GuardSpec,
   RenewalPlan,
@@ -47,6 +48,11 @@ import type {
 } from '../index.js';
 
 const CANARY = 'GUARD_PIPELINE_CANARY_71b3';
+
+/** A value's guards but the revocation guard every `SensitiveString` has, first in the list. */
+function added(value: SensitiveString): readonly GuardEntry[] {
+  return guardsOf(value).filter(({ guard }) => guard.kind !== 'revocation');
+}
 const START = new Date('2026-12-10T12:00:00.000Z');
 
 class TestRefusal extends GuardRefusal {
@@ -199,7 +205,7 @@ describe('defineGuard', () => {
   it('mints no spec or handle through the constructor an instance exposes', () => {
     const spec = defineGuard('custom', 'mintable', () => ({ check() {} }));
     const value = new SensitiveString(CANARY, 'sensitive', 'mint', { guards: [spec] });
-    const handle = guardsOf(value)[0]!.guard;
+    const handle = added(value)[0]!.guard;
     type Ctor = new (...args: unknown[]) => unknown;
     const SpecClass = (spec as object).constructor as Ctor;
     const HandleClass = (handle as object).constructor as Ctor;
@@ -468,7 +474,7 @@ describe('guards belong to values', () => {
     expect(first.reveal()).toBe(CANARY);
     expect(caught(() => first.reveal())).toBeInstanceOf(TestRefusal);
     expect(second.reveal()).toBe(CANARY);
-    expect(guardsOf(first)[0]?.guard).not.toBe(guardsOf(second)[0]?.guard);
+    expect(added(first)[0]?.guard).not.toBe(added(second)[0]?.guard);
   });
 
   it('shares a guard with every derivative, which spends it for the source', () => {
@@ -477,8 +483,8 @@ describe('guards belong to values', () => {
 
     expect(caught(() => value.reveal())).toBeInstanceOf(TestRefusal);
     expect(caught(() => derived.reveal())).toBeInstanceOf(TestRefusal);
-    expect(guardsOf(derived)).toEqual([{ guard: guardsOf(value)[0]?.guard, owned: false }]);
-    expect(guardsOf(value)[0]?.owned).toBe(true);
+    expect(added(derived)).toEqual([{ guard: added(value)[0]?.guard, owned: false }]);
+    expect(added(value)[0]?.owned).toBe(true);
   });
 
   it('runs and commits a guard two sources share once', () => {
@@ -491,7 +497,7 @@ describe('guards belong to values', () => {
 
     expect(joined.reveal()).toBe(CANARY);
     expect(log).toEqual(['g:check:expose', 'g:commit:expose']);
-    expect(guardsOf(joined)).toHaveLength(1);
+    expect(guardsOf(joined).map(({ guard }) => guard.kind)).toEqual(['revocation', 'g']);
   });
 
   it('takes the union of two sources, in slot order', () => {
@@ -504,13 +510,20 @@ describe('guards belong to values', () => {
     });
     const joined = a.concat(b);
 
-    expect(guardsOf(joined).map(({ guard }) => guard.kind)).toEqual(['b', 'a']);
+    // Each source's revocation guard, in the order they were joined, ahead of
+    // every other slot.
+    expect(guardsOf(joined).map(({ guard }) => guard.kind)).toEqual([
+      'revocation',
+      'revocation',
+      'b',
+      'a',
+    ]);
   });
 
   it('refuses a handle in a constructor, so holding one grants nothing', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'handle', { guards: [singleUse] });
     const entries = guardsOf(value);
-    const handle = entries[0]!.guard;
+    const handle = entries[1]!.guard;
 
     expect(Object.isFrozen(entries)).toBe(true);
     expect(Object.isFrozen(entries[0])).toBe(true);
@@ -544,17 +557,17 @@ describe('guards belong to values', () => {
     const spec = fence();
     relabel(spec);
     const fromSpec = new SensitiveString(CANARY, 'sensitive', 'spec', { guards: [spec] });
-    const made = guardsOf(fromSpec)[0]!.guard;
+    const made = added(fromSpec)[0]!.guard;
 
     expect([made.slot, made.kind]).toEqual(['custom', 'geo-fence']);
     expect(() => fromSpec.serialize()).toThrow(UnserializableGuardError);
 
     const value = new SensitiveString(CANARY, 'sensitive', 'handle', { guards: [fence()] });
-    const handle = guardsOf(value)[0]!.guard;
+    const handle = added(value)[0]!.guard;
     relabel(handle);
 
     expect(handle.kind).toBe('budget');
-    expect(guardsOf(value)[0]!.guard).toBe(handle);
+    expect(added(value)[0]!.guard).toBe(handle);
     expect(() => value.serialize()).toThrow(UnserializableGuardError);
     expect(value.revealsRemaining).toBeUndefined();
 
@@ -580,7 +593,7 @@ describe('guards belong to values', () => {
     const renewable = defineGuard('custom', 'lease', () => ({ check() {}, planRenewal }));
     Object.defineProperty(renewable, 'kind', { value: 'ttl' });
     const leased = new SensitiveString(CANARY, 'sensitive', 'lease', { guards: [renewable] });
-    const lease = guardsOf(leased)[0]!.guard;
+    const lease = added(leased)[0]!.guard;
     Object.defineProperty(lease, 'kind', { value: 'ttl' });
 
     expect(lease.kind).toBe('ttl');
@@ -609,10 +622,10 @@ describe('renewGuard', () => {
   it('refuses a cleared value first, then a guard the value does not hold, then a derivative', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'lease', { guards: [lease] });
     const other = new SensitiveString(CANARY, 'sensitive', 'other', { guards: [lease] });
-    const guard = guardsOf(value)[0]!.guard;
+    const guard = added(value)[0]!.guard;
     const derived = value.substring(0, 4);
 
-    expect(() => renewGuard(value, guardsOf(other)[0]!.guard, 1_000, undefined)).toThrow(
+    expect(() => renewGuard(value, added(other)[0]!.guard, 1_000, undefined)).toThrow(
       /not one of this value's guards/
     );
     expect(caught(() => renewGuard(derived, guard, 1_000, undefined))).toMatchObject({
@@ -636,10 +649,10 @@ describe('renewGuard', () => {
     revokeByLabel('lease-revoked', 'compromised');
 
     expect(
-      caught(() => renewGuard(revoked, guardsOf(revoked)[0]!.guard, 1_000, auditing(log)))
+      caught(() => renewGuard(revoked, added(revoked)[0]!.guard, 1_000, auditing(log)))
     ).toBeInstanceOf(RevokedSensitiveValueError);
     expect(
-      caught(() => renewGuard(held, guardsOf(held)[0]!.guard, 1_000, auditing(log)))
+      caught(() => renewGuard(held, added(held)[0]!.guard, 1_000, auditing(log)))
     ).toMatchObject({ kind: 'no-renew' });
     expect(log).toEqual(['no-renew:check:renew']);
   });
@@ -647,7 +660,7 @@ describe('renewGuard', () => {
   it('never audits a refused plan, and makes nothing when the policy or the audit refuses', () => {
     const log: string[] = [];
     const value = new SensitiveString(CANARY, 'sensitive', 'lease', { guards: [lease] });
-    const guard = guardsOf(value)[0]!.guard;
+    const guard = added(value)[0]!.guard;
 
     recordingPolicy(log);
     expect(() => renewGuard(value, guard, -1, auditing(log))).toThrow(RangeError);
@@ -666,7 +679,7 @@ describe('renewGuard', () => {
   it('refuses a guard with nothing to renew', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'plain', { guards: [singleUse] });
 
-    expect(() => renewGuard(value, guardsOf(value)[0]!.guard, 1, undefined)).toThrow(
+    expect(() => renewGuard(value, added(value)[0]!.guard, 1, undefined)).toThrow(
       /nothing to renew/
     );
   });
@@ -741,10 +754,12 @@ describe('policyOf', () => {
 });
 
 describe('a value with no guards', () => {
-  it('lists none and serializes as before', () => {
+  it('lists only its revocation guard and serializes as before', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'plain');
 
-    expect(guardsOf(value)).toEqual([]);
+    expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
+    ]);
     expect(value.serialize()).toEqual({
       __sensitive: true,
       klass: 'sensitive',

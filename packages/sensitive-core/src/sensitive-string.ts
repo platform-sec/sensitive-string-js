@@ -35,15 +35,11 @@ import {
   unshareableBudgetOptions,
 } from './reveal-budget.js';
 import {
+  isRevocationSpec,
   observedRevocation,
-  planRevocation,
-  requireReason,
-  revocationInForce,
-  revokeAuditDetails,
-  RevokedSensitiveValueError,
-  revokeStates,
-  type RevocationCell,
-  type RevocationRecord,
+  revocationCellsOf,
+  revocationKind,
+  revocationSpec,
 } from './revocation.js';
 import { environmentKind, environmentSpec } from './environment.js';
 import { destinationKind, destinationSpec } from './destination.js';
@@ -73,9 +69,8 @@ import {
   BEFORE_BUDGET,
   BUDGET_ONLY,
   NO_GUARDS,
-  checkSlot,
+  checkGuards,
   HAS_COMMIT,
-  SLOT_BIT,
   slotsOf,
   commitGuards,
   createGuards,
@@ -85,7 +80,6 @@ import {
   type Guard,
   type GuardSpec,
   type GuardEntry,
-  type GuardSlot,
   guardKind,
   runsOf,
   type GroupRun,
@@ -216,16 +210,10 @@ interface SensitiveStringState {
    */
   reveals: number;
   /**
-   * Whether this value has been revoked, and the label and registry that decide
-   * it. Mutable, unlike everything else here that is not a counter: a revocation
-   * arrives after construction by definition.
-   */
-  readonly revocation: RevocationCell;
-  /**
    * When the value this state belongs to was destroyed, epoch milliseconds, or
    * `undefined` while it still exists.
    *
-   * Mutable and shared, like the revocation cell: an owner's `clear()` writes
+   * Mutable and shared, like a guard's state: an owner's `clear()` writes
    * it and every value derived from that owner reads it, which is how a clear
    * refuses a substring the caller cleared nothing on. A derivative never
    * writes it, because the state object it would write is the one its sources
@@ -295,7 +283,14 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
-  kinds: compileKinds([environmentKind, destinationKind, ttlKind, releaseKind, budgetKind]),
+  kinds: compileKinds([
+    environmentKind,
+    destinationKind,
+    ttlKind,
+    releaseKind,
+    budgetKind,
+    revocationKind,
+  ]),
   refuseUnknownFields: false,
 });
 
@@ -343,15 +338,6 @@ export function resolveBinding(target: object): Bound {
 
   throw new TypeError('Sensitive: constructed through a class that does not extend Sensitive');
 }
-
-/** The slots `renew()` checks after the environment, in gate order. */
-const RENEWAL_SLOTS: readonly GuardSlot[] = [
-  'environment',
-  'destination',
-  'release',
-  'custom',
-  'budget',
-];
 
 /**
  * Package-internal derivation of a value from one or more existing values.
@@ -685,13 +671,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       return;
     }
 
-    // The guards first: the expiry options were checked ahead of the
-    // revocation registry before the expiry became a guard.
     const guards = Sensitive.#createGuards(this.#binding, options, klass, label);
     const state: SensitiveStringState = {
       options: options ?? {},
       reveals: 0,
-      revocation: planRevocation(options, label),
       clearedAt: undefined,
       guards,
     };
@@ -710,7 +693,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
   /**
    * A new value's guards: the specs today's options stand for, ahead of the
-   * caller's own, then each of the class's kinds shaping its share.
+   * caller's own, then each of the class's kinds shaping its share, and last
+   * the revocation guard every value of a class with that kind gets.
    */
   static #createGuards(
     binding: PolicySource,
@@ -719,6 +703,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     label: string | undefined
   ): readonly Guard[] {
     let specs = NO_SPECS;
+    let registry: unknown;
 
     if (options !== undefined) {
       // Read in the order the options were validated before they became
@@ -741,16 +726,31 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       }
 
       specs = list === undefined ? given : given.length === 0 ? list : [...list, ...given];
+      // Read last, as it was before revocation became a guard, and checked
+      // last too: its guard is the last one created.
+      registry = options.revocationRegistry;
     }
 
     const { kinds } = binding;
     const policy = binding.policyFor(klass);
 
+    // A value with a registry checks it whatever its class, as a value with an
+    // expiry option expires whatever its class; the class's kinds decide only
+    // what crosses the wire. A payload marked revoked has given the value its
+    // revocation guard already, latched.
+    const lead =
+      registry !== undefined
+        ? revocationSpec(registry)
+        : kinds.has('revocation') && (specs.length === 0 || !specs.some(isRevocationSpec))
+          ? revocationSpec(undefined)
+          : undefined;
+
     return createGuards(
       kinds.size === 0 || !kindsShape(kinds)
         ? specs
         : shapeSpecs(kinds, specs, policy as BoundPolicy, klass),
-      { klass, policy, label }
+      { klass, policy, label },
+      lead
     );
   }
 
@@ -1024,80 +1024,42 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // store has no effect of its own, so no check sees a different answer.
     const effectiveCtx = ctx ?? getCurrentRevealContext();
     const guards = this.#guards;
-    const runs = this.#runs;
     const slots = this.#slots;
-    const guardCtx = effectiveCtx ?? undefined;
 
-    // Ahead of the deadline, because when both refuse, the revocation is the
-    // one worth reporting: expiry invites a renewal and a retry, and a revoked
-    // value must never look renewable. It is also the check that can consult
-    // something outside the process, so a caller sees the reason that came from
-    // there rather than a lapsed clock.
-    const revoked = revocationInForce(this.#states);
-    if (revoked !== undefined) {
-      throw new RevokedSensitiveValueError(
-        revoked.reason,
-        new Date(revoked.at),
-        this.label,
-        revoked.scope,
-        revoked.cause
-      );
-    }
-
-    if (slots & SLOT_BIT.revoked) {
-      checkSlot(guards, runs, 'revoked', access, guardCtx, this.label);
-    }
-
-    // Before authorization and before the audit hook: a denied read is not a
-    // reveal, and must not be logged as one. The `ttl` guards run first in the
-    // slot, all of a value's deadlines at once: the earliest that has passed is
-    // reported, and every expired source's `onExpire` fires.
-    if (slots & SLOT_BIT.expired) {
-      checkSlot(guards, runs, 'expired', access, guardCtx, this.label);
-    }
-
-    // After the deadline and before the budget, which is the order the
-    // restriction was specified in, and before the policy hook and the audit
-    // hook for the reason the two above are: a refused read is not a reveal.
-    // The `restrictions` guard runs first in the slot and checks a comparison
-    // too. Rule R2 names `equals()` as a read for the purposes of expiry,
-    // revocation and restrictions alike: a value that may not be read in this
-    // region must not still be able to answer whether a guess matches it here.
-    if (slots & SLOT_BIT.environment) {
-      checkSlot(guards, runs, 'environment', access, guardCtx, this.label);
-    }
-
-    // Beside the environment restrictions, because it is the other "where"
-    // check: that one asks where the process is, this one asks where the
-    // plaintext is about to go, and the answer is the context's own `sink`
-    // and `host` tags. The `destinations` guard runs first in the slot and
-    // checks exposing reads only: `equals()` sends the value nowhere, and every
-    // other access hands plaintext out of the library, hashing and a worker
-    // handoff included.
-    if (slots & SLOT_BIT.destination) {
-      checkSlot(guards, runs, 'destination', access, guardCtx, this.label);
-    }
-
-    // After the destination, because it is the destination's own second
-    // question: not where the bytes may go, but whether the recipient has
-    // been checked yet. The `releasedBy` guard, which refuses exposing reads
-    // only, runs first in the slot.
-    if (slots & SLOT_BIT.release) {
-      checkSlot(guards, runs, 'release', access, guardCtx, this.label);
-    }
-
-    if (slots & SLOT_BIT.custom) {
-      checkSlot(guards, runs, 'custom', access, guardCtx, this.label);
-    }
-
-    // The same rule one step later, and the same reason the budget is decided
-    // here but charged below: a refusal is not a reveal, and neither is a read
-    // an audit hook stopped. The reveal-limit guards run first in the slot, all
-    // of a value's at once. A comparison is not charged and so is not refused
-    // by a spent budget either; it reads the value without disclosing it, and
-    // it is the operation the library wants used in place of a reveal.
-    if (slots & SLOT_BIT.budget) {
-      checkSlot(guards, runs, 'budget', access, guardCtx, this.label);
+    // Every guard, slot by slot, before the policy hook and the audit hook: a
+    // refused read is not a reveal, and must not be logged as one. Each slot's
+    // own reason for its place:
+    //
+    // - `revoked` ahead of the deadline, because when both refuse, the
+    //   revocation is the one worth reporting: expiry invites a renewal and a
+    //   retry, and a revoked value must never look renewable. It is also the
+    //   check that can consult something outside the process, so a caller sees
+    //   the reason that came from there rather than a lapsed clock. One
+    //   revocation guard per state, in the order the value adopted them.
+    // - `expired`: the `ttl` guards decide all of a value's deadlines at once,
+    //   so the earliest that has passed is reported and every expired source's
+    //   `onExpire` fires.
+    // - `environment` after the deadline and before the budget, the order the
+    //   restriction was specified in. It checks a comparison too: rule R2 names
+    //   `equals()` as a read for expiry, revocation and restrictions alike, so a
+    //   value that may not be read in this region must not still be able to
+    //   answer whether a guess matches it here.
+    // - `destination` beside it, the other "where" check: that one asks where
+    //   the process is, this one where the plaintext is about to go, from the
+    //   context's `sink` and `host` tags. Exposing reads only: `equals()` sends
+    //   the value nowhere, and every other access hands plaintext out of the
+    //   library, hashing and a worker handoff included.
+    // - `release`, the destination's second question: not where the bytes may
+    //   go, but whether the recipient has been checked yet.
+    // - `custom`, then `budget`, decided here and charged below for the same
+    //   reason. A comparison is not charged and so is not refused by a spent
+    //   budget either; it reads the value without disclosing it, and it is the
+    //   operation the library wants used in place of a reveal.
+    //
+    // The package's own guard runs first in each slot, which is where its
+    // inline check ran before it became a guard.
+    if (guards.length !== 0) {
+      checkGuards(guards, this.#runs, access, effectiveCtx ?? undefined, this.label);
     }
 
     // `access` is 'compare' or 'expose' by this function's signature: a `'safe'`
@@ -1486,7 +1448,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // and expired reads as the error it would raise followed by the one it
     // would not.
     const cleared = this.#clearedFlag() !== undefined ? ' CLEARED' : '';
-    const revoked = observedRevocation(this.#states) !== undefined ? ' REVOKED' : '';
+    const revoked =
+      observedRevocation(revocationCellsOf(this.#guards)) !== undefined ? ' REVOKED' : '';
     const expired = isPastDeadline(deadlinesOf(this.#guards)) ? ' EXPIRED' : '';
     const exhausted = isBudgetExhausted(cellsOf(this.#guards)) ? ' EXHAUSTED' : '';
     return (
@@ -1767,38 +1730,18 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    */
   #checkRenewal(ctx: RevealContext | undefined): void {
     // Renewal does not read the value, so it does not go through the gate, and
-    // without this a revoked value could still have its deadline extended. It
-    // would stay unreadable, but a lifecycle control that keeps working on a
-    // revoked value is one somebody will eventually mistake for the value
-    // working.
-    const revoked = revocationInForce(this.#states);
-    if (revoked !== undefined) {
-      throw new RevokedSensitiveValueError(
-        revoked.reason,
-        new Date(revoked.at),
-        this.label,
-        revoked.scope,
-        revoked.cause
-      );
-    }
-
+    // without this a revoked value could still have its deadline extended. The
+    // revocation guards refuse a renewal for that reason, first in their slot.
+    //
+    // Every slot, in order. A guard on reading passes a renewal, which reads
+    // nothing; a guard that decides who may extend a value refuses here. The
+    // `restrictions` guard, first in the environment slot, is one: renewal does
+    // not read the value, so nothing else here consults the environment, and
+    // without it a process the value forbids could keep extending its life.
     const guards = this.#guards;
-    const runs = this.#runs;
 
     if (guards.length !== 0) {
-      checkSlot(guards, runs, 'revoked', 'renew', ctx, this.label);
-      checkSlot(guards, runs, 'expired', 'renew', ctx, this.label);
-    }
-
-    // Every remaining slot, in order. A guard on reading passes a renewal, which
-    // reads nothing; a guard that decides who may extend a value refuses here.
-    // The `restrictions` guard, first in the environment slot, is one: renewal
-    // does not read the value, so nothing else here consults the environment,
-    // and without it a process the value forbids could keep extending its life.
-    if (guards.length !== 0) {
-      for (const slot of RENEWAL_SLOTS) {
-        checkSlot(guards, runs, slot, 'renew', ctx, this.label);
-      }
+      checkGuards(guards, this.#runs, 'renew', ctx, this.label);
     }
   }
 
@@ -1812,106 +1755,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // still an operation a policy may refuse.
     refuseHookReturn(this.policy.checkRevealAllowed?.(effectiveCtx, this, 'renew'), this.klass);
     effectiveCtx?.auditReveal?.(this, details, effectiveCtx);
-  }
-
-  /**
-   * The revocation in force on this value, or `undefined`. Shared by the three
-   * public accessors below; the gate calls the same module function directly,
-   * so that its decision never routes through anything a subclass could
-   * override.
-   *
-   * Latches what it finds, so a value that has once been refused stays refused
-   * even if the entry behind it is pruned, and consults an external registry,
-   * so each accessor is a live question rather than a cached answer.
-   */
-  #revocation(): RevocationRecord | undefined {
-    return revocationInForce(this.#states);
-  }
-
-  /**
-   * Stop this value from being read, permanently.
-   *
-   * There is no way back. Nothing lifts a revocation: not a policy, not a new
-   * options object, not a round trip through the wire format.
-   *
-   * Revocation runs along derivation edges in both directions. Every value this
-   * one was derived from is revoked too, and so is everything else derived from
-   * those, because a derivative is made of its sources' material: a leaked
-   * substring is a leaked secret. Refusing to revoke through the handle a
-   * caller happens to be holding would fail open in exactly the incident this
-   * exists for, which is why this is the one piece of shared state a derived
-   * value may write, where `renew()` refuses.
-   *
-   * Nothing may refuse a revocation, so no policy hook is consulted and the
-   * audit record is reported after the fact, with anything the sink throws
-   * swallowed. `renew()` audits first for the opposite reason.
-   *
-   * Revoking an already-revoked value changes nothing and reports nothing: the
-   * first reason and timestamp stand, because a revocation is a fact that
-   * already happened.
-   *
-   * @param reason - Why, for the error message and the audit record. Developer
-   *   text: it must not carry any part of the protected value.
-   * @param ctx - Optional reveal context for auditing.
-   * @throws TypeError If `reason` is not a string.
-   *
-   * @example
-   * ```ts
-   * apiKey.revoke('Rotated 2026-08-01');
-   * apiKey.reveal(); // throws RevokedSensitiveValueError
-   * ```
-   */
-  revoke(reason: string, ctx?: RevealContext): void {
-    const why = requireReason(reason, 'SensitiveString.revoke');
-    const record = revokeStates(this.#states, why);
-
-    if (record === undefined) {
-      return;
-    }
-
-    const effectiveCtx = ctx ?? getCurrentRevealContext();
-
-    try {
-      effectiveCtx?.auditReveal?.(this, revokeAuditDetails(record), effectiveCtx);
-    } catch {
-      // The value is already revoked. A sink that fails must not make it look
-      // as though the revocation did.
-    }
-  }
-
-  /**
-   * Whether this value has been revoked, by any of the four sources: its own
-   * `revoke()`, the process-global label and pattern lists, or the registry it
-   * was constructed with.
-   *
-   * `true` as well when a registry it was given cannot be reached, because a
-   * value whose revocation cannot be checked is not one to hand out.
-   */
-  get isRevoked(): boolean {
-    return this.#revocation() !== undefined;
-  }
-
-  /**
-   * Why this value was revoked, or `undefined` when it was not.
-   *
-   * The reason recorded by whichever source refused first. For a value revoked
-   * through several of them, that is the one observed earliest rather than the
-   * one highest in any precedence order: a latched revocation is a fact that
-   * already happened.
-   */
-  get revocationReason(): string | undefined {
-    return this.#revocation()?.reason;
-  }
-
-  /**
-   * When this value was revoked, or `undefined` when it was not.
-   *
-   * For a label or pattern revocation this is when the list was written, not
-   * when this value first noticed.
-   */
-  get revokedAt(): Date | undefined {
-    const record = this.#revocation();
-    return record === undefined ? undefined : new Date(record.at);
   }
 
   /**
@@ -2804,51 +2647,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       bound.cls
     ) as Sensitive<C>;
 
-    const revoked = Sensitive.#deserializeRevocation(serialized);
-
-    if (revoked !== undefined) {
-      revokeStates(value.#states, revoked, 'wire');
-    }
-
     return value;
-  }
-
-  /**
-   * The reason a payload carries for a value it marks revoked, or `undefined`.
-   *
-   * `serialize()` never writes these fields, because the gate refuses to read a
-   * revoked value at all. They exist so a payload assembled elsewhere can tell
-   * the receiver not to use what it is sending, and they can only tighten:
-   * there is no spelling of "not revoked" here, which is why `revoked: false`
-   * is rejected rather than honoured. A reason without the flag is rejected
-   * too, since it reads as a revocation that would silently not happen.
-   */
-  static #deserializeRevocation(serialized: object): string | undefined {
-    const flag = 'revoked' in serialized ? serialized.revoked : undefined;
-    const reason = 'revocationReason' in serialized ? serialized.revocationReason : undefined;
-
-    if (flag !== undefined && flag !== true) {
-      throw new Error(
-        'Invalid SerializedSensitiveString: revoked must be true or absent; ' +
-          'there is no way to mark a value as not revoked'
-      );
-    }
-
-    if (reason !== undefined && typeof reason !== 'string') {
-      throw new Error('Invalid SerializedSensitiveString: revocationReason must be a string');
-    }
-
-    if (flag === undefined) {
-      if (reason !== undefined) {
-        throw new Error(
-          'Invalid SerializedSensitiveString: revocationReason without revoked: true'
-        );
-      }
-
-      return undefined;
-    }
-
-    return reason ?? 'revoked by the sender';
   }
 
   /**

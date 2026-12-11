@@ -450,37 +450,51 @@ export function requireSpecs(specs: unknown): readonly GuardSpec[] {
  */
 export function createGuards(
   specs: readonly GuardSpec[],
-  context: BuiltinContext
+  context: BuiltinContext,
+  lead?: GuardSpec
 ): readonly Guard[] {
   if (specs.length === 0) {
-    return NO_GUARDS;
+    return lead === undefined ? NO_GUARDS : [createGuard(lead, context)];
   }
 
-  const guards: Guard[] = [];
+  // The package's guard of the first slot, which every value of a class with
+  // its kind gets: created last, so whatever its creation checks is refused
+  // after everything else, and placed first, which is where sorting would put
+  // it, so a list that was in order stays in order. Its place is held from the
+  // start because `unshift()` costs more than the rest of building the list.
+  const guards: Guard[] = lead === undefined ? [] : [undefined as unknown as Guard];
 
   for (const spec of specs) {
-    const recipe = spec as unknown as GuardRecipe;
-    const { create, builtin, group } = GuardRecipe.recordOf(recipe)!;
-    const kind = GuardRecipe.kindOf(recipe);
-    const handle = new GuardHandle(MINT, GuardRecipe.slotOf(recipe), kind, builtin, group);
+    guards.push(createGuard(spec, context));
+  }
 
-    // Only the package's own are told about the value: a caller's guard gets
-    // its handle, and never the policy object, which it could change.
-    const made = builtin
-      ? create(handle as unknown as Guard, context)
-      : (create as (handle: Guard) => GuardHooks)(handle as unknown as Guard);
-
-    // The package's own hooks are taken as they are: each is a fresh object
-    // nothing outside the package holds, so there is nobody to swap a hook,
-    // and the copy would be paid on every construction.
-    GuardHandle.attach(handle, builtin ? made : requireHooks(made, kind));
-    guards.push(handle as unknown as Guard);
+  if (lead !== undefined) {
+    guards[0] = createGuard(lead, context);
   }
 
   // In gate order already, so a value built from one state adopts this list
   // as it is. Not frozen: the list never leaves the class, which hands out
   // copies (`guardsOf()`, and each kind's group in `encodeGuards()`).
   return sortGuards(guards);
+}
+
+function createGuard(spec: GuardSpec, context: BuiltinContext): Guard {
+  const recipe = spec as unknown as GuardRecipe;
+  const { create, builtin, group } = GuardRecipe.recordOf(recipe)!;
+  const kind = GuardRecipe.kindOf(recipe);
+  const handle = new GuardHandle(MINT, GuardRecipe.slotOf(recipe), kind, builtin, group);
+
+  // Only the package's own are told about the value: a caller's guard gets
+  // its handle, and never the policy object, which it could change.
+  const made = builtin
+    ? create(handle as unknown as Guard, context)
+    : (create as (handle: Guard) => GuardHooks)(handle as unknown as Guard);
+
+  // The package's own hooks are taken as they are: each is a fresh object
+  // nothing outside the package holds, so there is nobody to swap a hook,
+  // and the copy would be paid on every construction.
+  GuardHandle.attach(handle, builtin ? made : requireHooks(made, kind));
+  return handle as unknown as Guard;
 }
 
 function requireHooks(hooks: unknown, kind: string): GuardHooks {
@@ -609,8 +623,8 @@ export function runsOf(guards: readonly Guard[]): readonly (GroupRun | undefined
 
 /**
  * The slots a value has guards in, and whether any has a commit, as bits. The
- * gate tests a bit before walking the list for a slot, so a guard costs only
- * the slot it is in, and a value with none costs one comparison per slot.
+ * gate reads the commit bit, so a value whose guards commit nothing skips both
+ * commit walks.
  */
 export function slotsOf(guards: readonly Guard[]): number {
   let slots = 0;
@@ -628,35 +642,28 @@ export function slotsOf(guards: readonly Guard[]): number {
 }
 
 /**
- * Run the checks of one slot. A guard of a grouped kind is checked through its
- * value's run, once, at the first of them; the rest are answered by that.
+ * Run every guard's check, in gate order. A value's list is sorted by slot,
+ * and within a slot the package's guards first, when the value adopts it, so
+ * one walk runs the slots in order: since every built-in check became a guard
+ * nothing runs between two slots, and a walk per slot would only repeat this
+ * one. A guard of a grouped kind is checked through its value's run, once, at
+ * the first of them; the rest are answered by that.
  */
-export function checkSlot(
+export function checkGuards(
   guards: readonly Guard[],
   runs: readonly (GroupRun | undefined)[] | undefined,
-  slot: GuardSlot,
   access: GuardAccess,
   ctx: RevealContext | undefined,
   label: string | undefined
 ): void {
-  const bit = SLOT_BIT[slot];
-
   for (let index = 0; index < guards.length; index++) {
     const handle = handleOf(guards[index]!);
-    const at = GuardHandle.bit(handle);
 
-    // In gate order, so nothing past a later slot is in this one.
-    if (at > bit) {
-      break;
-    }
-
-    if (at === bit) {
-      if (GuardHandle.group(handle) === undefined) {
-        GuardHandle.hooks(handle).check(access, ctx, label);
-      } else {
-        const run = runs?.[index];
-        run?.group(run.hooks, access, ctx, label);
-      }
+    if (GuardHandle.group(handle) === undefined) {
+      GuardHandle.hooks(handle).check(access, ctx, label);
+    } else {
+      const run = runs?.[index];
+      run?.group(run.hooks, access, ctx, label);
     }
   }
 }

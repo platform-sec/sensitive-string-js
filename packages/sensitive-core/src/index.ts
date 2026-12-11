@@ -135,6 +135,7 @@ export {
   revokeByPattern,
   pruneRevocations,
   revocationCount,
+  revocationKind,
 } from './revocation.js';
 export type { RevocationRecord } from './revocation.js';
 

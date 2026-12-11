@@ -1438,20 +1438,25 @@ The rules a guard runs under:
   `environment`, `destination`, `release`, `custom`, `budget`. A guard runs after the built-in check
   of its slot, and guards within one slot run in the order the value adopted them. `custom` is the
   slot for a constraint that is none of the others.
-- **The package's own constraints are guards too**, moving out of the gate one at a time.
-  The expiry, the reveal limits, `restrictions`, `destinations` and `releasedBy` are guards now,
-  each running ahead of every other guard in its slot, which is where the built-in check ran. Their
-  kinds (`revocation`, `ttl`, `environment`, `destination`, `release`, `budget`) and the wire and
-  policy fields of those kinds are reserved, so `defineGuard()` and `createSensitive()` refuse them.
-  A class from `createSensitive()` takes the options as `SensitiveString` does, or the specs from
+- **The package's own constraints are guards too**, and none is left in the gate. Revocation,
+  the expiry, the reveal limits, `restrictions`, `destinations` and `releasedBy` each run ahead of
+  every other guard in their slot, which is where the built-in check ran. Their kinds (`revocation`,
+  `ttl`, `environment`, `destination`, `release`, `budget`) and the wire and policy fields of those
+  kinds are reserved, so `defineGuard()` and `createSensitive()` refuse them. Every value of a class
+  given `revocationKind` gets a revocation guard, which is what `revoke()`, `revokeByLabel()`,
+  `revokeByPattern()` and a `revocationRegistry` act through, so `guardsOf()` lists one first on
+  every `SensitiveString`; a class without the kind is revoked by none of the lists. A class from
+  `createSensitive()` takes the options as `SensitiveString` does, or the specs from
   `ttlGuard(options)`, `budgetGuard(limits)`, `environmentGuard(restrictions)`,
   `destinationGuard(binding)` and `releaseGuard(promise)`, and sends the guards only if it was given
-  `ttlKind`, `budgetKind`, `environmentKind`, `destinationKind` and `releaseKind`. `ttlKind` also
-  reads the policy's `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`, so a policy
-  that sets one needs it, and it gives a value one deadline at most, decided under the class's
-  policy whether it came from an option, a spec or the wire. `budgetKind` drops a budget from
-  `serialize()` and refuses a handoff, as the class always has. The members that read these
-  (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`, `renew()`,
+  `ttlKind`, `budgetKind`, `environmentKind`, `destinationKind`, `releaseKind` and
+  `revocationKind`. `ttlKind` also reads the policy's `allowRenewal`, `defaultTtl`, `maxTtl` and
+  `requireExpiration`, so a policy that sets one needs it, and it gives a value one deadline at
+  most, decided under the class's policy whether it came from an option, a spec or the wire.
+  `budgetKind` drops a budget from `serialize()` and refuses a handoff, as the class always has,
+  and `revocationKind` drops its guard from both, since a revoked value is never read to be sent.
+  The members that read these (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`,
+  `expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`, `renew()`,
   `revealsRemaining`, `isExhausted()`) are on `SensitiveString` only; such a class reads a budget
   through `revealsRemaining(value)` and `isExhausted(value)` and renews a deadline through
   `renewGuard(value, guard, { additionalTtl, options })`.

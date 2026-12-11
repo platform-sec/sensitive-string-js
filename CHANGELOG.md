@@ -9,25 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Moved the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and `releasedBy`
-  out of the gate into guards of the reserved `ttl`, `budget`, `environment`, `destination` and
-  `release` kinds, with `ttlGuard()`, `ttlKind`, `budgetGuard()`, `budgetKind`, `environmentGuard()`,
-  `environmentKind`, `destinationGuard()`, `destinationKind`, `releaseGuard()` and `releaseKind`
-  exported for a class from `createSensitive()`. `ttlKind` owns the `expiresAt` wire field and the
-  `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration` policy fields, so such a class given
-  a policy with one of them, or a payload with a deadline, needs it. The expiry members
-  (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`, `renew()`),
-  `revealsRemaining` and `isExhausted()` stay on `SensitiveString` and are not members of a class
-  from `createSensitive()`, which reads a budget through the exported `revealsRemaining(value)` and
-  `isExhausted(value)` and renews through `renewGuard()`. A kind's `encode()` now receives the value's label and may throw an error
-  of its own, which is how a custom restriction still refuses `serialize()` with
-  `UnserializableRestrictionError`. The wire fields of the package's
-  kinds are reserved, and a payload carrying one that a class was not given the kind for names the
-  kind to import in its `UnknownWireFieldError`. A built-in guard
-  runs ahead of every other guard in its slot, across all of a derivative's sources, as the inline
-  check did. `defineGuard()` now refuses the six kinds the package's own constraints use, and
+- Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and
+  `releasedBy` out of the gate into guards of the reserved `revocation`, `ttl`, `budget`,
+  `environment`, `destination` and `release` kinds, with `revocationKind`, `ttlGuard()`, `ttlKind`,
+  `budgetGuard()`, `budgetKind`, `environmentGuard()`, `environmentKind`, `destinationGuard()`,
+  `destinationKind`, `releaseGuard()` and `releaseKind` exported for a class from
+  `createSensitive()`. Every value of a class given `revocationKind` gets a revocation guard, which
+  checks `revoke()`, the process-global label and pattern lists and any `revocationRegistry`;
+  `SensitiveString` has the kind. A class from `createSensitive()` without it no longer revokes its
+  values by label or pattern, refuses a payload carrying `revoked` or `revocationReason`, and still
+  checks a `revocationRegistry` it is given but cannot send that value. `ttlKind` owns the
+  `expiresAt` wire field and the `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`
+  policy fields, so such a class given a policy with one of them, or a payload with a deadline,
+  needs it. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the
+  expiry members (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`,
+  `renew()`), `revealsRemaining` and `isExhausted()` stay on `SensitiveString` and are not members
+  of a class from `createSensitive()`, which reads a budget through the exported
+  `revealsRemaining(value)` and `isExhausted(value)` and renews through `renewGuard()`. A kind's
+  `encode()` now receives the value's label and may throw an error of its own, which is how a
+  custom restriction still refuses `serialize()` with `UnserializableRestrictionError`. The wire
+  fields of the package's kinds are reserved, and a payload carrying one that a class was not given
+  the kind for names the kind to import in its `UnknownWireFieldError`. A built-in guard runs ahead
+  of every other guard in its slot, across all of a derivative's sources, as the inline check did.
+  `defineGuard()` now refuses the six kinds the package's own constraints use, and
   `createSensitive()` refuses a kind of one of those names that is not the package's.
-  `SensitiveString`'s behaviour is unchanged; `guardsOf()` now lists the guard.
+  `SensitiveString`'s behaviour is unchanged; `guardsOf()` now lists its built-in guards, a
+  revocation guard first on every value.
 
 - Added guard kinds to core: `createSensitive({ kinds })` takes `GuardKind` objects that shape a
   new value's guards from the policy and give guards of their kind a wire form. `serialize()` and

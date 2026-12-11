@@ -1,11 +1,28 @@
+import { getCurrentRevealContext } from './context.js';
 import { GuardRefusal } from './errors.js';
 import { getGlobalSingleton } from './global-state.js';
+import {
+  builtinHooksFor,
+  defineBuiltinGuard,
+  guardKind,
+  specKind,
+  type Guard,
+  type GuardAccess,
+  type GuardHooks,
+  type GuardSpec,
+} from './guard.js';
+import { defineBuiltinKind, keepSpecs, type GuardKind } from './guard-kind.js';
 import { snapshotStatelessRegExp } from './regexp.js';
+// A cycle, read only at call time: the class imports this module for the
+// guard and the kind, and the member functions below read a value's guards
+// through the class.
+import { guardsOf, type Sensitive } from './sensitive-string.js';
 import type {
+  RevealContext,
   RevocationRegistry,
   RevocationScope,
   RevokeAuditDetails,
-  SensitiveStringOptions,
+  SensitivityClass,
 } from './types.js';
 
 /**
@@ -67,7 +84,8 @@ export class RevokedSensitiveValueError extends GuardRefusal {
 
 /**
  * A value's own revocation state, shared by reference between a value and
- * everything derived from it.
+ * everything derived from it. It is the hooks object of the value's revocation
+ * guard, so it lives on the guard and nowhere else.
  *
  * `label` is the label the owning value was constructed with, which is what
  * label and pattern revocation match. A derived value is matched against the
@@ -90,10 +108,8 @@ export interface RevocationCell {
   readonly registry: RevocationRegistry | undefined;
 }
 
-/** The part of a value's shared state this module reads and writes. */
-export interface RevocationHolder {
-  readonly revocation: RevocationCell;
-}
+/** A revocation guard's hooks, which are its cell. */
+interface RevocationHooks extends RevocationCell, GuardHooks {}
 
 /**
  * The process-global label and pattern lists.
@@ -481,29 +497,104 @@ export class RevocationList implements RevocationRegistry {
 }
 
 /**
- * Build the revocation state for a newly constructed value.
- *
- * @throws TypeError If `revocationRegistry` is not an object with an `isRevoked` method.
+ * The guard every value of a class with the revocation kind gets, given no
+ * registry: one shared spec, since the label comes from the value.
  */
-export function planRevocation(
-  options: SensitiveStringOptions | undefined,
-  label: string | undefined
-): RevocationCell {
-  const registry = options?.revocationRegistry;
+const REVOCATION_SPEC: GuardSpec = defineBuiltinGuard(
+  'revoked',
+  'revocation',
+  (_handle, { label }) => revocationHooks(undefined, label, undefined)
+);
 
-  if (registry !== undefined) {
-    if (typeof registry !== 'object' || registry === null) {
-      throw new TypeError(
-        `SensitiveString: revocationRegistry must be an object, received ${describeType(registry)}`
-      );
-    }
-
-    if (typeof registry.isRevoked !== 'function') {
-      throw new TypeError('SensitiveString: revocationRegistry must have an isRevoked method');
-    }
+/**
+ * The revocation guard for a value, given its `revocationRegistry` option as
+ * read: the shared spec without one, and one that checks the registry when the
+ * value is created with it. Checked at creation rather than here, which the
+ * class runs after every other guard's, so a bad registry is still the last
+ * thing a construction refuses.
+ *
+ * @internal
+ */
+export function revocationSpec(registry: unknown): GuardSpec {
+  if (registry === undefined) {
+    return REVOCATION_SPEC;
   }
 
-  return { record: undefined, generation: -1, label, registry };
+  return defineBuiltinGuard('revoked', 'revocation', (_handle, { label }) =>
+    revocationHooks(undefined, label, requireRegistry(registry))
+  );
+}
+
+/**
+ * Whether a spec is a revocation guard's. A payload marked revoked gives the
+ * value one, and then the class does not add another.
+ *
+ * @internal
+ */
+export function isRevocationSpec(spec: GuardSpec): boolean {
+  return specKind(spec) === 'revocation';
+}
+
+/** A payload's revocation, latched when the rebuilt value's guard is created. */
+function wireRevokedSpec(reason: string): GuardSpec {
+  return defineBuiltinGuard('revoked', 'revocation', (_handle, { label }) =>
+    revocationHooks(Object.freeze({ reason, at: Date.now(), scope: 'wire' }), label, undefined)
+  );
+}
+
+/**
+ * @throws TypeError If `revocationRegistry` is not an object with an `isRevoked` method.
+ */
+function requireRegistry(registry: unknown): RevocationRegistry {
+  if (typeof registry !== 'object' || registry === null) {
+    throw new TypeError(
+      `SensitiveString: revocationRegistry must be an object, received ${describeType(registry)}`
+    );
+  }
+
+  if (typeof (registry as Partial<RevocationRegistry>).isRevoked !== 'function') {
+    throw new TypeError('SensitiveString: revocationRegistry must have an isRevoked method');
+  }
+
+  return registry as RevocationRegistry;
+}
+
+/**
+ * One literal per value, with the check a shared function rather than a method
+ * of the literal, which would be a new function per value.
+ */
+function revocationHooks(
+  record: RevocationRecord | undefined,
+  label: string | undefined,
+  registry: RevocationRegistry | undefined
+): RevocationHooks {
+  return { record, generation: -1, label, registry, check: checkRevocation };
+}
+
+/**
+ * The revocation guard's check. Refuses every access, a renewal included: a
+ * revoked value must never look renewable, and a lifecycle control that keeps
+ * working on one is one somebody will eventually mistake for the value working.
+ * `label` is the label of the value being read, for the message; the cell
+ * matches the lists against the label its own value was constructed with.
+ */
+function checkRevocation(
+  this: RevocationHooks,
+  _access: GuardAccess,
+  _ctx: RevealContext | undefined,
+  label: string | undefined
+): void {
+  const record = cellInForce(this);
+
+  if (record !== undefined) {
+    throw new RevokedSensitiveValueError(
+      record.reason,
+      new Date(record.at),
+      label,
+      record.scope,
+      record.cause
+    );
+  }
 }
 
 /**
@@ -601,50 +692,58 @@ function registryRevocation(cell: RevocationCell): RevocationRecord | undefined 
 }
 
 /**
- * The revocation that refuses a read of these states, or `undefined`.
+ * The revocation that refuses a read of these cells, or `undefined`: the first
+ * cell's that has one, in the order the value adopted them. The gate asks the
+ * same of each cell in turn, as each revocation guard's check.
  *
  * A definite revocation is latched onto the cell that produced it, so a value
  * that has once been refused stays refused even if the entry behind it is
  * pruned. An unreachable registry is not latched: it describes the store.
  */
-export function revocationInForce(
-  states: readonly RevocationHolder[]
-): RevocationRecord | undefined {
-  for (const state of states) {
-    const cell = state.revocation;
+export function revocationInForce(cells: readonly RevocationCell[]): RevocationRecord | undefined {
+  for (const cell of cells) {
+    const record = cellInForce(cell);
 
-    if (cell.record !== undefined) {
-      return cell.record;
+    if (record !== undefined) {
+      return record;
     }
+  }
 
-    // Read per state rather than once for the walk. A registry consulted for an
-    // earlier state is caller code, and it is free to revoke something; a
-    // generation hoisted out of the loop would let a later state cache that
-    // stale number and skip the search that would have found it.
-    const { generation } = revocations;
+  return undefined;
+}
 
-    // Both guards are inline. A value that has looked once and was given no
-    // registry leaves this check having compared two integers and called
-    // nothing, which is what every read in a process that revokes nothing pays.
-    if (cell.generation !== generation) {
-      const global = searchGlobal(cell, generation);
+function cellInForce(cell: RevocationCell): RevocationRecord | undefined {
+  if (cell.record !== undefined) {
+    return cell.record;
+  }
 
-      if (global !== undefined) {
-        cell.record = global;
-        return global;
-      }
+  // Read per cell rather than once for a walk. A registry consulted for an
+  // earlier cell is caller code, and it is free to revoke something; a
+  // generation hoisted out of the walk would let a later cell cache that stale
+  // number and skip the search that would have found it.
+  const { generation } = revocations;
+
+  // Both guards are inline. A value that has looked once and was given no
+  // registry leaves this check having compared two integers and called
+  // nothing, which is what every read in a process that revokes nothing pays.
+  if (cell.generation !== generation) {
+    const global = searchGlobal(cell, generation);
+
+    if (global !== undefined) {
+      cell.record = global;
+      return global;
     }
+  }
 
-    if (cell.registry !== undefined) {
-      const external = registryRevocation(cell);
+  if (cell.registry !== undefined) {
+    const external = registryRevocation(cell);
 
-      if (external !== undefined) {
-        if (external.scope !== 'unavailable') {
-          cell.record = external;
-        }
-
-        return external;
+    if (external !== undefined) {
+      if (external.scope !== 'unavailable') {
+        cell.record = external;
       }
+
+      return external;
     }
   }
 
@@ -658,12 +757,8 @@ export function revocationInForce(
  * registry, because a log line must not make a network call, and it never
  * latches, because a value that was only ever printed has not been used.
  */
-export function observedRevocation(
-  states: readonly RevocationHolder[]
-): RevocationRecord | undefined {
-  for (const state of states) {
-    const cell = state.revocation;
-
+export function observedRevocation(cells: readonly RevocationCell[]): RevocationRecord | undefined {
+  for (const cell of cells) {
     if (cell.record !== undefined) {
       return cell.record;
     }
@@ -683,7 +778,7 @@ export function observedRevocation(
 }
 
 /**
- * Revoke every state a value shares, and report the record written, or
+ * Revoke every cell a value shares, and report the record written, or
  * `undefined` when every one of them was already revoked.
  *
  * Revocation runs along derivation edges in both directions. A derivative
@@ -694,31 +789,164 @@ export function observedRevocation(
  * derivative: refusing to extend a lifetime fails closed, refusing to end one
  * does not.
  */
-export function revokeStates(
-  states: readonly RevocationHolder[],
+function revokeCells(
+  cells: readonly RevocationCell[],
   reason: string,
-  scope: RevocationScope = 'instance'
+  scope: RevocationScope
 ): RevocationRecord | undefined {
   let written: RevocationRecord | undefined;
 
-  for (const state of states) {
-    if (state.revocation.record !== undefined) {
+  for (const cell of cells) {
+    if (cell.record !== undefined) {
       continue;
     }
 
     written ??= Object.freeze({ reason, at: Date.now(), scope });
-    state.revocation.record = written;
+    cell.record = written;
   }
 
   return written;
 }
 
 /** The audit record for a revocation that took effect. */
-export function revokeAuditDetails(record: RevocationRecord): RevokeAuditDetails {
+function revokeAuditDetails(record: RevocationRecord): RevokeAuditDetails {
   return Object.freeze({
     operation: 'revoke' as const,
     reason: record.reason,
     revokedAt: new Date(record.at).toISOString(),
     scope: record.scope,
   });
+}
+
+/**
+ * The revocation kind. A revoked value is never sent, because reading it to
+ * build the payload goes through the gate, which refuses it, so the kind drops
+ * its guards from both sends: a registry is a live object in this process and
+ * does not travel, and the receiver's own lists still apply to the copy.
+ *
+ * `revoked` and `revocationReason` exist so a payload assembled elsewhere can
+ * tell the receiver not to use what it is sending, and they can only tighten:
+ * there is no spelling of "not revoked", which is why `revoked: false` is
+ * rejected rather than honoured. A reason without the flag is rejected too,
+ * since it reads as a revocation that would silently not happen.
+ *
+ * Its `shape()` adds nothing. Every value of a class with this kind gets a
+ * revocation guard all the same, which the class adds at construction rather
+ * than through `shape()` so that a value with no options is not shaped for it.
+ */
+export const revocationKind: GuardKind = defineBuiltinKind({
+  kind: 'revocation',
+  fields: ['revoked', 'revocationReason'],
+  policyFields: [],
+  shape: keepSpecs,
+  encode: () => 'drop',
+  decode: (wire) => {
+    const flag = wire['revoked'];
+    const reason = wire['revocationReason'];
+
+    if (flag !== undefined && flag !== true) {
+      throw new Error(
+        'Invalid SerializedSensitiveString: revoked must be true or absent; ' +
+          'there is no way to mark a value as not revoked'
+      );
+    }
+
+    if (reason !== undefined && typeof reason !== 'string') {
+      throw new Error('Invalid SerializedSensitiveString: revocationReason must be a string');
+    }
+
+    if (flag === undefined) {
+      if (reason !== undefined) {
+        throw new Error(
+          'Invalid SerializedSensitiveString: revocationReason without revoked: true'
+        );
+      }
+
+      return [];
+    }
+
+    return [wireRevokedSpec(reason ?? 'revoked by the sender')];
+  },
+});
+
+/** The cells of the revocation guards among these handles, in their order. */
+export function revocationCellsOf(guards: readonly Guard[]): RevocationCell[] {
+  const found: RevocationCell[] = [];
+
+  for (const guard of guards) {
+    // Only the package's guards can be of this kind; `defineGuard()` refuses it.
+    if (guardKind(guard) === 'revocation') {
+      const hooks = builtinHooksFor(guard) as RevocationHooks | undefined;
+
+      if (hooks !== undefined) {
+        found.push(hooks);
+      }
+    }
+  }
+
+  return found;
+}
+
+function cellsOfValue(value: Sensitive<SensitivityClass>): RevocationCell[] {
+  return revocationCellsOf(guardsOf(value).map(({ guard }) => guard));
+}
+
+/**
+ * Stop a value from being read, permanently, and every value it shares a
+ * revocation cell with: the values it was derived from, and everything else
+ * derived from those. Revokes nothing on a value of a class without the
+ * revocation kind, which has no cell.
+ *
+ * Nothing may refuse a revocation, so no policy hook is consulted and the
+ * audit record is reported after the fact, with anything the sink throws
+ * swallowed: the value is already revoked, and a sink that fails must not
+ * make it look as though the revocation did not happen. A second revocation
+ * changes nothing and reports nothing.
+ *
+ * @throws TypeError If `reason` is not a string.
+ */
+export function revoke(
+  value: Sensitive<SensitivityClass>,
+  reason: string,
+  ctx: RevealContext | undefined
+): void {
+  const why = requireReason(reason, 'SensitiveString.revoke');
+  const record = revokeCells(cellsOfValue(value), why, 'instance');
+
+  if (record === undefined) {
+    return;
+  }
+
+  const effectiveCtx = ctx ?? getCurrentRevealContext();
+
+  try {
+    effectiveCtx?.auditReveal?.(value, revokeAuditDetails(record), effectiveCtx);
+  } catch {
+    // Swallowed; see above.
+  }
+}
+
+/**
+ * The revocation in force on a value, or `undefined`. Latches what it finds and
+ * consults a registry, so each question is a live one rather than a cached
+ * answer.
+ */
+function revocationOf(value: Sensitive<SensitivityClass>): RevocationRecord | undefined {
+  return revocationInForce(cellsOfValue(value));
+}
+
+/** Whether a value has been revoked, or its registry cannot be reached. */
+export function isRevoked(value: Sensitive<SensitivityClass>): boolean {
+  return revocationOf(value) !== undefined;
+}
+
+/** Why a value was revoked, or `undefined` when it was not. */
+export function revocationReason(value: Sensitive<SensitivityClass>): string | undefined {
+  return revocationOf(value)?.reason;
+}
+
+/** When a value was revoked, or `undefined` when it was not. */
+export function revokedAt(value: Sensitive<SensitivityClass>): Date | undefined {
+  const record = revocationOf(value);
+  return record === undefined ? undefined : new Date(record.at);
 }

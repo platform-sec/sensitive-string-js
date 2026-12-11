@@ -47,6 +47,12 @@ import {
   UnreleasedSensitiveValueError,
   UnserializableGuardError,
   getPolicy,
+  pruneRevocations,
+  RevocationList,
+  revocationKind,
+  revokeByLabel,
+  RevokedSensitiveValueError,
+  type GuardEntry,
   type GuardKind,
   type GuardSlot,
   type SensitivityPolicy,
@@ -56,8 +62,15 @@ import {
 import { deriveSensitiveString } from '../sensitive-string.js';
 // Internal: what the facade's expiry members read, for a class without them.
 import { expiresAt, isExpired, renew } from '../ttl.js';
+// Internal: what the facade's revocation members read, likewise.
+import { isRevoked, revoke } from '../revocation.js';
 
 const CANARY = 'LEAKED_SECRET_builtin_guards_5e02aa';
+
+/** A value's guards but the revocation guard every `SensitiveString` has. */
+function added(value: SensitiveString): readonly GuardEntry[] {
+  return guardsOf(value).filter(({ guard }) => guard.kind !== 'revocation');
+}
 const NEVER = new Promise<boolean>(() => undefined);
 
 class TestRefusal extends GuardRefusal {
@@ -110,6 +123,7 @@ describe('release', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'r', { releasedBy: NEVER });
 
     expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
       ['release', 'release', true],
     ]);
   });
@@ -238,6 +252,7 @@ describe('destination', () => {
     const value = new SensitiveString(CANARY, 'credential', 'd', { destinations: binding });
 
     expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
       ['destination', 'destination', true],
     ]);
   });
@@ -363,6 +378,7 @@ describe('environment', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'e', { restrictions: euOnly });
 
     expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
       ['environment', 'environment', true],
     ]);
   });
@@ -517,12 +533,13 @@ describe('budget', () => {
     });
 
     expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
       ['budget', 'budget', true],
     ]);
   });
 
   it('builds no guard for options that set no limit', () => {
-    expect(guardsOf(new SensitiveString(CANARY, 'sensitive', 'b', {}))).toEqual([]);
+    expect(added(new SensitiveString(CANARY, 'sensitive', 'b', {}))).toEqual([]);
   });
 
   it('runs ahead of a caller guard in its slot across the states of a derivative', () => {
@@ -757,12 +774,13 @@ describe('ttl', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 't', { ttl: 60_000 });
 
     expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
       ['expired', 'ttl', true],
     ]);
   });
 
   it('builds no guard for a value with no expiry option under a policy that sets none', () => {
-    expect(guardsOf(new SensitiveString(CANARY, 'credential', 't'))).toEqual([]);
+    expect(added(new SensitiveString(CANARY, 'credential', 't'))).toEqual([]);
   });
 
   it("builds the policy's deadline for a value whose caller set none", () => {
@@ -1007,7 +1025,176 @@ describe('ttl', () => {
   it('drops a guard with no deadline from the wire', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 't', { allowRenewal: true });
 
-    expect(guardsOf(value)).toHaveLength(1);
+    expect(added(value)).toHaveLength(1);
     expect(value.serialize()).not.toHaveProperty('expiresAt');
+  });
+});
+
+describe('revocation', () => {
+  afterEach(() => {
+    pruneRevocations(Date.now() + 1);
+  });
+
+  it('gives every value a revocation guard, which a derivative shares', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'r');
+    const derived = value.substring(0, 4);
+
+    expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['revoked', 'revocation', true],
+    ]);
+    expect(guardsOf(derived)).toEqual([{ guard: guardsOf(value)[0]!.guard, owned: false }]);
+
+    derived.revoke('leaked through the substring');
+
+    expect(caught(() => value.reveal())).toMatchObject({
+      constructor: RevokedSensitiveValueError,
+      scope: 'instance',
+      reason: 'leaked through the substring',
+    });
+  });
+
+  it('names the value being read, while matching the label each source was built with', () => {
+    const first = new SensitiveString('a', 'sensitive', 'source-a');
+    const second = new SensitiveString('b', 'sensitive', 'source-b');
+    const derived = deriveSensitiveString('ab', 'sensitive', 'joined', [first, second]);
+
+    revokeByLabel('source-b', 'compromised');
+
+    expect(caught(() => derived.reveal(undefined))).toMatchObject({
+      constructor: RevokedSensitiveValueError,
+      scope: 'label',
+      label: 'joined',
+    });
+    expect(first.reveal()).toBe('a');
+  });
+
+  it('runs ahead of a caller guard in its slot, which a revoked read never reaches', () => {
+    const log: string[] = [];
+    const mine = defineGuard('revoked', 'mine', () => ({
+      check: (access) => void log.push(access),
+    }));
+    const value = new SensitiveString(CANARY, 'sensitive', 'r', { guards: [mine] });
+
+    expect(guardsOf(value).map(({ guard }) => guard.kind)).toEqual(['revocation', 'mine']);
+
+    revokeByLabel('r', 'compromised');
+
+    expect(caught(() => value.reveal())).toBeInstanceOf(RevokedSensitiveValueError);
+    expect(log).toEqual([]);
+  });
+
+  it('revokes a value of a class with the kind, and not one of a class without it', () => {
+    const With = createSensitive({ kinds: [revocationKind] });
+    const Without = createSensitive({});
+    const kept = new With(CANARY, 'sensitive', 'listed');
+    const bare = new Without(CANARY, 'sensitive', 'listed');
+
+    revokeByLabel('listed', 'compromised');
+
+    expect(caught(() => kept.reveal(undefined))).toBeInstanceOf(RevokedSensitiveValueError);
+    expect(isRevoked(kept)).toBe(true);
+    expect(guardsOf(bare)).toEqual([]);
+    expect(isRevoked(bare)).toBe(false);
+    expect(bare.reveal(undefined)).toBe(CANARY);
+
+    revoke(bare, 'nothing to revoke', undefined);
+    expect(bare.reveal(undefined)).toBe(CANARY);
+  });
+
+  it('checks a registry given to a value of a class without the kind, which cannot send it', () => {
+    const Without = createSensitive({});
+    const registry = new RevocationList();
+    const value = new Without(CANARY, 'sensitive', 'registered', { revocationRegistry: registry });
+
+    registry.revoke('registered', 'rotated');
+
+    expect(caught(() => value.reveal(undefined))).toMatchObject({
+      constructor: RevokedSensitiveValueError,
+      scope: 'registry',
+    });
+
+    const other = new Without(CANARY, 'sensitive', 'other', { revocationRegistry: registry });
+
+    expect(caught(() => other.serialize(undefined))).toMatchObject({
+      constructor: UnserializableGuardError,
+      kinds: ['revocation'],
+    });
+  });
+
+  it('refuses a bad registry last, after every other option and the policy', () => {
+    const Bound = createSensitive({
+      policies: { sensitive: { ...getPolicy('sensitive'), requireExpiration: true } },
+      kinds: [ttlKind, revocationKind],
+    });
+
+    expect(
+      () =>
+        new SensitiveString(CANARY, 'sensitive', 'r', {
+          maxReveals: -1,
+          revocationRegistry: 'redis' as never,
+        })
+    ).toThrow(RangeError);
+    expect(
+      () =>
+        new SensitiveString(CANARY, 'sensitive', 'r', {
+          guards: 'not a list' as never,
+          revocationRegistry: 'redis' as never,
+        })
+    ).toThrow('guards must be an array');
+    expect(
+      () => new Bound(CANARY, 'sensitive', 'r', { revocationRegistry: 'redis' as never })
+    ).toThrow('requires an expiration');
+    expect(
+      () => new SensitiveString(CANARY, 'sensitive', 'r', { revocationRegistry: 'redis' as never })
+    ).toThrow('revocationRegistry must be an object');
+  });
+
+  it("rebuilds a payload marked revoked with one guard, latched as the wire's", () => {
+    revokeByLabel('carried', 'listed here too');
+
+    const value = SensitiveString.deserialize({
+      __sensitive: true,
+      klass: 'sensitive',
+      label: 'carried',
+      value: CANARY,
+      revoked: true,
+      revocationReason: 'sender rotated it',
+    });
+
+    expect(guardsOf(value).map(({ guard }) => guard.kind)).toEqual(['revocation']);
+    expect(caught(() => value.reveal())).toMatchObject({
+      constructor: RevokedSensitiveValueError,
+      scope: 'wire',
+      reason: 'sender rotated it',
+    });
+  });
+
+  it('never writes the revocation fields, and drops the guard from both sends', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'r');
+
+    expect(Object.keys(value.serialize()).sort()).toEqual([
+      '__sensitive',
+      'klass',
+      'label',
+      'value',
+    ]);
+    expect(() => toWorkerPayload({ value }, { context: { name: 'handoff' } })).not.toThrow();
+  });
+
+  it('names the kind to import when a class without it receives a revoked payload', () => {
+    const Without = createSensitive({});
+    const error = caught(() =>
+      Without.deserialize({ __sensitive: true, klass: 'sensitive', value: CANARY, revoked: true })
+    );
+
+    expect(error).toMatchObject({
+      constructor: UnknownWireFieldError,
+      fields: ['revoked'],
+      packageKinds: ['revocation'],
+    });
+    expect((error as Error).message).toMatch(
+      /revocationKind from '@platform-sec\/sensitive-string-core'/
+    );
+    expect((error as Error).message).not.toContain(CANARY);
   });
 });
