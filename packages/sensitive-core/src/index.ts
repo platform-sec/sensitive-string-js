@@ -82,7 +82,9 @@ export type { CreateSensitiveOptions } from './factory.js';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from './errors.js';
-export { defineGuard, GUARD_SLOTS, UnserializableGuardError } from './guard.js';
+export { defineGuard, GUARD_SLOTS } from './guard.js';
+export { UnserializableGuardError, UnknownWireFieldError } from './guard-kind.js';
+export type { GuardKind, GuardWireTarget, WireFields, BoundPolicy } from './guard-kind.js';
 export type {
   Guard,
   GuardAccess,

@@ -1,0 +1,540 @@
+/**
+ * Guard kinds: how a class shapes, sends and rebuilds the guards of one kind.
+ *
+ * A guard is one value's constraint and has no wire form of its own. A kind is
+ * the part that knows what the guards of one `kind` name mean: which policy
+ * fields shape them, which wire fields carry them, and how to turn those fields
+ * back into specs on the other side. A class made by `createSensitive()` is
+ * given the kinds it accepts, and the wire is then exactly as wide as those
+ * kinds: a guard no kind answers for refuses to cross, and a field no kind owns
+ * refuses to arrive.
+ *
+ * The facade has no kinds until the package's own features become guards, so
+ * a guarded `SensitiveString` still refuses the wire, and its `deserialize()`
+ * still ignores a field it does not know.
+ */
+
+import { SensitiveStringError } from './errors.js';
+import { isGuardSpec, type Guard, type GuardSpec } from './guard.js';
+import type { SensitivityClass, SensitivityPolicy } from './types.js';
+
+/** Where an encoded guard is going: a `serialize()` result, or a worker handoff. */
+export type GuardWireTarget = 'serialize' | 'handoff';
+
+/** The wire fields one kind writes or reads, keyed by field name. */
+export type WireFields = Readonly<Record<string, unknown>>;
+
+/**
+ * A policy as a bound class holds it: the core fields, and any field a kind
+ * reads, which the factory refuses unless some kind claims it.
+ */
+export type BoundPolicy = SensitivityPolicy & { readonly [field: string]: unknown };
+
+/**
+ * One kind of guard, as a class made by `createSensitive()` understands it.
+ *
+ * Every hook is called with the kind object as `this`, from copies taken when
+ * the class was made, so replacing a hook afterwards changes nothing. `encode()`
+ * may be asked more than once for one send, the worker handoff asking before
+ * any value is read, so it must have no effect beyond its answer.
+ */
+export interface GuardKind {
+  /** The `kind` of the guards this answers for, as `defineGuard()` was given it. */
+  readonly kind: string;
+  /** The wire fields this kind writes and reads. No two kinds of one class share one. */
+  readonly fields: readonly string[];
+  /** The policy fields this kind reads. No two kinds of one class share one. */
+  readonly policyFields: readonly string[];
+  /**
+   * The specs of this kind a new value gets, from the ones its caller passed,
+   * which may be none: a default from the policy, a cap, a refusal. Run for every
+   * value built from specs, a deserialized one included; never for a derivative,
+   * which adopts its sources' guards as they are. Every spec it returns must be
+   * of this kind.
+   */
+  shape(
+    specs: readonly GuardSpec[],
+    policy: BoundPolicy,
+    klass: SensitivityClass
+  ): readonly GuardSpec[];
+  /**
+   * The wire form of all of one value's guards of this kind at once, so the kind
+   * merges them: `'drop'` sends the value without them, which is this kind's
+   * explicit answer and never a default; `'refuse'` stops the send before the
+   * value is read. Only fields in `fields` may be written.
+   */
+  encode(guards: readonly Guard[], to: GuardWireTarget): WireFields | 'refuse' | 'drop';
+  /**
+   * The specs the fields of this kind describe, called with only those of its
+   * fields the payload carries, and only when it carries one. May throw to
+   * refuse a malformed payload. Every spec it returns must be of this kind.
+   */
+  decode(wire: WireFields): readonly GuardSpec[];
+}
+
+/** A kind as a bound class holds it: validated, frozen, hooks copied. */
+export interface CompiledKind {
+  readonly kind: string;
+  readonly fields: readonly string[];
+  readonly policyFields: readonly string[];
+  readonly shape: GuardKind['shape'];
+  readonly encode: GuardKind['encode'];
+  readonly decode: GuardKind['decode'];
+}
+
+/**
+ * The fields of today's wire, which the class still writes and reads itself.
+ * The last five move to kinds when the package's own features become guards.
+ */
+export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
+  '__sensitive',
+  'value',
+  'klass',
+  'label',
+  'expiresAt',
+  'revoked',
+  'revocationReason',
+  'restrictions',
+  'destinations',
+]);
+
+/**
+ * Every field of `SensitivityPolicy`. Checked against the interface below, so
+ * a field added there without one here is a compile error rather than a
+ * policy field the factory refuses as read by no kind.
+ */
+export const CORE_POLICY_FIELDS = Object.freeze([
+  'name',
+  'redact',
+  'markerPattern',
+  'requireConstantTimeEquals',
+  'allowPartialQueries',
+  'allowMask',
+  'allowRenewal',
+  'defaultTtl',
+  'maxTtl',
+  'requireExpiration',
+  'checkRevealAllowed',
+  'combineClasses',
+  'advisory',
+] as const satisfies readonly (keyof SensitivityPolicy)[]);
+
+type MissingPolicyField = Exclude<keyof SensitivityPolicy, (typeof CORE_POLICY_FIELDS)[number]>;
+const policyFieldsComplete: [MissingPolicyField] extends [never] ? true : MissingPolicyField = true;
+void policyFieldsComplete;
+
+/** The kinds of a class that was given none, and of the facade. */
+export const NO_KINDS: ReadonlyMap<string, CompiledKind> = new Map();
+
+const KIND = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * Validate and freeze the kinds a class is given, refusing any two that would
+ * claim one name, one wire field or one policy field, and any that claims a
+ * field the class itself reads.
+ */
+export function compileKinds(kinds: unknown): ReadonlyMap<string, CompiledKind> {
+  if (kinds === undefined) {
+    return NO_KINDS;
+  }
+
+  if (!Array.isArray(kinds)) {
+    throw new TypeError('createSensitive: kinds must be an array of guard kinds');
+  }
+
+  const compiled = new Map<string, CompiledKind>();
+  const wireOwners = new Map<string, string>(CORE_WIRE_FIELDS.map((field) => [field, 'core']));
+  const policyOwners = new Map<string, string>(CORE_POLICY_FIELDS.map((field) => [field, 'core']));
+
+  for (const candidate of kinds as readonly unknown[]) {
+    const kind = compileKind(candidate);
+
+    if (compiled.has(kind.kind)) {
+      throw new TypeError(`createSensitive: two kinds are named '${kind.kind}'`);
+    }
+
+    claim(wireOwners, kind.fields, kind.kind, 'wire field');
+    claim(policyOwners, kind.policyFields, kind.kind, 'policy field');
+    compiled.set(kind.kind, kind);
+  }
+
+  return compiled;
+}
+
+function compileKind(candidate: unknown): CompiledKind {
+  if (typeof candidate !== 'object' || candidate === null) {
+    throw new TypeError('createSensitive: every entry in kinds must be a guard kind object');
+  }
+
+  const source = candidate as Partial<Record<keyof GuardKind, unknown>>;
+  const { kind, shape, encode, decode } = source;
+
+  if (typeof kind !== 'string' || !KIND.test(kind)) {
+    throw new TypeError(
+      'createSensitive: a kind must be named by a lowercase slug such as "ttl", received ' +
+        (typeof kind === 'string' ? JSON.stringify(kind) : typeof kind)
+    );
+  }
+
+  const fields = fieldList(source.fields, kind, 'fields');
+  const policyFields = fieldList(source.policyFields, kind, 'policyFields');
+
+  for (const [name, hook] of [
+    ['shape', shape],
+    ['encode', encode],
+    ['decode', decode],
+  ] as const) {
+    if (typeof hook !== 'function') {
+      throw new TypeError(`createSensitive: kind '${kind}' needs a ${name}() function`);
+    }
+  }
+
+  const shapeHook = shape as GuardKind['shape'];
+  const encodeHook = encode as GuardKind['encode'];
+  const decodeHook = decode as GuardKind['decode'];
+
+  return Object.freeze({
+    kind,
+    fields,
+    policyFields,
+    shape: (specs, policy, klass) => Reflect.apply(shapeHook, candidate, [specs, policy, klass]),
+    encode: (guards, to) => Reflect.apply(encodeHook, candidate, [guards, to]),
+    decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
+  } satisfies CompiledKind);
+}
+
+function fieldList(value: unknown, kind: string, name: string): readonly string[] {
+  if (!Array.isArray(value) || !value.every((field) => typeof field === 'string' && field)) {
+    throw new TypeError(
+      `createSensitive: kind '${kind}' needs ${name} as an array of non-empty strings`
+    );
+  }
+
+  const fields = value as readonly string[];
+
+  if (new Set(fields).size !== fields.length) {
+    throw new TypeError(`createSensitive: kind '${kind}' lists a field twice in ${name}`);
+  }
+
+  return Object.freeze([...fields]);
+}
+
+function claim(
+  owners: Map<string, string>,
+  fields: readonly string[],
+  kind: string,
+  what: string
+): void {
+  for (const field of fields) {
+    const owner = owners.get(field);
+
+    if (owner === 'core') {
+      throw new TypeError(
+        `createSensitive: kind '${kind}' claims the ${what} '${field}', which the class reads itself`
+      );
+    }
+
+    if (owner !== undefined) {
+      throw new TypeError(
+        `createSensitive: kinds '${owner}' and '${kind}' both claim the ${what} '${field}'`
+      );
+    }
+
+    owners.set(field, kind);
+  }
+}
+
+/**
+ * Refuse a policy field that neither the class nor any kind reads: a field
+ * that configures nothing would otherwise be ignored without a word.
+ */
+export function requirePolicyFieldsClaimed(
+  policy: object,
+  klass: SensitivityClass,
+  kinds: ReadonlyMap<string, CompiledKind>
+): void {
+  for (const field of Object.keys(policy)) {
+    if ((CORE_POLICY_FIELDS as readonly string[]).includes(field)) {
+      continue;
+    }
+
+    if (![...kinds.values()].some((kind) => kind.policyFields.includes(field))) {
+      throw new TypeError(
+        `createSensitive: the policy under '${klass}' sets '${field}', which no kind reads; ` +
+          'pass the guard kind that reads it in kinds, or remove the field'
+      );
+    }
+  }
+}
+
+/**
+ * Check a list a caller passed as guards, with the constructor's messages, so
+ * a kind's `shape()` only ever sees specs.
+ */
+export function requireSpecs(specs: unknown): readonly GuardSpec[] {
+  if (specs === undefined) {
+    return [];
+  }
+
+  if (!Array.isArray(specs)) {
+    throw new TypeError('SensitiveString: guards must be an array of guard specs');
+  }
+
+  for (const spec of specs as readonly unknown[]) {
+    if (!isGuardSpec(spec)) {
+      throw new TypeError(
+        'SensitiveString: every entry in guards must be a spec from defineGuard()'
+      );
+    }
+  }
+
+  return specs as readonly GuardSpec[];
+}
+
+/**
+ * A kind's answer, checked: an array of specs of that kind and no other, so a
+ * kind cannot add a guard another kind answers for.
+ */
+function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly GuardSpec[] {
+  if (!Array.isArray(result)) {
+    throw new TypeError(`kind '${kind}': ${hook}() must return an array of guard specs`);
+  }
+
+  for (const spec of result as readonly unknown[]) {
+    if (!isGuardSpec(spec)) {
+      throw new TypeError(`kind '${kind}': ${hook}() returned an entry that is not a guard spec`);
+    }
+
+    if (spec.kind !== kind) {
+      throw new TypeError(
+        `kind '${kind}': ${hook}() returned a spec of kind '${spec.kind}', not its own`
+      );
+    }
+  }
+
+  return result as readonly GuardSpec[];
+}
+
+/**
+ * The specs a new value gets: each kind's `shape()` over the caller's specs of
+ * that kind, its result in place of the first of them or at the end when there
+ * were none, and every spec no kind answers for left where it was.
+ */
+export function shapeSpecs(
+  kinds: ReadonlyMap<string, CompiledKind>,
+  given: unknown,
+  policy: BoundPolicy,
+  klass: SensitivityClass
+): readonly GuardSpec[] {
+  const specs = requireSpecs(given);
+  const shaped = new Map<string, readonly GuardSpec[]>();
+
+  for (const kind of kinds.values()) {
+    const mine = specs.filter((spec) => spec.kind === kind.kind);
+    shaped.set(kind.kind, requireOwnSpecs(kind.shape(mine, policy, klass), kind.kind, 'shape'));
+  }
+
+  const result: GuardSpec[] = [];
+  const placed = new Set<string>();
+
+  for (const spec of specs) {
+    const own = shaped.get(spec.kind);
+
+    if (own === undefined) {
+      result.push(spec);
+    } else if (!placed.has(spec.kind)) {
+      placed.add(spec.kind);
+      result.push(...own);
+    }
+  }
+
+  for (const [kind, own] of shaped) {
+    if (!placed.has(kind)) {
+      result.push(...own);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * The wire fields of a value's guards, asked of each kind once for all of its
+ * guards, or a refusal naming every kind that stopped the send. Asked before
+ * the value is read, so the refusal is not a reveal.
+ */
+export function encodeGuards(
+  kinds: ReadonlyMap<string, CompiledKind>,
+  guards: readonly Guard[],
+  to: GuardWireTarget,
+  label: string | undefined
+): WireFields | undefined {
+  if (guards.length === 0) {
+    return undefined;
+  }
+
+  const groups = new Map<string, Guard[]>();
+
+  for (const guard of guards) {
+    const group = groups.get(guard.kind);
+
+    if (group === undefined) {
+      groups.set(guard.kind, [guard]);
+    } else {
+      group.push(guard);
+    }
+  }
+
+  const unknown: string[] = [];
+  const refused: string[] = [];
+  let fields: Record<string, unknown> | undefined;
+
+  for (const [name, group] of groups) {
+    const kind = kinds.get(name);
+
+    if (kind === undefined) {
+      unknown.push(name);
+      continue;
+    }
+
+    const answer: unknown = kind.encode(Object.freeze(group), to);
+
+    if (answer === 'drop') {
+      continue;
+    }
+
+    if (answer === 'refuse') {
+      refused.push(name);
+      continue;
+    }
+
+    if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) {
+      throw new TypeError(
+        `kind '${name}': encode() must return its wire fields, 'refuse' or 'drop'`
+      );
+    }
+
+    for (const [field, value] of Object.entries(answer)) {
+      if (!kind.fields.includes(field)) {
+        throw new TypeError(
+          `kind '${name}': encode() wrote '${field}', which is not in its fields`
+        );
+      }
+
+      (fields ??= {})[field] = value;
+    }
+  }
+
+  if (unknown.length !== 0 || refused.length !== 0) {
+    throw new UnserializableGuardError([...unknown, ...refused], label, refused, to);
+  }
+
+  return fields;
+}
+
+/**
+ * The specs a payload's guard fields describe, or a refusal naming every field
+ * no kind owns. Only a class given kinds, or made by the factory at all, is this
+ * strict; the facade ignores a field it does not know until its own features
+ * are kinds.
+ */
+export function decodeGuards(
+  kinds: ReadonlyMap<string, CompiledKind>,
+  wire: object,
+  label: string | undefined
+): readonly GuardSpec[] {
+  const unknown = Object.keys(wire).filter(
+    (field) =>
+      !CORE_WIRE_FIELDS.includes(field) &&
+      ![...kinds.values()].some((kind) => kind.fields.includes(field))
+  );
+
+  if (unknown.length !== 0) {
+    throw new UnknownWireFieldError(unknown, label);
+  }
+
+  const specs: GuardSpec[] = [];
+
+  for (const kind of kinds.values()) {
+    const present = kind.fields.filter((field) => Object.hasOwn(wire, field));
+
+    if (present.length === 0) {
+      continue;
+    }
+
+    const fields = Object.freeze(
+      Object.fromEntries(present.map((field) => [field, (wire as Record<string, unknown>)[field]]))
+    );
+    specs.push(...requireOwnSpecs(kind.decode(fields), kind.kind, 'decode'));
+  }
+
+  return specs;
+}
+
+/**
+ * A value whose guards cannot cross: a guard of a kind the class was not given,
+ * or one whose kind refuses this send. Raised before the value is read.
+ */
+export class UnserializableGuardError extends SensitiveStringError {
+  override readonly name = 'UnserializableGuardError';
+  override readonly code = 'unserializable-guard';
+
+  constructor(
+    /** Every kind that stopped the send. */
+    readonly kinds: readonly string[],
+    readonly label?: string,
+    /** The kinds the class was given that answered `'refuse'`; the rest it was not given. */
+    readonly refused: readonly string[] = [],
+    readonly to: GuardWireTarget = 'serialize'
+  ) {
+    const unknown = kinds.filter((kind) => !refused.includes(kind));
+    const reasons: string[] = [];
+
+    if (unknown.length !== 0) {
+      reasons.push(
+        `${unknown.length === 1 ? 'a guard' : 'guards'} of kind ${unknown.join(', ')}, which ` +
+          'this class has no guard kind for and so no wire form. Make the class with ' +
+          'createSensitive({ kinds }) given the kind, on both sides'
+      );
+    }
+
+    if (refused.length !== 0) {
+      reasons.push(
+        `${refused.length === 1 ? 'a guard' : 'guards'} of kind ${refused.join(', ')}, whose ` +
+          `kind refuses ${to === 'handoff' ? 'a worker handoff' : 'serialization'}`
+      );
+    }
+
+    super(
+      `Sensitive value${label !== undefined ? ` '${label}'` : ''} cannot be ` +
+        `${to === 'handoff' ? 'handed off' : 'serialized'}: it carries ${reasons.join('; and ')}. ` +
+        'Sending it without the guard would hand the receiver the value without the ' +
+        'constraint. Do not transmit the value, or transmit one built without the guard.'
+    );
+  }
+}
+
+/**
+ * A payload carrying a field no kind of the receiving class owns.
+ *
+ * Its usual cause is a rolling deploy: the sender's class has a guard kind the
+ * receiver's was made without. Rebuilding without the field would accept a
+ * constrained value as an unconstrained one, so it is refused.
+ */
+export class UnknownWireFieldError extends SensitiveStringError {
+  override readonly name = 'UnknownWireFieldError';
+  override readonly code = 'unknown-wire-field';
+
+  constructor(
+    readonly fields: readonly string[],
+    readonly label?: string
+  ) {
+    super(
+      `Serialized sensitive value${label !== undefined ? ` '${label}'` : ''} carries ` +
+        `${fields.length === 1 ? 'a field' : 'fields'} ${fields.map((f) => `'${f}'`).join(', ')} ` +
+        'that no guard kind of this class owns. The sender likely has a guard kind this ' +
+        'receiver was made without: give createSensitive({ kinds }) the kind that owns ' +
+        `${fields.length === 1 ? 'it' : 'them'}. Ignoring the field would accept the value ` +
+        'without its constraint.'
+    );
+  }
+}

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added guard kinds to core: `createSensitive({ kinds })` takes `GuardKind` objects that shape a
+  new value's guards from the policy and give guards of their kind a wire form. `serialize()` and
+  the worker handoff ask each kind once for all of a value's guards of it, before the value is read,
+  and refuse a guard whose kind the class was not given or that answers `'refuse'`. A class from the
+  factory refuses a payload field no kind owns with the new `UnknownWireFieldError`, a policy field
+  no kind reads, and kinds that collide on a name, a wire field or a policy field.
+  `UnserializableGuardError` gains `refused` and `to`. `SensitiveString` has no kinds, so its
+  behaviour is unchanged.
+
 - Added `createSensitive()` to core: a class bound to a frozen copy of its policies, which neither
   `registerPolicy()` nor the object passed in can change afterwards, with built-in defaults for a
   class it was not given. `extend` adds members or a constructor. The package now builds every

@@ -615,7 +615,9 @@ describe('a guard on the wire', () => {
       key: 'token',
       constraints: ['guards'],
     });
-    expect(String((error as Error).message)).toMatch(/a guard, which has no wire form/);
+    expect(String((error as Error).message)).toMatch(
+      /a guard whose class has no guard kind for it/
+    );
     expect(String((error as Error).message)).not.toMatch(/reveal limit/);
   });
 });

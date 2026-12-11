@@ -375,8 +375,8 @@ export class UnshareableConstraintError extends SensitiveStringError {
 
     if (constraints.includes('guards')) {
       carried.push(
-        'a guard, which has no wire form: a handoff would give the receiving thread the value ' +
-          'without the constraint'
+        'a guard whose class has no guard kind for it, or whose kind refuses a handoff: a ' +
+          'handoff would give the receiving thread the value without the constraint'
       );
     }
 

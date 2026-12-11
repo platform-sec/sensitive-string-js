@@ -16,6 +16,13 @@
  * type, and the base's private members refuse to emit at all.
  */
 
+import {
+  compileKinds,
+  requirePolicyFieldsClaimed,
+  type BoundPolicy,
+  type CompiledKind,
+  type GuardKind,
+} from './guard-kind.js';
 import { defaultPolicyFor, validateRedactFunction } from './policy.js';
 import { bindClass, Sensitive, type BoundClass, type PolicySource } from './sensitive-string.js';
 import { SENSITIVITY_PRECEDENCE, type SensitivityClass, type SensitivityPolicy } from './types.js';
@@ -26,7 +33,15 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
    * A policy per class. A class with none here gets the built-in default, never
    * whatever the process registry holds.
    */
-  readonly policies?: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy>>>;
+  readonly policies?: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>>;
+  /**
+   * The guard kinds the class accepts. A kind shapes every new value's guards
+   * of its name, and gives them a wire form; a guard of any other kind refuses
+   * `serialize()` and the worker handoff, and a payload field no kind owns
+   * refuses `deserialize()`. A field a policy sets must be read by the class or
+   * by one of these.
+   */
+  readonly kinds?: readonly GuardKind[];
   /**
    * Receives the bound class and returns a subclass of it, which the factory
    * binds to the same policies and returns instead. How a class adds members,
@@ -40,7 +55,9 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
  * Make a class of sensitive values bound to the given policies.
  *
  * @throws TypeError For a policy keyed under a class it does not name, an
- *   unknown class, or an `extend` that does not return a subclass of its argument.
+ *   unknown class, a policy field no kind reads, two kinds that claim one name or
+ *   field, a kind that claims a field the class reads, or an `extend` that does
+ *   not return a subclass of its argument.
  * @throws Error For a `redact` that returns the value it was given.
  */
 export function createSensitive(options?: CreateSensitiveOptions): typeof Sensitive;
@@ -50,7 +67,7 @@ export function createSensitive<R extends BoundClass>(
 export function createSensitive<R extends BoundClass>(
   options: CreateSensitiveOptions<R> = {}
 ): typeof Sensitive | R {
-  const binding = freezePolicies(options.policies ?? {});
+  const binding = freezePolicies(options.policies ?? {}, compileKinds(options.kinds));
 
   // A class expression extending a generic class loses the generic construct
   // signature, so the declared type is restored by hand. It adds no member.
@@ -88,7 +105,8 @@ export function createSensitive<R extends BoundClass>(
 const SensitiveBase = Sensitive;
 
 function freezePolicies(
-  given: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy>>>
+  given: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>>,
+  kinds: ReadonlyMap<string, CompiledKind>
 ): PolicySource {
   if (given === null || typeof given !== 'object') {
     throw new TypeError('createSensitive: policies must be an object keyed by sensitivity class');
@@ -120,6 +138,7 @@ function freezePolicies(
 
     if (Object.hasOwn(given, klass)) {
       validateRedactFunction((value) => policy.redact(value));
+      requirePolicyFieldsClaimed(policy, klass, kinds);
     }
 
     policies.set(klass, freezePolicy(policy));
@@ -137,6 +156,8 @@ function freezePolicies(
     },
     hasPolicy: (klass: SensitivityClass) => policies.has(klass),
     classes: () => [...policies.keys()],
+    kinds,
+    refuseUnknownFields: true,
   });
 }
 

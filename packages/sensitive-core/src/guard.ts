@@ -24,7 +24,6 @@
  * of its slot.
  */
 
-import { SensitiveStringError } from './errors.js';
 import type { RevealContext, RevealDetails } from './types.js';
 
 /** What the gate is being asked for. A renewal reads no value. */
@@ -301,30 +300,4 @@ export function commitGuards(
 /** The hooks of one guard, for `renewGuard()`. */
 export function hooksFor(guard: Guard): GuardHooks | undefined {
   return hooksOf.get(guard);
-}
-
-/**
- * Raised by `serialize()` and the worker handoff for a value carrying a guard
- * that has no wire form here.
- *
- * Refused rather than dropped: a guard that vanished on the wire would hand the
- * receiver the value without the constraint the sender put on it, and a
- * receiver cannot tell a value that never had one from one that lost it.
- */
-export class UnserializableGuardError extends SensitiveStringError {
-  override readonly name = 'UnserializableGuardError';
-  override readonly code = 'unserializable-guard';
-
-  constructor(
-    readonly kinds: readonly string[],
-    readonly label?: string
-  ) {
-    super(
-      `Sensitive value${label !== undefined ? ` '${label}'` : ''} cannot be serialized: it ` +
-        `carries ${kinds.length === 1 ? 'a guard' : 'guards'} of kind ${kinds.join(', ')}, ` +
-        'with no wire form in this process. Sending it without the guard would hand the ' +
-        'receiver the value without the constraint. Do not transmit the value, or transmit ' +
-        'one built without the guard.'
-    );
-  }
 }

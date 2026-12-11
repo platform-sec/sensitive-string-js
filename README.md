@@ -1447,9 +1447,11 @@ The rules a guard runs under:
   refused. Charge a budget there, never in `check()`, or a refused read spends it.
 - **Each value gets its own guard** from a spec, so one spec shared by many values gives each its own
   state. A derivative shares its sources' guards and owns none of them.
-- **A guarded value refuses `serialize()` and the worker handoff** with `UnserializableGuardError`
-  and `UnshareableConstraintError`. A guard has no wire form yet, and one that vanished on the wire
-  would leave the receiver holding an unconstrained value.
+- **A guard crosses the wire only through its kind.** A `SensitiveString` with guards refuses
+  `serialize()` and the worker handoff, with `UnserializableGuardError` and
+  `UnshareableConstraintError`, because one that vanished on the wire would leave the receiver
+  holding an unconstrained value. A class from `createSensitive({ kinds })` sends the guards whose
+  kind it was given; see [Guard Kinds](#guard-kinds).
 
 `guardsOf(value)` lists a value's guards as frozen handles, each marked with whether the value owns
 it. A handle has no hooks on it and no constructor accepts one, so holding it grants nothing.
@@ -1457,6 +1459,67 @@ it. A handle has no hooks on it and no constructor accepts one, so holding it gr
 `renew()`'s order: a cleared value, a guard the value does not own, every guard's `'renew'` check
 and the revocation and environment checks, the guard's plan, the policy, the audit hook, and only
 then the renewal. `policyOf(value)` is a frozen copy of the policy the value is read under.
+
+#### Guard Kinds
+
+A guard kind is what a class knows about the guards of one `kind` name: how a policy shapes them,
+which wire fields carry them, and how to rebuild them on the other side. A class made by
+[`createSensitive()`](#bound-policies) is given the kinds it accepts:
+
+```typescript
+import { createSensitive, defineGuard, type GuardKind } from '@platform-sec/sensitive-string-core';
+
+const regionsOf = new WeakMap<object, readonly string[]>();
+
+const fence = (...regions: string[]) =>
+  defineGuard('custom', 'geo-fence', (handle) => {
+    regionsOf.set(handle, regions);
+    return {
+      check(access, ctx) {
+        if (access === 'expose' && !regions.includes(String(ctx?.tags?.['region']))) {
+          throw new Error(`Readable in ${regions.join(', ')} only`);
+        }
+      },
+    };
+  });
+
+const geoFence: GuardKind = {
+  kind: 'geo-fence',
+  fields: ['geoFences'],               // the wire fields it owns
+  policyFields: ['defaultRegions'],    // the policy fields it reads
+  shape: (specs, policy) =>            // every new value, a deserialized one included
+    specs.length === 0 && Array.isArray(policy['defaultRegions'])
+      ? [fence(...(policy['defaultRegions'] as string[]))]
+      : specs,
+  encode: (guards) => ({ geoFences: guards.map((guard) => regionsOf.get(guard)) }),
+  decode: (wire) => (wire['geoFences'] as string[][]).map((regions) => fence(...regions)),
+};
+
+const Regional = createSensitive({
+  policies: { credential: { name: 'credential', redact: () => '[credential]', defaultRegions: ['eu'] } },
+  kinds: [geoFence],
+});
+```
+
+- **`shape(specs, policy, klass)`** runs for every value built from specs: the constructor,
+  `fromBuffer()`, `fromOptional()` and `deserialize()`. It receives the caller's specs of its kind,
+  which may be none, and returns the ones the value gets. A derivative is never shaped; it shares its
+  sources' guards.
+- **`encode(guards, to)`** answers once for all of a value's guards of its kind, so it merges them.
+  `to` is `'serialize'` or `'handoff'`. It returns its fields, `'drop'` to send the value without the
+  guards, or `'refuse'`. It is asked before the value is read, so a refusal is not a reveal, and the
+  handoff may ask it more than once, so it must have no other effect.
+- **`decode(fields)`** receives only its own fields, and only when the payload carries one. The
+  specs it returns are shaped like a caller's, under the receiving side's policy.
+- **A class refuses what it cannot account for.** A guard whose kind the class was not given
+  refuses the wire. A payload field that neither the class nor one of its kinds owns refuses
+  `deserialize()` with `UnknownWireFieldError`, whose usual cause is a sender with a kind the
+  receiver lacks. A policy field nothing reads refuses the factory. Two kinds that claim one name,
+  one wire field or one policy field, or a kind that claims a field the class reads itself, refuse it
+  too.
+
+`SensitiveString` has no kinds, so its guarded values still refuse the wire, and its `deserialize()`
+still ignores a field it does not know.
 
 ### Memory Hygiene
 

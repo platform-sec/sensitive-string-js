@@ -97,6 +97,11 @@ const SAMPLES: readonly (readonly [string, SensitiveStringError, string])[] = [
     'unserializable-guard',
   ],
   [
+    'UnknownWireFieldError',
+    new core.UnknownWireFieldError(['geoFence'], 'api_key'),
+    'unknown-wire-field',
+  ],
+  [
     'EnvironmentRestrictedError',
     new core.EnvironmentRestrictedError('region', 'us-east-1', ['eu-*'], undefined, 'eu_pii'),
     'environment-restricted',

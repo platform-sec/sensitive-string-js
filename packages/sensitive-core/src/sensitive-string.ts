@@ -92,10 +92,19 @@ import {
 } from './sealing.js';
 import { ClearedSensitiveValueError, hygiene, trackInstance } from './hygiene.js';
 import {
+  NO_KINDS,
+  UnserializableGuardError,
+  decodeGuards,
+  encodeGuards,
+  shapeSpecs,
+  type BoundPolicy,
+  type CompiledKind,
+  type GuardWireTarget,
+} from './guard-kind.js';
+import {
   BEFORE_BUDGET,
   BUDGET_ONLY,
   NO_RESOLVED_GUARDS,
-  UnserializableGuardError,
   checkSlot,
   commitGuards,
   createGuards,
@@ -370,6 +379,17 @@ export interface PolicySource {
   hasPolicy(klass: SensitivityClass): boolean;
   /** The classes a value may have, for an error that lists them. */
   classes(): SensitivityClass[];
+  /**
+   * The guard kinds a value of the class is shaped by, and that its wire is
+   * exactly as wide as.
+   */
+  readonly kinds: ReadonlyMap<string, CompiledKind>;
+  /**
+   * Whether `deserialize()` refuses a field neither the class nor a kind owns.
+   * True for every class the factory makes; the facade keeps ignoring one until
+   * its own features are kinds.
+   */
+  readonly refuseUnknownFields: boolean;
 }
 
 /** A class the package may build values with. */
@@ -391,6 +411,8 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
+  kinds: NO_KINDS,
+  refuseUnknownFields: false,
 });
 
 /**
@@ -810,7 +832,16 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       destinations: planDestinations(options),
       release: planRelease(options),
       clearedAt: undefined,
-      guards: createGuards(options?.guards),
+      guards: createGuards(
+        this.#binding.kinds.size === 0
+          ? options?.guards
+          : shapeSpecs(
+              this.#binding.kinds,
+              options?.guards,
+              this.#binding.policyFor(klass) as BoundPolicy,
+              klass
+            )
+      ),
     };
 
     this.#own = state;
@@ -1391,7 +1422,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     requireOneBinding = (sources, binding) => {
       Sensitive.#requireOneBinding(sources, binding);
     };
-    serializeSensitiveString = (value, ctx, details) => value.#serialize(ctx, details);
+    serializeSensitiveString = (value, ctx, details) => value.#serialize(ctx, details, 'handoff');
     renderStructureRedaction = (value) => {
       try {
         return (value as Sensitive<SensitivityClass>).#render('structure');
@@ -1407,7 +1438,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       }
 
       if (value.#guards.length !== 0) {
-        names.push('guards');
+        try {
+          value.#encodeGuards('handoff');
+        } catch (error) {
+          if (!(error instanceof UnserializableGuardError)) throw error;
+          names.push('guards');
+        }
       }
 
       return names;
@@ -2934,7 +2970,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @throws UnserializableRestrictionError If the value carries a custom restriction.
    */
   serialize(ctx: RevealContext | undefined): SerializedSensitiveString {
-    return this.#serialize(ctx, REVEAL_AUDIT_DETAILS);
+    return this.#serialize(ctx, REVEAL_AUDIT_DETAILS, 'serialize');
   }
 
   /**
@@ -2943,7 +2979,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * `serialize()` reports a reveal; a handoff to another thread reports itself
    * as one, through `serializeSensitiveString`. Same gate, same access kind.
    */
-  #serialize(ctx: RevealContext | undefined, details: RevealDetails): SerializedSensitiveString {
+  #serialize(
+    ctx: RevealContext | undefined,
+    details: RevealDetails,
+    to: GuardWireTarget
+  ): SerializedSensitiveString {
     // Before the read, so a value that cannot cross intact is refused without
     // being revealed or audited. A function has no wire form: emitting the
     // declarative half and dropping this would hand the receiver a value it
@@ -2952,14 +2992,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       throw new UnserializableRestrictionError(this.label);
     }
 
-    // Beside the custom restriction and for its reason: a constraint with no
-    // wire form is refused before the read, so the refusal is not a reveal.
-    if (this.#guards.length !== 0) {
-      throw new UnserializableGuardError(
-        [...new Set(this.#guards.map(({ handle }) => handle.kind))],
-        this.label
-      );
-    }
+    // Beside the custom restriction and for its reason: a guard whose kind
+    // gives it no wire form is refused before the read, so the refusal is not
+    // a reveal. Each kind answers once for all of this value's guards of it.
+    const guardFields = this.#encodeGuards(to);
 
     const value = this.#readRawValue('expose', ctx, details);
     const deadline = this.#earliestDeadline();
@@ -2986,7 +3022,23 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       serialized.destinations = serializeDestinations(this.#destinations);
     }
 
+    // Last, and only fields the kind declared: the factory refused any kind
+    // that claims a field written above.
+    if (guardFields !== undefined) {
+      Object.assign(serialized, guardFields);
+    }
+
     return serialized;
+  }
+
+  /** This value's guards on the wire, or a refusal; reads no value. */
+  #encodeGuards(to: GuardWireTarget): Readonly<Record<string, unknown>> | undefined {
+    return encodeGuards(
+      this.#binding.kinds,
+      this.#guards.map(({ handle }) => handle),
+      to,
+      this.label
+    );
   }
 
   /**
@@ -3033,9 +3085,22 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const label =
       'label' in serialized && typeof serialized.label === 'string' ? serialized.label : undefined;
 
+    let options = Sensitive.#deserializeOptions(serialized);
+
+    // A class made by the factory refuses a field it cannot account for, and
+    // its kinds turn theirs back into specs, which the constructor then shapes
+    // under this side's policy like a caller's.
+    if (bound.binding.refuseUnknownFields) {
+      const guards = decodeGuards(bound.binding.kinds, serialized, label);
+
+      if (guards.length !== 0) {
+        options = { ...options, guards };
+      }
+    }
+
     const value = Reflect.construct(
       Sensitive,
-      [serialized.value, serialized.klass, label, Sensitive.#deserializeOptions(serialized)],
+      [serialized.value, serialized.klass, label, options],
       bound.cls
     ) as Sensitive<C>;
 
