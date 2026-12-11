@@ -86,6 +86,7 @@ export { defineGuard, GUARD_SLOTS } from './guard.js';
 // The package's own guards and their kinds, for a class from createSensitive().
 // SensitiveString builds them from today's options and needs neither.
 export { releaseGuard, releaseKind } from './release.js';
+export { destinationGuard, destinationKind } from './destination.js';
 export { UnserializableGuardError, UnknownWireFieldError } from './guard-kind.js';
 export type { GuardKind, GuardWireTarget, WireFields, BoundPolicy } from './guard-kind.js';
 export type {

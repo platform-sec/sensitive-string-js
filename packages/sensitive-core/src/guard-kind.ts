@@ -89,8 +89,8 @@ export interface CompiledKind {
 }
 
 /**
- * The fields of today's wire, which the class still writes and reads itself.
- * The last five move to kinds when the package's own features become guards.
+ * The fields of today's wire the class still writes and reads itself. Those
+ * after `label` move to kinds as step 2a moves each feature into a guard.
  */
 export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
   '__sensitive',
@@ -101,7 +101,6 @@ export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
   'revoked',
   'revocationReason',
   'restrictions',
-  'destinations',
 ]);
 
 /**
@@ -138,6 +137,14 @@ const KIND = /^[a-z][a-z0-9-]*$/;
 const builtinKinds = new WeakSet<object>();
 
 /**
+ * The wire and policy fields of the package's own kinds, by the kind that owns
+ * each. Reserved whether or not a class is given that kind, so a field such as
+ * `destinations` always means the package's binding, on every receiver.
+ */
+const reservedWireFields = new Map<string, string>();
+const reservedPolicyFields = new Map<string, string>();
+
+/**
  * Mark and freeze one of the package's own kinds.
  *
  * @internal
@@ -149,6 +156,10 @@ export function defineBuiltinKind(kind: GuardKind): GuardKind {
     policyFields: Object.freeze([...kind.policyFields]),
   });
   builtinKinds.add(frozen);
+
+  for (const field of frozen.fields) reservedWireFields.set(field, frozen.kind);
+  for (const field of frozen.policyFields) reservedPolicyFields.set(field, frozen.kind);
+
   return frozen;
 }
 
@@ -177,8 +188,8 @@ export function compileKinds(kinds: unknown): ReadonlyMap<string, CompiledKind> 
       throw new TypeError(`createSensitive: two kinds are named '${kind.kind}'`);
     }
 
-    claim(wireOwners, kind.fields, kind.kind, 'wire field');
-    claim(policyOwners, kind.policyFields, kind.kind, 'policy field');
+    claim(wireOwners, reservedWireFields, kind.fields, kind.kind, 'wire field');
+    claim(policyOwners, reservedPolicyFields, kind.policyFields, kind.kind, 'policy field');
     compiled.set(kind.kind, kind);
   }
 
@@ -252,12 +263,23 @@ function fieldList(value: unknown, kind: string, name: string): readonly string[
 
 function claim(
   owners: Map<string, string>,
+  reserved: ReadonlyMap<string, string>,
   fields: readonly string[],
   kind: string,
   what: string
 ): void {
   for (const field of fields) {
     const owner = owners.get(field);
+    const builtin = reserved.get(field);
+
+    // A kind of a reserved name is the package's own by now: compileKind
+    // refused any other.
+    if (builtin !== undefined && builtin !== kind) {
+      throw new TypeError(
+        `createSensitive: kind '${kind}' claims the ${what} '${field}', which belongs to the ` +
+          `package's '${builtin}' kind`
+      );
+    }
 
     if (owner === 'core') {
       throw new TypeError(
@@ -447,16 +469,26 @@ export function encodeGuards(
 export function decodeGuards(
   kinds: ReadonlyMap<string, CompiledKind>,
   wire: object,
-  label: string | undefined
+  label: string | undefined,
+  refuseUnknownFields: boolean
 ): readonly GuardSpec[] {
-  const unknown = Object.keys(wire).filter(
-    (field) =>
-      !CORE_WIRE_FIELDS.includes(field) &&
-      ![...kinds.values()].some((kind) => kind.fields.includes(field))
-  );
+  if (refuseUnknownFields) {
+    const unknown = Object.keys(wire).filter(
+      (field) =>
+        !CORE_WIRE_FIELDS.includes(field) &&
+        ![...kinds.values()].some((kind) => kind.fields.includes(field))
+    );
 
-  if (unknown.length !== 0) {
-    throw new UnknownWireFieldError(unknown, label);
+    if (unknown.length !== 0) {
+      throw new UnknownWireFieldError(
+        unknown,
+        label,
+        unknown.flatMap((field) => {
+          const builtin = reservedWireFields.get(field);
+          return builtin === undefined ? [] : [builtin];
+        })
+      );
+    }
   }
 
   const specs: GuardSpec[] = [];
@@ -533,15 +565,28 @@ export class UnknownWireFieldError extends SensitiveStringError {
 
   constructor(
     readonly fields: readonly string[],
-    readonly label?: string
+    readonly label?: string,
+    /** The package's own kinds that own some of `fields`, which the receiver can import. */
+    readonly packageKinds: readonly string[] = []
   ) {
+    const imports = [...new Set(packageKinds)].map((kind) => `${camel(kind)}Kind`);
+
     super(
       `Serialized sensitive value${label !== undefined ? ` '${label}'` : ''} carries ` +
         `${fields.length === 1 ? 'a field' : 'fields'} ${fields.map((f) => `'${f}'`).join(', ')} ` +
         'that no guard kind of this class owns. The sender likely has a guard kind this ' +
         'receiver was made without: give createSensitive({ kinds }) the kind that owns ' +
-        `${fields.length === 1 ? 'it' : 'them'}. Ignoring the field would accept the value ` +
-        'without its constraint.'
+        `${fields.length === 1 ? 'it' : 'them'}` +
+        (imports.length === 0
+          ? ''
+          : `, which for the package's own is ${imports.join(' and ')} from ` +
+            "'@platform-sec/sensitive-string-core'") +
+        '. Ignoring the field would accept the value without its constraint.'
     );
   }
+}
+
+/** `reveal-budget` to `revealBudget`, the stem of the kind's export name. */
+function camel(kind: string): string {
+  return kind.replace(/-([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase());
 }

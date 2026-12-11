@@ -5,6 +5,8 @@ import type {
   SerializedDestinationBinding,
 } from './types.js';
 import { GuardRefusal } from './errors.js';
+import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
+import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
 
 /**
  * Destination binding: a value says where it may go, and the gate checks the
@@ -509,3 +511,73 @@ export function deserializeDestinations(
     return binding;
   });
 }
+
+/** The bindings of each destination guard, by its handle. */
+const bindingsOf = new WeakMap<Guard, readonly ResolvedDestination[]>();
+
+/**
+ * The spec of the guard a value built with `destinations` gets: every exposing
+ * read must name, in its context's tags, a destination every binding allows. A
+ * comparison and a renewal pass, because neither sends the value anywhere.
+ *
+ * Resolved and checked here, once, so a spec shared by many values validates
+ * once and every value built from it holds the same frozen bindings.
+ *
+ * @throws TypeError If a binding has the wrong shape.
+ * @throws RangeError If the list or a binding is empty, or a host is a URL or a path.
+ */
+export function destinationGuard(
+  destinations: DestinationBinding | readonly DestinationBinding[]
+): GuardSpec {
+  const resolved = planDestinations({ destinations });
+
+  if (resolved === undefined) {
+    throw new TypeError('destinationGuard: expected a destination binding or a list of them');
+  }
+
+  return defineBuiltinGuard('destination', 'destination', (handle) => {
+    bindingsOf.set(handle, resolved);
+
+    return {
+      check(access, ctx, label) {
+        if (access === 'expose') {
+          checkDestinations(resolved, ctx, label);
+        }
+      },
+    };
+  });
+}
+
+/**
+ * The guard specs today's `destinations` option stands for.
+ *
+ * @throws TypeError If a binding has the wrong shape.
+ * @throws RangeError If the list or a binding is empty, or a host is a URL or a path.
+ */
+export function destinationSpecs(
+  options: SensitiveStringOptions | undefined
+): readonly GuardSpec[] {
+  const declared = options?.destinations;
+  return declared === undefined ? [] : [destinationGuard(declared)];
+}
+
+/**
+ * The destination kind. Bindings are data and travel as `destinations`, every
+ * binding of every guard in one list, in the order the value adopted them: a
+ * value derived from two bound values is bound by both on the other side too.
+ * Both sends carry them, because the receiving process is the one about to
+ * reveal the value toward somewhere.
+ */
+export const destinationKind: GuardKind = defineBuiltinKind({
+  kind: 'destination',
+  fields: ['destinations'],
+  policyFields: [],
+  shape: (specs) => specs,
+  encode: (guards) => ({
+    destinations: serializeDestinations(guards.flatMap((guard) => bindingsOf.get(guard) ?? [])),
+  }),
+  decode: (wire) => {
+    const bindings = deserializeDestinations(wire);
+    return bindings === undefined ? [] : [destinationGuard(bindings)];
+  },
+});

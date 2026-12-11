@@ -15,6 +15,12 @@ import { describe, expect, it } from 'vitest';
 import {
   createSensitive,
   defineGuard,
+  DestinationRestrictedError,
+  destinationGuard,
+  destinationKind,
+  toWorkerPayload,
+  UnknownWireFieldError,
+  workerFor,
   GuardRefusal,
   guardsOf,
   releaseGuard,
@@ -24,6 +30,7 @@ import {
   UnserializableGuardError,
   type GuardKind,
   type GuardSlot,
+  type RevealContext,
 } from '../index.js';
 // Internal: the construction point every derivation routes through.
 import { deriveSensitiveString } from '../sensitive-string.js';
@@ -124,6 +131,15 @@ describe('release', () => {
     expect(value.equals(CANARY)).toBe(true);
   });
 
+  it('passes a renewal while pending', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'r', {
+      ttl: 60_000,
+      releasedBy: NEVER,
+    });
+
+    expect(() => value.renew(120_000)).not.toThrow();
+  });
+
   it('refuses a releasedBy that is not a promise, at construction', () => {
     expect(
       () => new SensitiveString(CANARY, 'sensitive', 'r', { releasedBy: true as never })
@@ -189,5 +205,122 @@ describe('release', () => {
 
     expect(value.serialize(undefined)).not.toHaveProperty('releasedBy');
     expect(value.serialize(undefined).value).toBe(CANARY);
+  });
+});
+
+describe('destination', () => {
+  const toward = (host: string): RevealContext => ({ name: 'test', tags: { host } });
+  const binding = { hosts: ['api.example.com'] };
+
+  it('lists the guard destinations builds, owned by the value', () => {
+    const value = new SensitiveString(CANARY, 'credential', 'd', { destinations: binding });
+
+    expect(guardsOf(value).map(({ guard, owned }) => [guard.slot, guard.kind, owned])).toEqual([
+      ['destination', 'destination', true],
+    ]);
+  });
+
+  it('runs ahead of a caller guard in its slot across the states of a derivative', () => {
+    const first = new SensitiveString('a', 'sensitive', 'a', {
+      guards: [refusing('destination', 'mine')],
+    });
+    const second = new SensitiveString('b', 'sensitive', 'b', { destinations: binding });
+    const derived = deriveSensitiveString('ab', 'sensitive', undefined, [first, second]);
+
+    expect(caught(() => derived.reveal(toward('evil.example.com')))).toBeInstanceOf(
+      DestinationRestrictedError
+    );
+  });
+
+  it('passes a comparison and a renewal, which send the value nowhere', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'd', {
+      ttl: 60_000,
+      destinations: binding,
+    });
+
+    expect(value.equals(CANARY)).toBe(true);
+    expect(() => value.renew(120_000)).not.toThrow();
+  });
+
+  it('refuses a kind of its own that claims the destinations field', () => {
+    const mine: GuardKind = {
+      kind: 'my-bindings',
+      fields: ['destinations'],
+      policyFields: [],
+      shape: (specs) => specs,
+      encode: () => 'drop',
+      decode: () => [],
+    };
+
+    expect(() => createSensitive({ kinds: [mine] })).toThrow(
+      "claims the wire field 'destinations', which belongs to the package's 'destination' kind"
+    );
+  });
+
+  it('validates the bindings when the spec is made', () => {
+    expect(() => destinationGuard([])).toThrow(RangeError);
+    expect(() => destinationGuard({ hosts: ['https://api.example.com/'] })).toThrow(RangeError);
+    expect(() => destinationGuard(undefined as never)).toThrow(TypeError);
+  });
+
+  it('refuses the wire in a class not given the destination kind, both ways', () => {
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'credential', 'd', { destinations: binding });
+
+    expect(caught(() => value.serialize(toward('api.example.com')))).toMatchObject({
+      constructor: UnserializableGuardError,
+      kinds: ['destination'],
+    });
+
+    const wire = new SensitiveString(CANARY, 'credential', 'd', {
+      destinations: binding,
+    }).serialize(toward('api.example.com'));
+    const error = caught(() => Bound.deserialize(wire));
+
+    expect(error).toMatchObject({
+      constructor: UnknownWireFieldError,
+      fields: ['destinations'],
+      packageKinds: ['destination'],
+    });
+    expect((error as Error).message).toMatch(
+      /destinationKind from '@platform-sec\/sensitive-string-core'/
+    );
+    expect((error as Error).message).not.toContain(CANARY);
+  });
+
+  it('carries the binding across the wire in a class given the destination kind', () => {
+    const Bound = createSensitive({ kinds: [destinationKind] });
+    const value = new Bound(CANARY, 'credential', 'd', { guards: [destinationGuard(binding)] });
+
+    const wire = value.serialize(toward('api.example.com'));
+    const received = Bound.deserialize(wire);
+
+    expect(wire.destinations).toEqual([{ hosts: ['api.example.com'] }]);
+    expect(received.reveal(toward('api.example.com'))).toBe(CANARY);
+    expect(() => received.reveal(toward('evil.example.com'))).toThrow(DestinationRestrictedError);
+    expect(received.equals(CANARY, undefined)).toBe(true);
+  });
+
+  it('carries every binding of a derivative, in adoption order', () => {
+    const a = new SensitiveString('a', 'sensitive', 'a', { destinations: { sinks: ['log'] } });
+    const b = new SensitiveString('b', 'sensitive', 'b', { destinations: binding });
+    const ctx: RevealContext = { name: 'test', tags: { sink: 'log', host: 'api.example.com' } };
+
+    expect(a.concat(b, ctx).serialize(ctx).destinations).toEqual([
+      { sinks: ['log'] },
+      { hosts: ['api.example.com'] },
+    ]);
+  });
+
+  it('carries the binding through a worker handoff', () => {
+    const Bound = createSensitive({ kinds: [destinationKind] });
+    const value = new Bound(CANARY, 'credential', 'd', { destinations: binding });
+
+    const payload = toWorkerPayload({ token: value }, { context: toward('api.example.com') });
+    const { values } = workerFor(Bound).fromWorkerPayload<{ token: typeof value }>(payload);
+
+    expect(() => values.token.reveal(toward('evil.example.com'))).toThrow(
+      DestinationRestrictedError
+    );
   });
 });

@@ -1438,12 +1438,14 @@ The rules a guard runs under:
   `environment`, `destination`, `release`, `custom`, `budget`. A guard runs after the built-in check
   of its slot, and guards within one slot run in the order the value adopted them. `custom` is the
   slot for a constraint that is none of the others.
-- **The package's own constraints are guards too**, moving out of the gate one at a time. `releasedBy`
-  is one now: its guard runs ahead of every other in the `release` slot, which is where the built-in
-  check ran. Their kinds (`revocation`, `ttl`, `environment`, `destination`, `release`, `budget`)
-  are reserved, so `defineGuard()` refuses them. A class from `createSensitive()` takes the option
-  as `SensitiveString` does, or the spec from `releaseGuard(promise)`, and sends the guard only if it
-  was given `releaseKind`.
+- **The package's own constraints are guards too**, moving out of the gate one at a time.
+  `releasedBy` and `destinations` are guards now, each running ahead of every other guard in its slot,
+  which is where the built-in check ran. Their kinds (`revocation`, `ttl`, `environment`,
+  `destination`, `release`, `budget`) and the wire fields of those kinds are reserved, so
+  `defineGuard()` and `createSensitive()` refuse them. A class from `createSensitive()` takes the
+  options as `SensitiveString` does, or the specs from `releaseGuard(promise)` and
+  `destinationGuard(binding)`, and sends the guards only if it was given `releaseKind` and
+  `destinationKind`.
 - **`check(access, ctx, label)` runs for every access** and refuses by throwing, preferably a
   `GuardRefusal`, whose `slot` lets a caller branch without naming the class. `access` is
   `'expose'`, `'compare'` for `equals()`, or `'renew'`, and the guard decides what each means to it.

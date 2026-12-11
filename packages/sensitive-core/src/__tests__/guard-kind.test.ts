@@ -170,7 +170,7 @@ describe('a factory given kinds', () => {
       );
     });
 
-    it.each(['__sensitive', 'value', 'klass', 'label', 'expiresAt', 'destinations'])(
+    it.each(['__sensitive', 'value', 'klass', 'label', 'expiresAt'])(
       'refuses a kind that claims the wire field %s',
       (field) => {
         expect(() => createSensitive({ kinds: [{ ...base(), fields: [field] }] })).toThrow(

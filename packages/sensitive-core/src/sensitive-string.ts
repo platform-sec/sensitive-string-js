@@ -67,14 +67,7 @@ import {
   UnserializableRestrictionError,
   type ResolvedRestrictions,
 } from './environment.js';
-import {
-  checkDestinations,
-  deserializeDestinations,
-  NO_DESTINATIONS,
-  planDestinations,
-  serializeDestinations,
-  type ResolvedDestination,
-} from './destination.js';
+import { destinationKind, destinationSpecs } from './destination.js';
 import { releaseKind, releaseSpecs } from './release.js';
 import { snapshotRegExp } from './regexp.js';
 import {
@@ -253,12 +246,6 @@ interface SensitiveStringState {
    */
   readonly restrictions: readonly ResolvedRestrictions[] | undefined;
   /**
-   * Where this value may go, or `undefined` when it may go anywhere. Frozen at
-   * construction like the restrictions above; what moves is the context each
-   * read runs under.
-   */
-  readonly destinations: readonly ResolvedDestination[] | undefined;
-  /**
    * When the value this state belongs to was destroyed, epoch milliseconds, or
    * `undefined` while it still exists.
    *
@@ -335,22 +322,6 @@ function restrictedStates(
 }
 
 /**
- * Every destination binding these states carry, flattened, on the same shape
- * and for the same reason as the restricted view above.
- */
-function boundStates(states: readonly SensitiveStringState[]): readonly ResolvedDestination[] {
-  let destinations: ResolvedDestination[] | undefined;
-
-  for (const state of states) {
-    if (state.destinations !== undefined) {
-      (destinations ??= []).push(...state.destinations);
-    }
-  }
-
-  return destinations ?? NO_DESTINATIONS;
-}
-
-/**
  * Passed in place of options by `#derived`, which supplies the state of the
  * values the derivative came from instead of planning its own.
  *
@@ -402,7 +373,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
-  kinds: compileKinds([releaseKind]),
+  kinds: compileKinds([destinationKind, releaseKind]),
   refuseUnknownFields: false,
 });
 
@@ -690,12 +661,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #restrictions: readonly ResolvedRestrictions[] = NO_RESTRICTIONS;
 
   /**
-   * The destination bindings of every state above, flattened, so the gate
-   * answers with a length check on a value that has none.
-   */
-  #destinations: readonly ResolvedDestination[] = NO_DESTINATIONS;
-
-  /**
    * This instance's own state, or undefined when it was derived from other
    * values. Only an owner may renew: a derivative shares its sources' state by
    * reference, so renewing through one would silently extend the lifetime of
@@ -820,7 +785,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       budget: planRevealBudget(options),
       revocation: planRevocation(options, label),
       restrictions: planRestrictions(options),
-      destinations: planDestinations(options),
       clearedAt: undefined,
       guards: Sensitive.#createGuards(this.#binding, options, klass),
     };
@@ -846,7 +810,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     options: SensitiveStringOptions | undefined,
     klass: SensitivityClass
   ): readonly Guard[] {
-    const builtin = releaseSpecs(options);
+    const builtin = [...destinationSpecs(options), ...releaseSpecs(options)];
     const given = options?.guards;
 
     // A caller's `guards` that is not an array is left for `createGuards` to
@@ -963,13 +927,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     states: readonly SensitiveStringState[],
     constrained?: readonly ConstrainedState[],
     restricted?: readonly ResolvedRestrictions[],
-    bound?: readonly ResolvedDestination[],
     guards?: readonly ResolvedGuard[]
   ): void {
     this.#states = states;
     this.#constrained = constrained ?? constrainedStates(states);
     this.#restrictions = restricted ?? restrictedStates(states);
-    this.#destinations = bound ?? boundStates(states);
     this.#guards = guards ?? orderGuards(states.map((state) => state.guards));
   }
 
@@ -1241,15 +1203,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // Beside the environment restrictions, because it is the other "where"
     // check: that one asks where the process is, this one asks where the
     // plaintext is about to go, and the answer is the context's own `sink`
-    // and `host` tags. Before the budget and the hooks for the reason the
-    // checks above are: a refused read is not a reveal. A comparison is not
-    // checked, because `equals()` sends the value nowhere; every other access
-    // hands plaintext out of the library, and a bound value hands it out only
-    // toward a stated destination, hashing and a worker handoff included.
-    if (access === 'expose' && this.#destinations.length !== 0) {
-      checkDestinations(this.#destinations, effectiveCtx, this.label);
-    }
-
+    // and `host` tags. The `destinations` guard runs first in the slot and
+    // checks exposing reads only: `equals()` sends the value nowhere, and every
+    // other access hands plaintext out of the library, hashing and a worker
+    // handoff included.
     if (guarded) {
       checkSlot(guards, 'destination', access, guardCtx, this.label);
     }
@@ -1382,13 +1339,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // what the derivative needs. `#states` is assigned once and never mutated,
     // and the state objects are shared between derivatives by design.
     if (only !== undefined) {
-      derived.#adopt(
-        only.#states,
-        only.#constrained,
-        only.#restrictions,
-        only.#destinations,
-        only.#guards
-      );
+      derived.#adopt(only.#states, only.#constrained, only.#restrictions, only.#guards);
       return derived;
     }
 
@@ -3014,10 +2965,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       serialized.restrictions = serializeRestrictions(this.#restrictions);
     }
 
-    if (this.#destinations.length !== 0) {
-      serialized.destinations = serializeDestinations(this.#destinations);
-    }
-
     // Last, and only fields the kind declared: the factory refused any kind
     // that claims a field written above.
     if (guardFields !== undefined) {
@@ -3081,17 +3028,19 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const label =
       'label' in serialized && typeof serialized.label === 'string' ? serialized.label : undefined;
 
+    // The class's kinds turn their fields back into specs, which the
+    // constructor then shapes under this side's policy like a caller's. A class
+    // made by the factory also refuses a field it cannot account for.
+    const guards = decodeGuards(
+      bound.binding.kinds,
+      serialized,
+      label,
+      bound.binding.refuseUnknownFields
+    );
     let options = Sensitive.#deserializeOptions(serialized);
 
-    // A class made by the factory refuses a field it cannot account for, and
-    // its kinds turn theirs back into specs, which the constructor then shapes
-    // under this side's policy like a caller's.
-    if (bound.binding.refuseUnknownFields) {
-      const guards = decodeGuards(bound.binding.kinds, serialized, label);
-
-      if (guards.length !== 0) {
-        options = { ...options, guards };
-      }
+    if (guards.length !== 0) {
+      options = { ...options, guards };
     }
 
     const value = Reflect.construct(
@@ -3159,14 +3108,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   static #deserializeOptions(serialized: object): SensitiveStringOptions | undefined {
     const options: SensitiveStringOptions = {};
     const restrictions = deserializeRestrictions(serialized);
-    const destinations = deserializeDestinations(serialized);
 
     if (restrictions !== undefined) {
       options.restrictions = restrictions;
-    }
-
-    if (destinations !== undefined) {
-      options.destinations = destinations;
     }
 
     if ('expiresAt' in serialized && serialized.expiresAt !== undefined) {

@@ -9,8 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Moved `releasedBy` out of the gate into a guard of the reserved `release` kind, with
-  `releaseGuard()` and `releaseKind` exported for a class from `createSensitive()`. A built-in guard
+- Moved `releasedBy` and `destinations` out of the gate into guards of the reserved `release` and
+  `destination` kinds, with `releaseGuard()`, `releaseKind`, `destinationGuard()` and
+  `destinationKind` exported for a class from `createSensitive()`. The wire fields of the package's
+  kinds are reserved, and a payload carrying one that a class was not given the kind for names the
+  kind to import in its `UnknownWireFieldError`. A built-in guard
   runs ahead of every other guard in its slot, across all of a derivative's sources, as the inline
   check did. `defineGuard()` now refuses the six kinds the package's own constraints use, and
   `createSensitive()` refuses a kind of one of those names that is not the package's.
