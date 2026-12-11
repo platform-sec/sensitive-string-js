@@ -1,7 +1,13 @@
 import type { SensitiveStringOptions, SensitivityClass } from './types.js';
 import { GuardRefusal } from './errors.js';
-import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
-import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
+import {
+  builtinHooksFor,
+  defineBuiltinGuard,
+  type Guard,
+  type GuardHooks,
+  type GuardSpec,
+} from './guard.js';
+import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
 // A cycle, read only at call time: the class imports this module for the
 // budget's guard, and this module reads a value's guards through the class.
 import { guardsOf, type Sensitive } from './sensitive-string.js';
@@ -353,6 +359,20 @@ export function chargeReveal(states: readonly RevealCounted[]): void {
 }
 
 /**
+ * {@link chargeReveal} for one state, which is what each budget guard's
+ * `commit()` charges: its own, with no array built per reveal.
+ */
+function chargeOne(state: RevealCounted): void {
+  state.reveals++;
+
+  const rate = state.budget?.rate;
+
+  if (rate !== undefined) {
+    rate.times.push(Date.now());
+  }
+}
+
+/**
  * Whether any of these states has spent its lifetime limit.
  */
 export function isBudgetExhausted(states: readonly RevealConstrained[]): boolean {
@@ -432,8 +452,11 @@ export type RevealLimits = Pick<
   'maxReveals' | 'revealWindow' | 'maxRevealsPerWindow'
 >;
 
-/** The count and limits of each budget guard, by its handle. */
-const cells = new WeakMap<Guard, RevealConstrained>();
+/**
+ * A budget guard's hooks, which are its count and limits too, so the group
+ * check and the members read them without an array built per read.
+ */
+interface BudgetHooks extends GuardHooks, RevealConstrained {}
 
 /**
  * The spec of the guard a value built with `maxReveals`, or with `revealWindow`
@@ -467,8 +490,8 @@ function guardFor(budget: RevealBudget): GuardSpec {
   return defineBuiltinGuard(
     'budget',
     'budget',
-    (handle) => {
-      const cell: RevealConstrained = {
+    () => {
+      const hooks: BudgetHooks = {
         reveals: 0,
         budget: {
           maxReveals: budget.maxReveals,
@@ -477,26 +500,24 @@ function guardFor(budget: RevealBudget): GuardSpec {
               ? undefined
               : { window: budget.rate.window, limit: budget.rate.limit, times: [], head: 0 },
         },
-      };
-      cells.set(handle, cell);
-
-      return {
         // Never called: the first budget guard of a value carries the group
         // check below, which decides for all of them, and the rest carry none.
         check() {},
         commit(access) {
           if (access === 'expose') {
-            chargeReveal([cell]);
+            chargeOne(hooks);
           }
         },
       };
+
+      return hooks;
     },
     // All of a value's budgets at once, as the inline check did: a spent
     // lifetime limit anywhere is reported ahead of any rate limit, and a rate
     // limit with the longest wait of all of them.
-    (guards, access, _ctx, label) => {
+    (hooks, access, _ctx, label) => {
       if (access === 'expose') {
-        checkRevealBudget(cellsOf(guards), label);
+        checkRevealBudget(hooks as readonly BudgetHooks[], label);
       }
     }
   );
@@ -527,7 +548,7 @@ export const budgetKind: GuardKind = defineBuiltinKind({
   kind: 'budget',
   fields: [],
   policyFields: [],
-  shape: (specs) => specs,
+  shape: keepSpecs,
   encode: (_guards, to) => (to === 'serialize' ? 'drop' : 'refuse'),
   decode: () => [],
 });
@@ -537,10 +558,13 @@ export function cellsOf(guards: readonly Guard[]): RevealConstrained[] {
   const found: RevealConstrained[] = [];
 
   for (const guard of guards) {
-    const cell = cells.get(guard);
+    // Only the package's guards can be of this kind; `defineGuard()` refuses it.
+    if (guard.kind === 'budget') {
+      const hooks = builtinHooksFor(guard) as BudgetHooks | undefined;
 
-    if (cell !== undefined) {
-      found.push(cell);
+      if (hooks !== undefined) {
+        found.push(hooks);
+      }
     }
   }
 

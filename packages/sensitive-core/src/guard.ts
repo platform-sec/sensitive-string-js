@@ -15,13 +15,15 @@
  *   many values gives each its own state.
  * - A `Guard` is an opaque handle. Anyone may hold one, and holding one grants
  *   nothing: it has no hooks on it, and no constructor adopts one.
- * - `GuardHooks` are what the guard does. This module keeps them in a `WeakMap`
- *   that only the class reads, so nobody who holds a value can run a guard's
- *   `commit()` and spend its budget without the policy and the audit hook.
+ * - `GuardHooks` are what the guard does. This module keeps them in a private
+ *   field of the handle that only it reads, and hands them only to the class,
+ *   so nobody who holds a value can run a guard's `commit()` and spend its
+ *   budget without the policy and the audit hook.
  *
- * Today's built-in constraints still run inside the class, each in the slot
- * named after it. A guard passed through `guards` runs after the built-in check
- * of its slot.
+ * The package's own constraints become guards of reserved kinds, made with
+ * `defineBuiltinGuard()`, and run ahead of every other guard in their slot,
+ * where the built-in check ran when it was inline. Those not yet moved still
+ * run inside the class, ahead of the guards of their slot.
  */
 
 import type { RevealContext, RevealDetails } from './types.js';
@@ -109,6 +111,8 @@ export interface GuardEntry {
 export interface ResolvedGuard {
   readonly handle: Guard;
   readonly hooks: GuardHooks;
+  /** One of the package's own, which runs ahead of the rest of its slot. */
+  readonly builtin: boolean;
   /**
    * For a built-in kind that checks its guards together: on the first of them
    * the check of all of them, and `null` on the rest, which that check has
@@ -122,20 +126,103 @@ export interface ResolvedGuard {
 }
 
 /**
- * A check over all of one value's guards of a built-in kind at once, for a
+ * A check over the hooks of all of one value's guards of a built-in kind at
+ * once, which carry each guard's state, for a
  * kind whose answer depends on them together: a reveal budget reports a spent
  * lifetime limit ahead of any rate limit, and the longest wait of all its rate
  * limits, which no single guard knows.
  */
 export type GroupCheck = (
-  guards: readonly Guard[],
+  hooks: readonly GuardHooks[],
   access: GuardAccess,
   ctx: RevealContext | undefined,
   label: string | undefined
 ) => void;
 
-const creators = new WeakMap<GuardSpec, (handle: Guard) => GuardHooks>();
-const hooksOf = new WeakMap<Guard, GuardHooks>();
+/**
+ * What this module knows of a spec: how to create one value's hooks, and, for
+ * the package's own, that it is built in and the check of its group. One entry
+ * per spec rather than one map per fact, because a value with an option set
+ * makes a spec for it on every construction.
+ */
+interface SpecRecord {
+  readonly create: (handle: Guard) => GuardHooks;
+  readonly builtin: boolean;
+  readonly group: GroupCheck | undefined;
+}
+
+/** What this module knows of a handle, likewise in one entry. */
+interface HandleRecord {
+  readonly hooks: GuardHooks;
+  readonly builtin: boolean;
+  readonly group: GroupCheck | undefined;
+}
+
+/**
+ * Passed to the two constructors below, so that neither can be called from
+ * outside this module through an instance's `constructor` property.
+ */
+const MINT = Symbol('guard');
+
+/**
+ * A spec. The record is a private field rather than a `WeakMap` entry: a value
+ * with an option set makes a spec on every construction, and a `WeakMap` with
+ * an entry per value is paid again by every collection that has to trace it.
+ */
+class GuardRecipe {
+  readonly slot: GuardSlot;
+  readonly kind: string;
+  readonly #record: SpecRecord;
+
+  constructor(mint: symbol, slot: GuardSlot, kind: string, record: SpecRecord) {
+    if (mint !== MINT) {
+      throw new TypeError('A guard spec is made by defineGuard()');
+    }
+
+    this.slot = slot;
+    this.kind = kind;
+    this.#record = record;
+    Object.freeze(this);
+  }
+
+  static recordOf(value: unknown): SpecRecord | undefined {
+    return typeof value === 'object' && value !== null && #record in value
+      ? value.#record
+      : undefined;
+  }
+}
+
+/**
+ * A handle. Its hooks sit in a private field that only this module reads, so
+ * holding a handle still grants nothing. They are attached once, after
+ * `create()` has been handed the handle and returned them.
+ */
+class GuardHandle {
+  readonly slot: GuardSlot;
+  readonly kind: string;
+  #record: HandleRecord | undefined;
+
+  constructor(mint: symbol, slot: GuardSlot, kind: string) {
+    if (mint !== MINT) {
+      throw new TypeError('A guard is created by the constructor of the value it guards');
+    }
+
+    this.slot = slot;
+    this.kind = kind;
+    this.#record = undefined;
+    Object.freeze(this);
+  }
+
+  static attach(handle: GuardHandle, record: HandleRecord): void {
+    handle.#record = record;
+  }
+
+  static recordOf(value: unknown): HandleRecord | undefined {
+    return typeof value === 'object' && value !== null && #record in value
+      ? value.#record
+      : undefined;
+  }
+}
 
 const SLOT_ORDER: ReadonlyMap<GuardSlot, number> = new Map(
   GUARD_SLOTS.map((slot, index) => [slot, index])
@@ -156,14 +243,6 @@ export const BUILTIN_GUARD_KINDS: ReadonlySet<string> = new Set([
   'release',
   'budget',
 ]);
-
-/** Specs and handles of the package's own guards, which run first in their slot. */
-const builtinSpecs = new WeakSet<GuardSpec>();
-const builtinHandles = new WeakSet<Guard>();
-
-/** The group check of a built-in spec, and of each handle created from one. */
-const specGroups = new WeakMap<GuardSpec, GroupCheck>();
-const handleGroups = new WeakMap<Guard, GroupCheck>();
 
 /**
  * Define a guard: a slot, a kind and a function that creates one value's hooks.
@@ -203,7 +282,7 @@ export function defineGuard(
     );
   }
 
-  return makeSpec(slot, kind, create);
+  return makeSpec(slot, kind, create, false, undefined);
 }
 
 /**
@@ -219,29 +298,26 @@ export function defineBuiltinGuard(
   create: (handle: Guard) => GuardHooks,
   group?: GroupCheck
 ): GuardSpec {
-  const spec = makeSpec(slot, kind, create);
-  builtinSpecs.add(spec);
-
-  if (group !== undefined) {
-    specGroups.set(spec, group);
-  }
-
-  return spec;
+  return makeSpec(slot, kind, create, true, group);
 }
 
-function makeSpec(slot: GuardSlot, kind: string, create: (handle: Guard) => GuardHooks): GuardSpec {
+function makeSpec(
+  slot: GuardSlot,
+  kind: string,
+  create: (handle: Guard) => GuardHooks,
+  builtin: boolean,
+  group: GroupCheck | undefined
+): GuardSpec {
   if (typeof create !== 'function') {
     throw new TypeError('defineGuard: create must be a function that returns the guard hooks');
   }
 
-  const spec = Object.freeze({ slot, kind }) as unknown as GuardSpec;
-  creators.set(spec, create);
-  return spec;
+  return new GuardRecipe(MINT, slot, kind, { create, builtin, group }) as unknown as GuardSpec;
 }
 
 /** Whether `value` is a spec `defineGuard()` made. */
 export function isGuardSpec(value: unknown): value is GuardSpec {
-  return typeof value === 'object' && value !== null && creators.has(value as GuardSpec);
+  return typeof value === 'object' && value !== null && GuardRecipe.recordOf(value) !== undefined;
 }
 
 /**
@@ -260,7 +336,7 @@ export function requireSpecs(specs: unknown): readonly GuardSpec[] {
   for (const spec of specs as readonly unknown[]) {
     if (!isGuardSpec(spec)) {
       throw new TypeError(
-        hooksOf.has(spec as Guard)
+        GuardHandle.recordOf(spec) !== undefined
           ? 'SensitiveString: guards takes specs from defineGuard(), not a guard handle; ' +
               'a guard belongs to the value it was created for and its derivatives'
           : 'SensitiveString: every entry in guards must be a spec from defineGuard()'
@@ -289,20 +365,19 @@ export function createGuards(specs: unknown): readonly Guard[] {
   const guards: Guard[] = [];
 
   for (const spec of list) {
-    const create = creators.get(spec)!;
-    const handle = Object.freeze({ slot: spec.slot, kind: spec.kind }) as unknown as Guard;
-    hooksOf.set(handle, requireHooks(create(handle), spec.kind));
+    const { create, builtin, group } = GuardRecipe.recordOf(spec)!;
+    const handle = new GuardHandle(MINT, spec.slot, spec.kind);
+    const made = create(handle as unknown as Guard);
 
-    if (builtinSpecs.has(spec)) {
-      builtinHandles.add(handle);
-
-      const group = specGroups.get(spec);
-
-      if (group !== undefined) {
-        handleGroups.set(handle, group);
-      }
-    }
-    guards.push(handle);
+    // The package's own hooks are taken as they are: each is a fresh object
+    // nothing outside the package holds, so there is nobody to swap a hook,
+    // and the copy would be paid on every construction.
+    GuardHandle.attach(handle, {
+      hooks: builtin ? made : requireHooks(made, spec.kind),
+      builtin,
+      group,
+    });
+    guards.push(handle as unknown as Guard);
   }
 
   return Object.freeze(guards);
@@ -355,11 +430,18 @@ export const NO_RESOLVED_GUARDS: readonly ResolvedGuard[] = Object.freeze([]);
  */
 export function orderGuards(groups: readonly (readonly Guard[])[]): readonly ResolvedGuard[] {
   let resolved: ResolvedGuard[] | undefined;
+  let grouped = false;
 
   for (const group of groups) {
     for (const handle of group) {
-      const hooks = hooksOf.get(handle)!;
-      (resolved ??= []).push({ handle, hooks, group: undefined });
+      const record = GuardHandle.recordOf(handle)!;
+      grouped ||= record.group !== undefined;
+      (resolved ??= []).push({
+        handle,
+        hooks: record.hooks,
+        builtin: record.builtin,
+        group: undefined,
+      });
     }
   }
 
@@ -373,10 +455,10 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
   resolved.sort(
     (a, b) =>
       SLOT_ORDER.get(a.handle.slot)! - SLOT_ORDER.get(b.handle.slot)! ||
-      Number(!builtinHandles.has(a.handle)) - Number(!builtinHandles.has(b.handle))
+      Number(!a.builtin) - Number(!b.builtin)
   );
 
-  return Object.freeze(groupChecks(resolved));
+  return Object.freeze(grouped ? groupChecks(resolved) : resolved);
 }
 
 /**
@@ -384,31 +466,24 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
  * rest none, so the gate asks the kind once.
  */
 function groupChecks(resolved: ResolvedGuard[]): readonly ResolvedGuard[] {
-  let members: Map<string, Guard[]> | undefined;
+  const members = new Map<string, GuardHooks[]>();
 
-  for (const { handle } of resolved) {
-    if (handleGroups.has(handle)) {
-      members ??= new Map<string, Guard[]>();
+  for (const { handle, hooks } of resolved) {
+    if (GuardHandle.recordOf(handle)!.group !== undefined) {
       const list = members.get(handle.kind);
 
       if (list === undefined) {
-        members.set(handle.kind, [handle]);
+        members.set(handle.kind, [hooks]);
       } else {
-        list.push(handle);
+        list.push(hooks);
       }
     }
-  }
-
-  const found = members;
-
-  if (found === undefined) {
-    return resolved;
   }
 
   const seen = new Set<string>();
 
   return resolved.map((guard) => {
-    const group = handleGroups.get(guard.handle);
+    const { group } = GuardHandle.recordOf(guard.handle)!;
 
     if (group === undefined) {
       return guard;
@@ -419,7 +494,7 @@ function groupChecks(resolved: ResolvedGuard[]): readonly ResolvedGuard[] {
     }
 
     seen.add(guard.handle.kind);
-    const all = Object.freeze(found.get(guard.handle.kind)!);
+    const all = Object.freeze(members.get(guard.handle.kind)!);
 
     return {
       ...guard,
@@ -428,6 +503,39 @@ function groupChecks(resolved: ResolvedGuard[]): readonly ResolvedGuard[] {
       },
     };
   });
+}
+
+/** The bit of each slot in a value's slot set. */
+export const SLOT_BIT: Readonly<Record<GuardSlot, number>> = Object.freeze({
+  revoked: 1,
+  expired: 2,
+  environment: 4,
+  destination: 8,
+  release: 16,
+  custom: 32,
+  budget: 64,
+});
+
+/** Set when a value has a guard with a `commit()`. */
+export const HAS_COMMIT = 128;
+
+/**
+ * The slots a value has guards in, and whether any has a commit, as bits. The
+ * gate tests a bit before walking the list for a slot, so a guard costs only
+ * the slot it is in, and a value with none costs one comparison per slot.
+ */
+export function slotsOf(guards: readonly ResolvedGuard[]): number {
+  let slots = 0;
+
+  for (const { handle, hooks } of guards) {
+    slots |= SLOT_BIT[handle.slot];
+
+    if (hooks.commit !== undefined) {
+      slots |= HAS_COMMIT;
+    }
+  }
+
+  return slots;
 }
 
 /** Run the checks of one slot. */
@@ -468,7 +576,19 @@ export function commitGuards(
   }
 }
 
+/**
+ * The hooks of one of the package's own guards, which carry the guard's state
+ * beside them, or `undefined` for any other guard. Lets a built-in module reach
+ * a value's state through its handles without a `WeakMap` entry per value.
+ *
+ * @internal
+ */
+export function builtinHooksFor(guard: Guard): GuardHooks | undefined {
+  const record = GuardHandle.recordOf(guard);
+  return record?.builtin === true ? record.hooks : undefined;
+}
+
 /** The hooks of one guard, for `renewGuard()`. */
 export function hooksFor(guard: Guard): GuardHooks | undefined {
-  return hooksOf.get(guard);
+  return GuardHandle.recordOf(guard)?.hooks;
 }

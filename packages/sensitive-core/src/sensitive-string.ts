@@ -72,6 +72,7 @@ import {
   compileKinds,
   decodeGuards,
   encodeGuards,
+  kindsShape,
   shapeSpecs,
   type BoundPolicy,
   type CompiledKind,
@@ -82,6 +83,9 @@ import {
   BUDGET_ONLY,
   NO_RESOLVED_GUARDS,
   checkSlot,
+  HAS_COMMIT,
+  SLOT_BIT,
+  slotsOf,
   commitGuards,
   createGuards,
   hooksFor,
@@ -586,6 +590,9 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    */
   #guards: readonly ResolvedGuard[] = NO_RESOLVED_GUARDS;
 
+  /** The slots `#guards` has guards in, and whether any commits, from `slotsOf()`. */
+  #slots = 0;
+
   /**
    * Where this value's policies come from, and the class the package builds its
    * derivatives with. Taken from `new.target` at construction and never
@@ -719,12 +726,15 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     options: SensitiveStringOptions | undefined,
     klass: SensitivityClass
   ): readonly Guard[] {
-    const builtin = [
-      ...budgetSpecs(options),
-      ...environmentSpecs(options),
-      ...destinationSpecs(options),
-      ...releaseSpecs(options),
-    ];
+    const builtin: readonly GuardSpec[] =
+      options === undefined
+        ? []
+        : [
+            ...budgetSpecs(options),
+            ...environmentSpecs(options),
+            ...destinationSpecs(options),
+            ...releaseSpecs(options),
+          ];
     const given = options?.guards;
 
     // A caller's `guards` that is not an array is left for `createGuards` to
@@ -738,10 +748,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
             ? [...builtin, ...(given as readonly GuardSpec[])]
             : given;
 
+    const { kinds } = binding;
+
     return createGuards(
-      binding.kinds.size === 0
+      kinds.size === 0 || !kindsShape(kinds)
         ? specs
-        : shapeSpecs(binding.kinds, specs, binding.policyFor(klass) as BoundPolicy, klass)
+        : shapeSpecs(kinds, specs, binding.policyFor(klass) as BoundPolicy, klass)
     );
   }
 
@@ -840,6 +852,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #adopt(states: readonly SensitiveStringState[], guards?: readonly ResolvedGuard[]): void {
     this.#states = states;
     this.#guards = guards ?? orderGuards(states.map((state) => state.guards));
+    this.#slots = slotsOf(this.#guards);
   }
 
   /**
@@ -1058,7 +1071,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // store has no effect of its own, so no check sees a different answer.
     const effectiveCtx = ctx ?? getCurrentRevealContext();
     const guards = this.#guards;
-    const guarded = guards.length !== 0;
+    const slots = this.#slots;
     const guardCtx = effectiveCtx ?? undefined;
 
     // Ahead of the deadline, because when both refuse, the revocation is the
@@ -1077,7 +1090,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
-    if (guarded) {
+    if (slots & SLOT_BIT.revoked) {
       checkSlot(guards, 'revoked', access, guardCtx, this.label);
     }
 
@@ -1088,7 +1101,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       throw new ExpiredSensitiveValueError(new Date(expired), new Date(), this.label);
     }
 
-    if (guarded) {
+    if (slots & SLOT_BIT.expired) {
       checkSlot(guards, 'expired', access, guardCtx, this.label);
     }
 
@@ -1099,7 +1112,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // too. Rule R2 names `equals()` as a read for the purposes of expiry,
     // revocation and restrictions alike: a value that may not be read in this
     // region must not still be able to answer whether a guess matches it here.
-    if (guarded) {
+    if (slots & SLOT_BIT.environment) {
       checkSlot(guards, 'environment', access, guardCtx, this.label);
     }
 
@@ -1110,7 +1123,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // checks exposing reads only: `equals()` sends the value nowhere, and every
     // other access hands plaintext out of the library, hashing and a worker
     // handoff included.
-    if (guarded) {
+    if (slots & SLOT_BIT.destination) {
       checkSlot(guards, 'destination', access, guardCtx, this.label);
     }
 
@@ -1118,8 +1131,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // question: not where the bytes may go, but whether the recipient has
     // been checked yet. The `releasedBy` guard, which refuses exposing reads
     // only, runs first in the slot.
-    if (guarded) {
+    if (slots & SLOT_BIT.release) {
       checkSlot(guards, 'release', access, guardCtx, this.label);
+    }
+
+    if (slots & SLOT_BIT.custom) {
       checkSlot(guards, 'custom', access, guardCtx, this.label);
     }
 
@@ -1129,7 +1145,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // of a value's at once. A comparison is not charged and so is not refused
     // by a spent budget either; it reads the value without disclosing it, and
     // it is the operation the library wants used in place of a reveal.
-    if (guarded) {
+    if (slots & SLOT_BIT.budget) {
       checkSlot(guards, 'budget', access, guardCtx, this.label);
     }
 
@@ -1145,7 +1161,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       // is counted, charged, and recorded is what actually reached the caller.
       // The two callers record what they materialized, after this returns and
       // after the decryption a sealed value still has to do.
-      if (guarded) {
+      if (slots & HAS_COMMIT) {
         commitGuards(guards, access, BEFORE_BUDGET);
       }
 
@@ -1155,14 +1171,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       for (const state of this.#states) {
         state.reveals++;
       }
-    } else if (guarded) {
+    } else if (slots & HAS_COMMIT) {
       commitGuards(guards, access, BEFORE_BUDGET);
     }
 
     // The built-in budget is charged first within its slot, as it is checked
     // first. A commit is not expected to throw; one that does fails the access
     // with every commit before it already made.
-    if (guarded) {
+    if (slots & HAS_COMMIT) {
       commitGuards(guards, access, BUDGET_ONLY);
     }
 

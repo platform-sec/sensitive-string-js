@@ -189,6 +189,29 @@ afterEach(() => {
 });
 
 describe('defineGuard', () => {
+  it('mints no spec or handle through the constructor an instance exposes', () => {
+    const spec = defineGuard('custom', 'mintable', () => ({ check() {} }));
+    const value = new SensitiveString(CANARY, 'sensitive', 'mint', { guards: [spec] });
+    const handle = guardsOf(value)[0]!.guard;
+    type Ctor = new (...args: unknown[]) => unknown;
+    const SpecClass = (spec as object).constructor as Ctor;
+    const HandleClass = (handle as object).constructor as Ctor;
+
+    // The module's own token is a symbol nobody outside it holds; a lookalike
+    // is refused.
+    expect(() => new SpecClass(Symbol('guard'), 'budget', 'budget', {})).toThrow(TypeError);
+    expect(() => new HandleClass(Symbol('guard'), 'budget', 'budget')).toThrow(TypeError);
+
+    // An object on the spec's prototype is not a spec.
+    const forged = Object.assign(Object.create(Object.getPrototypeOf(spec) as object) as object, {
+      slot: 'custom',
+      kind: 'forged',
+    });
+    expect(
+      () => new SensitiveString(CANARY, 'sensitive', 'mint', { guards: [forged as never] })
+    ).toThrow('every entry in guards must be a spec from defineGuard()');
+  });
+
   it('names the slots in gate order', () => {
     expect(GUARD_SLOTS).toEqual([
       'revoked',

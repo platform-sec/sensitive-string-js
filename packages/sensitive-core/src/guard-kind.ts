@@ -92,6 +92,28 @@ export interface CompiledKind {
   readonly shape: GuardKind['shape'];
   readonly encode: GuardKind['encode'];
   readonly decode: GuardKind['decode'];
+  /** A package kind whose `shape()` returns the specs it is given, so it need not be asked. */
+  readonly passive: boolean;
+}
+
+/**
+ * The `shape()` of a package kind that adds nothing and takes nothing away.
+ * A class of such kinds alone skips shaping, which a value with no guards
+ * would otherwise pay for on every construction.
+ *
+ * @internal
+ */
+export const keepSpecs: GuardKind['shape'] = (specs) => specs;
+
+/** Whether any of these kinds has a `shape()` that must be asked. */
+export function kindsShape(kinds: ReadonlyMap<string, CompiledKind>): boolean {
+  for (const kind of kinds.values()) {
+    if (!kind.passive) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -247,6 +269,7 @@ function compileKind(candidate: unknown): CompiledKind {
     shape: (specs, policy, klass) => Reflect.apply(shapeHook, candidate, [specs, policy, klass]),
     encode: (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
     decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
+    passive: builtinKinds.has(candidate) && shapeHook === keepSpecs,
   } satisfies CompiledKind);
 }
 
@@ -364,6 +387,10 @@ export function shapeSpecs(
   const shaped = new Map<string, readonly GuardSpec[]>();
 
   for (const kind of kinds.values()) {
+    if (kind.passive) {
+      continue;
+    }
+
     const mine = specs.filter((spec) => spec.kind === kind.kind);
     shaped.set(kind.kind, requireOwnSpecs(kind.shape(mine, policy, klass), kind.kind, 'shape'));
   }

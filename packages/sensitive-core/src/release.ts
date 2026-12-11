@@ -1,7 +1,7 @@
 import type { SensitiveStringOptions } from './types.js';
 import { GuardRefusal } from './errors.js';
 import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
-import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
+import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
 
 /**
  * A reveal that waits on a verification.
@@ -147,7 +147,7 @@ export const releaseKind: GuardKind = defineBuiltinKind({
   kind: 'release',
   fields: [],
   policyFields: [],
-  shape: (specs) => specs,
+  shape: keepSpecs,
   encode: () => 'drop',
   decode: () => [],
 });

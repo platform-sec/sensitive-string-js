@@ -6,7 +6,7 @@ import type {
 } from './types.js';
 import { GuardRefusal, SensitiveStringError } from './errors.js';
 import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
-import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
+import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
 import { getGlobalSingleton } from './global-state.js';
 
 /**
@@ -831,7 +831,7 @@ export const environmentKind: GuardKind = defineBuiltinKind({
   kind: 'environment',
   fields: ['restrictions'],
   policyFields: [],
-  shape: (specs) => specs,
+  shape: keepSpecs,
   encode: (guards, to, label) => {
     const sets = guards.flatMap((guard) => setsOf.get(guard) ?? []);
 

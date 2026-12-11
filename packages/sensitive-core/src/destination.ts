@@ -6,7 +6,7 @@ import type {
 } from './types.js';
 import { GuardRefusal } from './errors.js';
 import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
-import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
+import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
 
 /**
  * Destination binding: a value says where it may go, and the gate checks the
@@ -572,7 +572,7 @@ export const destinationKind: GuardKind = defineBuiltinKind({
   kind: 'destination',
   fields: ['destinations'],
   policyFields: [],
-  shape: (specs) => specs,
+  shape: keepSpecs,
   encode: (guards) => ({
     destinations: serializeDestinations(guards.flatMap((guard) => bindingsOf.get(guard) ?? [])),
   }),
