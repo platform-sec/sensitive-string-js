@@ -225,6 +225,29 @@ describe('defineGuard', () => {
     ).toThrow('every entry in guards must be a spec from defineGuard()');
   });
 
+  it("gives a handle's or a spec's holder no way to its hooks through the class", () => {
+    const spec = defineGuard('custom', 'reachable', () => ({ check() {}, commit() {} }));
+    const value = new SensitiveString(CANARY, 'sensitive', 'reach', { guards: [spec] });
+    value.revoke('pinned');
+    const handles = guardsOf(value).map(({ guard }) => guard as object);
+
+    // The revocation guard and the caller's: a built-in handle and another.
+    expect(handles).toHaveLength(2);
+
+    for (const holder of [spec as object, ...handles]) {
+      const prototype = Object.getPrototypeOf(holder) as object;
+      const cls = prototype.constructor;
+
+      // A static member of the class would be public, and the class is one
+      // property read from the holder: nothing beyond what every class has.
+      expect(Reflect.ownKeys(cls).sort()).toEqual(['length', 'name', 'prototype']);
+      expect(Reflect.ownKeys(prototype).sort()).toEqual(['constructor', 'kind', 'slot']);
+      expect(Reflect.ownKeys(holder)).toEqual([]);
+    }
+
+    expect(() => value.reveal(undefined)).toThrow(RevokedSensitiveValueError);
+  });
+
   it('names the slots in gate order', () => {
     expect(GUARD_SLOTS).toEqual([
       'revoked',

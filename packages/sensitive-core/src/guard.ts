@@ -176,6 +176,11 @@ export const HAS_COMMIT = 128;
  */
 const MINT = Symbol('guard');
 
+// Assigned by the class's static block: the only reads of its private fields.
+let recordOf: (value: unknown) => SpecRecord | undefined;
+let specSlotOf: (spec: GuardRecipe) => GuardSlot;
+let specKindOf: (spec: GuardRecipe) => string;
+
 /**
  * A spec. The record is a private field rather than a `WeakMap` entry: a value
  * with an option set makes a spec on every construction, and a `WeakMap` with
@@ -206,18 +211,14 @@ class GuardRecipe {
     return this.#kind;
   }
 
-  static recordOf(value: unknown): SpecRecord | undefined {
-    return typeof value === 'object' && value !== null && #record in value
-      ? value.#record
-      : undefined;
-  }
-
-  static slotOf(spec: GuardRecipe): GuardSlot {
-    return spec.#slot;
-  }
-
-  static kindOf(spec: GuardRecipe): string {
-    return spec.#kind;
+  // The private reads are module functions assigned here rather than static
+  // methods: a static method is public, and a spec's constructor is one
+  // `Object.getPrototypeOf()` away from whoever holds the spec.
+  static {
+    recordOf = (value) =>
+      typeof value === 'object' && value !== null && #record in value ? value.#record : undefined;
+    specSlotOf = (spec) => spec.#slot;
+    specKindOf = (spec) => spec.#kind;
   }
 }
 
@@ -228,8 +229,17 @@ class GuardRecipe {
  * @internal
  */
 export function specKind(spec: GuardSpec): string {
-  return GuardRecipe.kindOf(spec as unknown as GuardRecipe);
+  return specKindOf(spec as unknown as GuardRecipe);
 }
+
+// Assigned by the class's static block: the only reads of its private fields.
+let handleKindOf: (handle: GuardHandle) => string;
+let attachHooks: (handle: GuardHandle, hooks: GuardHooks) => void;
+let isHandle: (value: unknown) => value is GuardHandle;
+let hooksOfHandle: (handle: GuardHandle) => GuardHooks;
+let bitOf: (handle: GuardHandle) => number;
+let isBuiltin: (handle: GuardHandle) => boolean;
+let groupOf: (handle: GuardHandle) => GroupCheck | undefined;
 
 /**
  * A handle. Its hooks sit in a private field that only this module reads, so
@@ -279,32 +289,20 @@ class GuardHandle {
     return this.#kind;
   }
 
-  static kindOf(handle: GuardHandle): string {
-    return handle.#kind;
-  }
-
-  static attach(handle: GuardHandle, hooks: GuardHooks): void {
-    handle.#hooks = hooks;
-  }
-
-  static is(value: unknown): value is GuardHandle {
-    return typeof value === 'object' && value !== null && #hooks in value;
-  }
-
-  static hooks(handle: GuardHandle): GuardHooks {
-    return handle.#hooks!;
-  }
-
-  static bit(handle: GuardHandle): number {
-    return handle.#bit;
-  }
-
-  static builtin(handle: GuardHandle): boolean {
-    return handle.#builtin;
-  }
-
-  static group(handle: GuardHandle): GroupCheck | undefined {
-    return handle.#group;
+  // Module functions, not static methods, for the reason the spec's are: a
+  // handle comes out of `guardsOf()`, and a static method on its class would
+  // hand its holder the hooks, and with `attach` the means to replace them.
+  static {
+    handleKindOf = (handle) => handle.#kind;
+    attachHooks = (handle, hooks) => {
+      handle.#hooks = hooks;
+    };
+    isHandle = (value): value is GuardHandle =>
+      typeof value === 'object' && value !== null && #hooks in value;
+    hooksOfHandle = (handle) => handle.#hooks!;
+    bitOf = (handle) => handle.#bit;
+    isBuiltin = (handle) => handle.#builtin;
+    groupOf = (handle) => handle.#group;
   }
 }
 
@@ -314,7 +312,7 @@ class GuardHandle {
  * @internal
  */
 export function guardKind(guard: Guard): string {
-  return GuardHandle.kindOf(handleOf(guard));
+  return handleKindOf(handleOf(guard));
 }
 
 /** A handle as this module holds it; every `Guard` is one. */
@@ -411,7 +409,7 @@ function makeSpec(
 
 /** Whether `value` is a spec `defineGuard()` made. */
 export function isGuardSpec(value: unknown): value is GuardSpec {
-  return typeof value === 'object' && value !== null && GuardRecipe.recordOf(value) !== undefined;
+  return typeof value === 'object' && value !== null && recordOf(value) !== undefined;
 }
 
 /**
@@ -430,7 +428,7 @@ export function requireSpecs(specs: unknown): readonly GuardSpec[] {
   for (const spec of specs as readonly unknown[]) {
     if (!isGuardSpec(spec)) {
       throw new TypeError(
-        GuardHandle.is(spec)
+        isHandle(spec)
           ? 'SensitiveString: guards takes specs from defineGuard(), not a guard handle; ' +
               'a guard belongs to the value it was created for and its derivatives'
           : 'SensitiveString: every entry in guards must be a spec from defineGuard()'
@@ -479,9 +477,9 @@ export function createGuards(
 
 function createGuard(spec: GuardSpec, context: BuiltinContext): Guard {
   const recipe = spec as unknown as GuardRecipe;
-  const { create, builtin, group } = GuardRecipe.recordOf(recipe)!;
-  const kind = GuardRecipe.kindOf(recipe);
-  const handle = new GuardHandle(MINT, GuardRecipe.slotOf(recipe), kind, builtin, group);
+  const { create, builtin, group } = recordOf(recipe)!;
+  const kind = specKindOf(recipe);
+  const handle = new GuardHandle(MINT, specSlotOf(recipe), kind, builtin, group);
 
   // Only the package's own are told about the value: a caller's guard gets
   // its handle, and never the policy object, which it could change.
@@ -492,7 +490,7 @@ function createGuard(spec: GuardSpec, context: BuiltinContext): Guard {
   // The package's own hooks are taken as they are: each is a fresh object
   // nothing outside the package holds, so there is nobody to swap a hook,
   // and the copy would be paid on every construction.
-  GuardHandle.attach(handle, builtin ? made : requireHooks(made, kind));
+  attachHooks(handle, builtin ? made : requireHooks(made, kind));
   return handle as unknown as Guard;
 }
 
@@ -555,10 +553,7 @@ function compareGuards(a: Guard, b: Guard): number {
   const left = handleOf(a);
   const right = handleOf(b);
 
-  return (
-    GuardHandle.bit(left) - GuardHandle.bit(right) ||
-    Number(!GuardHandle.builtin(left)) - Number(!GuardHandle.builtin(right))
-  );
+  return bitOf(left) - bitOf(right) || Number(!isBuiltin(left)) - Number(!isBuiltin(right));
 }
 
 /**
@@ -596,13 +591,13 @@ export function runsOf(guards: readonly Guard[]): readonly (GroupRun | undefined
 
   for (let index = 0; index < guards.length; index++) {
     const handle = handleOf(guards[index]!);
-    const group = GuardHandle.group(handle);
+    const group = groupOf(handle);
 
     if (group === undefined) {
       continue;
     }
 
-    const kind = GuardHandle.kindOf(handle);
+    const kind = handleKindOf(handle);
     kinds ??= [];
     found ??= [];
     let at = kinds.indexOf(kind);
@@ -614,7 +609,7 @@ export function runsOf(guards: readonly Guard[]): readonly (GroupRun | undefined
       runs[index] = found[at];
     }
 
-    found[at]!.hooks.push(GuardHandle.hooks(handle));
+    found[at]!.hooks.push(hooksOfHandle(handle));
   }
 
   return runs;
@@ -630,9 +625,9 @@ export function slotsOf(guards: readonly Guard[]): number {
 
   for (const guard of guards) {
     const handle = handleOf(guard);
-    slots |= GuardHandle.bit(handle);
+    slots |= bitOf(handle);
 
-    if (GuardHandle.hooks(handle).commit !== undefined) {
+    if (hooksOfHandle(handle).commit !== undefined) {
       slots |= HAS_COMMIT;
     }
   }
@@ -658,8 +653,8 @@ export function checkGuards(
   for (let index = 0; index < guards.length; index++) {
     const handle = handleOf(guards[index]!);
 
-    if (GuardHandle.group(handle) === undefined) {
-      GuardHandle.hooks(handle).check(access, ctx, label);
+    if (groupOf(handle) === undefined) {
+      hooksOfHandle(handle).check(access, ctx, label);
     } else {
       const run = runs?.[index];
       run?.group(run.hooks, access, ctx, label);
@@ -676,8 +671,8 @@ export function commitGuards(guards: readonly Guard[], access: GuardAccess, phas
   for (const guard of guards) {
     const handle = handleOf(guard);
 
-    if (GuardHandle.bit(handle) & phase) {
-      GuardHandle.hooks(handle).commit?.(access);
+    if (bitOf(handle) & phase) {
+      hooksOfHandle(handle).commit?.(access);
     }
   }
 }
@@ -690,10 +685,10 @@ export function commitGuards(guards: readonly Guard[], access: GuardAccess, phas
  * @internal
  */
 export function builtinHooksFor(guard: Guard): GuardHooks | undefined {
-  return GuardHandle.is(guard) && GuardHandle.builtin(guard) ? GuardHandle.hooks(guard) : undefined;
+  return isHandle(guard) && isBuiltin(guard) ? hooksOfHandle(guard) : undefined;
 }
 
 /** The hooks of one guard, for `renewGuard()`. */
 export function hooksFor(guard: Guard): GuardHooks | undefined {
-  return GuardHandle.is(guard) ? GuardHandle.hooks(guard) : undefined;
+  return isHandle(guard) ? hooksOfHandle(guard) : undefined;
 }
