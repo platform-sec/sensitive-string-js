@@ -216,9 +216,10 @@ interface SealingGlobals {
 /**
  * The one ring and configuration every physical copy of core shares.
  *
- * Exported for `sensitive-string.ts`, which reads `config` on the construction
- * path: one property chain rather than a call through an accessor, which is
- * what a process that never seals anything pays for the feature.
+ * Exported for `sealed-storage.ts`, which reads `config` on the construction
+ * path of a class bound with it: one property chain rather than a call through
+ * an accessor, which is what a process that never seals anything pays for the
+ * feature.
  *
  * @internal
  */

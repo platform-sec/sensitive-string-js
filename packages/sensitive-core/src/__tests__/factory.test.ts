@@ -14,6 +14,7 @@ import {
   createSensitive,
   registerPolicy,
   resetPolicies,
+  sealedStorage,
   type Sensitive as SensitiveType,
   SensitiveString,
   templateFor,
@@ -308,7 +309,10 @@ describe('createSensitive', () => {
     });
 
     it('builds a derivative, a static and a rebuilt copy under the bound class', () => {
-      const Bound = createSensitive({ policies: { sensitive: policy('sensitive', 'BOUND') } });
+      const Bound = createSensitive({
+        policies: { sensitive: policy('sensitive', 'BOUND') },
+        storage: sealedStorage,
+      });
       const value = new Bound(CANARY, 'sensitive');
 
       const built = [

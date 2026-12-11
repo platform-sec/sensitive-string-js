@@ -30,6 +30,8 @@ import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
 import { compileObservers } from './observer.js';
 import { devInfo, devModeObserver, type DevInfo } from './dev-mode.js';
 import { memoryHygieneObserver } from './hygiene.js';
+import { isSealed, sealedStorage } from './sealed-storage.js';
+import { compileStorage } from './storage.js';
 import { redactionObserver } from './redaction-observer.js';
 import { isExhausted, revealsRemaining } from './reveal-budget.js';
 import { isRevoked, revocationReason, revoke, revokedAt } from './revocation.js';
@@ -69,11 +71,13 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     // Development mode, the redaction observers and memory hygiene, each read
     // live at every event, so `setDevMode()`, `observeRedactions()` and
     // `setMemoryHygiene()` reach this class's values as they always have. The
-    // hygiene observer is last because it may freeze the value.
+    // hygiene observer is last because it may freeze the value. Sealed storage
+    // reads `setSealing()` at each construction the same way.
     bindClass(
       this,
       Object.freeze({
         ...REGISTRY_POLICIES,
+        storage: compileStorage(sealedStorage, 'SensitiveString'),
         ...compileObservers(
           [devModeObserver, redactionObserver, memoryHygieneObserver],
           'SensitiveString'
@@ -98,6 +102,25 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
    */
   get __devInfo(): DevInfo | undefined {
     return devInfo(this);
+  }
+
+  /**
+   * Function form, for a class from `createSensitive()` given `sealedStorage`:
+   * `isSealed(value)`.
+   *
+   * Whether this value is held as ciphertext rather than as a string.
+   *
+   * Decided once, at construction, from the `sealed` option or the process
+   * default, and never afterwards. A derivative reports `true` when any value
+   * it was built from does.
+   *
+   * `false` in a process that never configured sealing, and `false` on a value
+   * whose `sealed: true` fell back because sealing was unavailable and `strict`
+   * was off. There is no state in which this reports `true` for a value holding
+   * a plaintext string.
+   */
+  get isSealed(): boolean {
+    return isSealed(this);
   }
 
   /**

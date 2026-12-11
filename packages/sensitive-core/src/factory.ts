@@ -25,6 +25,7 @@ import {
 } from './guard-kind.js';
 import { registerLibraryFile } from './library-files.js';
 import { compileObservers, type CompiledObservers, type ValueObserver } from './observer.js';
+import { compileStorage, type StorageHooks, type ValueStorage } from './storage.js';
 import { defaultPolicyFor, validateRedactFunction } from './policy.js';
 import { bindClass, Sensitive, type BoundClass, type PolicySource } from './sensitive-string.js';
 import { SENSITIVITY_PRECEDENCE, type SensitivityClass, type SensitivityPolicy } from './types.js';
@@ -58,6 +59,15 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
    */
   readonly observers?: readonly ValueObserver[];
   /**
+   * How the class may store a value: `sealedStorage`, which `SensitiveString`
+   * has, holds a value as ciphertext when it is constructed with
+   * `{ sealed: true }`, or when `setSealing({ sealByDefault: true })` is on and
+   * it names no `sealed` option, and makes `fromBuffer()` work. Without it
+   * every value is a string, and `{ sealed: true }` and `fromBuffer()` are
+   * refused rather than given one.
+   */
+  readonly storage?: ValueStorage;
+  /**
    * Receives the bound class and returns a subclass of it, which the factory
    * binds to the same policies and returns instead. How a class adds members,
    * or a constructor of its own: the package never runs that constructor for a
@@ -72,8 +82,8 @@ export interface CreateSensitiveOptions<R extends BoundClass = typeof Sensitive>
  * @throws TypeError For a policy keyed under a class it does not name, an
  *   unknown class, a policy field no kind reads, two kinds that claim one name or
  *   field, a kind that claims a field the class reads, an observer the package
- *   did not make or one given twice, or an `extend` that does not return a
- *   subclass of its argument.
+ *   did not make or one given twice, a storage the package did not make, or an
+ *   `extend` that does not return a subclass of its argument.
  * @throws Error For a `redact` that returns the value it was given.
  */
 export function createSensitive(options?: CreateSensitiveOptions): typeof Sensitive;
@@ -86,7 +96,8 @@ export function createSensitive<R extends BoundClass>(
   const binding = freezePolicies(
     options.policies ?? {},
     compileKinds(options.kinds),
-    compileObservers(options.observers, 'createSensitive')
+    compileObservers(options.observers, 'createSensitive'),
+    compileStorage(options.storage, 'createSensitive')
   );
 
   // A class expression extending a generic class loses the generic construct
@@ -127,7 +138,8 @@ const SensitiveBase = Sensitive;
 function freezePolicies(
   given: Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>>,
   kinds: ReadonlyMap<string, CompiledKind>,
-  observers: CompiledObservers
+  observers: CompiledObservers,
+  storage: StorageHooks | undefined
 ): PolicySource {
   if (given === null || typeof given !== 'object') {
     throw new TypeError('createSensitive: policies must be an object keyed by sensitivity class');
@@ -179,6 +191,7 @@ function freezePolicies(
     classes: () => [...policies.keys()],
     kinds,
     refuseUnknownFields: true,
+    storage,
     ...observers,
   });
 }

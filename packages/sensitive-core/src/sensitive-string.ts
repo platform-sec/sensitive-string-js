@@ -28,14 +28,7 @@ import {
 import { environmentKind, environmentSpec } from './environment.js';
 import { destinationKind, destinationSpec } from './destination.js';
 import { releaseKind, releaseSpec } from './release.js';
-import {
-  additionalData,
-  openBox,
-  sealBytes,
-  sealing,
-  SealingUnavailableError,
-  utf8CodeUnits,
-} from './sealing.js';
+import { PLAIN, SEAL_REQUIRED, type SealedBox, type StorageHooks } from './storage.js';
 import { ClearedSensitiveValueError } from './errors.js';
 import { registerLibraryFile } from './library-files.js';
 import { NO_OBSERVERS, type CompiledObservers } from './observer.js';
@@ -137,7 +130,7 @@ function redactionReadsValue(policy: SensitivityPolicy): boolean {
     return policy.redact(REDACTION_PROBE_A) !== policy.redact(REDACTION_PROBE_B);
   } catch {
     // A broken redactor renders as the class marker anyway, through the
-    // fallback in `#sealFromBytes`. Nothing here needs the plaintext.
+    // fallback in `#keepSealed`. Nothing here needs the plaintext.
     return false;
   }
 }
@@ -247,6 +240,11 @@ export interface PolicySource extends CompiledObservers {
    * constraint the receiver would drop without a word.
    */
   readonly refuseUnknownFields: boolean;
+  /**
+   * How the class seals a value, or `undefined` for a class that stores every
+   * value as a string (`storage.ts`).
+   */
+  readonly storage: StorageHooks | undefined;
 }
 
 /** A class the package may build values with. */
@@ -277,6 +275,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
     revocationKind,
   ]),
   refuseUnknownFields: true,
+  storage: undefined,
   ...NO_OBSERVERS,
 });
 
@@ -496,6 +495,14 @@ export let readExposed: (
 export let livePolicyOf: (value: Sensitive<SensitivityClass>) => SensitivityPolicy;
 
 /**
+ * Whether a value holds a box rather than a string, for `isSealed()` in
+ * `sealed-storage.ts`.
+ *
+ * @internal
+ */
+export let sealedOf: (value: Sensitive<SensitivityClass>) => boolean;
+
+/**
  * Secure wrapper for sensitive string data.
  *
  * Features:
@@ -530,27 +537,15 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   #value: string | undefined;
 
   /**
-   * The value as AES-256-GCM ciphertext, when this instance is sealed.
+   * The value's ciphertext, when this instance is sealed, from the storage its
+   * class was bound with (`storage.ts`). This class never sees the cipher.
    *
-   * `generation || iv || ciphertext || tag`, one `Buffer`, 32 bytes of
-   * overhead. Its bytes are external to the V8 heap, so a heap snapshot does
-   * not record them, and it can be zeroed, which a string can never be.
-   *
-   * Everything that reads it goes through `#open()`, which is reachable only
-   * from inside the gate.
+   * Everything that decrypts it goes through `#open()`, which is reachable only
+   * from inside the gate. Its `length` answers the `'safe'` length read, which
+   * needs no authorization: decrypting for it would put a plaintext string in
+   * the heap for a question that is documented as not sensitive.
    */
-  #box: Buffer | undefined;
-
-  /**
-   * The value's length in UTF-16 code units, captured at construction, for a
-   * sealed instance only.
-   *
-   * `length` is a `'safe'` read: it needs no authorization, and answering it by
-   * decrypting would put a plaintext string in the heap for a question that is
-   * documented as not sensitive. Meaningless while `#box` is `undefined`, where
-   * the string answers for itself.
-   */
-  #sealedLength = 0;
+  #box: SealedBox | undefined;
 
   /**
    * State inherited from the values this instance was derived from. Multiple
@@ -684,9 +679,22 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // Last in the constructor, so a value that fails to seal fails after every
     // other check has passed rather than in place of one. `#derived` does its
     // own sealing after the early return above, because a derivative takes its
-    // storage from its sources rather than from the process default.
-    if (options?.sealed ?? sealing.config.sealByDefault) {
-      this.#seal(value, options?.sealed === true && sealing.config.strict);
+    // storage from its sources rather than from the class's storage.
+    const storage = this.#binding.storage;
+
+    if (storage !== undefined) {
+      const mode = storage.mode(options?.sealed);
+
+      if (mode !== PLAIN) {
+        this.#seal(storage, value, mode === SEAL_REQUIRED);
+      }
+    } else if (options?.sealed === true) {
+      // A class that cannot seal refuses the request rather than holding the
+      // string the caller asked it not to.
+      throw new TypeError(
+        'Sensitive: this class cannot seal a value; give createSensitive() ' +
+          '{ storage: sealedStorage } to construct one with { sealed: true }'
+      );
     }
   }
 
@@ -764,36 +772,26 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    *
    * `required` decides only what happens when sealing is unavailable. Each call
    * site works it out for itself, because the two have different reasons: the
-   * constructor asks whether the caller named `sealed: true` and whether
-   * `strict` is on, and `#derived` always requires it, because a derivative
+   * constructor takes it from the storage's `mode`, which asks whether the
+   * caller named `sealed: true` and whether `strict` is on, and `#derived`
+   * always requires it, because a derivative
    * that fell back to a plaintext string is the R2 bypass the propagation
    * exists to close. `strict` is a preference about a caller's request; it has
    * no say over a rule.
    */
-  #seal(value: string, required: boolean): void {
-    const bytes = Buffer.from(value, 'utf8');
+  #seal(storage: StorageHooks, value: string, required: boolean): void {
+    // The storage falls back to `undefined` when the process cannot seal and
+    // the seal is not required, and the value stays a string.
+    const box = storage.sealString(value, this.klass, this.label, required);
 
-    try {
-      this.#sealFromBytes(bytes, value.length, value);
-    } catch (error) {
-      if (error instanceof SealingUnavailableError && !required) {
-        // The value stays a string. Not silent: `isSealed` reports false, which
-        // is the same answer it gives in a process that never configured
-        // sealing, and `strict` defaults to true precisely so a caller who
-        // asked by name is refused instead.
-        return;
-      }
-
-      throw error;
-    } finally {
-      bytes.fill(0);
+    if (box !== undefined) {
+      this.#keepSealed(box, value);
     }
   }
 
   /**
-   * Seal from bytes that already exist, which is the path `fromBuffer` needs.
-   *
-   * The caller owns `bytes` and zeroes them; this reads them and nothing else.
+   * Hold a box the storage has sealed, capture the rendering, and drop the
+   * string.
    *
    * `rendered` is what the class policy is asked to redact. It is the live
    * value on the constructor path. On the `fromBuffer` path there is no live
@@ -801,20 +799,19 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * depend on its argument and the decoded plaintext when it does; `fromBuffer`
    * decides which, because only it knows what that decision costs.
    */
-  #sealFromBytes(bytes: Buffer, codeUnits: number, rendered: string): void {
+  #keepSealed(box: SealedBox, rendered: string): void {
     // The rendering is captured rather than computed later, and this is the one
     // place in the library where a rendering outlives the value it came from.
     // Deterministic redaction reads the raw value, so a policy that HMACs it
     // would otherwise force a decrypt on every log line, and computing the tag
     // after the value was sealed would be worse still.
     //
-    // The seal goes first, and before anything is written. `sealBytes` can refuse, and
-    // `#seal` may then fall back to leaving this a plaintext value; an instance
-    // that took that path has to be indistinguishable from one that never asked
-    // to be sealed, which it would not be if it were already carrying a frozen
-    // rendering.
-    const box = sealBytes(bytes, additionalData(this.klass, this.label), this.label);
-
+    // The seal has already happened, before anything is written here. Sealing
+    // can refuse, and `#seal` may then fall back to leaving this a plaintext
+    // value; an instance that took that path has to be indistinguishable from
+    // one that never asked to be sealed, which it would not be if it were
+    // already carrying a frozen rendering.
+    //
     // A custom redact that throws must not undo the seal, for the reason
     // `clear()` gives for the same fallback: refusing to protect a secret
     // because its renderer is broken is the wrong way to fail.
@@ -825,7 +822,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     this.#box = box;
-    this.#sealedLength = codeUnits;
     this.#value = undefined;
   }
 
@@ -838,7 +834,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * steps.
    */
   #open(): Buffer {
-    return openBox(this.#box!, additionalData(this.klass, this.label), this.label);
+    return this.#box!.open(this.klass, this.label);
   }
 
   /**
@@ -928,7 +924,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         // has none to give: decrypting for a log line would put a plaintext
         // string in the heap on every logged object, which is the thing sealing
         // exists to avoid. Every safe caller in this class answers a sealed
-        // value from `#redaction` or `#sealedLength` instead, so reaching here
+        // value from `#redaction` or the box's `length` instead, so reaching here
         // is a bug in this file rather than a caller error, and throwing is
         // what turns "somebody added a fourth safe reader" into a test failure
         // instead of a silent per-call decrypt.
@@ -1161,10 +1157,18 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // Placed here, in the one construction-side point every deriving method
     // routes through, so a method added later cannot forget it.
     if (sources.some((source) => source.#box !== undefined)) {
+      // Every source has this binding, and a value is sealed only through its
+      // binding's storage, so a sealed source means the storage is there.
+      const storage = first.#binding.storage;
+
+      if (storage === undefined) {
+        throw new Error('internal: a sealed source of a class that cannot seal');
+      }
+
       // Required, not merely requested: `strict` is off in some processes, and
       // a derivative that quietly became a plaintext instance of a sealed
       // value's contents is exactly the bypass this block exists to close.
-      derived.#seal(value, true);
+      derived.#seal(storage, value, true);
     }
 
     const only = sources.length === 1 ? sources[0] : undefined;
@@ -1257,6 +1261,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     policyOf = (value) => Object.freeze({ ...value.policy });
     readExposed = (value, ctx, details) => value.#readRawValue('expose', ctx, details);
     livePolicyOf = (value) => value.policy;
+    sealedOf = (value) => value.#box !== undefined;
   }
 
   /**
@@ -1494,22 +1499,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * Whether this value is held as ciphertext rather than as a string.
-   *
-   * Decided once, at construction, from the `sealed` option or the process
-   * default, and never afterwards. A derivative reports `true` when any value
-   * it was built from does.
-   *
-   * `false` in a process that never configured sealing, and `false` on a value
-   * whose `sealed: true` fell back because sealing was unavailable and `strict`
-   * was off. There is no state in which this reports `true` for a value holding
-   * a plaintext string.
-   */
-  get isSealed(): boolean {
-    return this.#box !== undefined;
-  }
-
-  /**
    * The checks a renewal runs before its plan: the ones that refuse whatever
    * the plan would be. Shared by `renewGuard()` and `renewOwned()`, so a
    * guard's renewal cannot skip what the deadline's own renewal is held to.
@@ -1655,7 +1644,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // makes to this method. The bytes are actually overwritten, so a dump taken
     // afterwards holds neither the value nor anything that could become it,
     // which is what turns `clear()` from best-effort into an erase.
-    this.#box?.fill(0);
+    this.#box?.erase();
     this.#box = undefined;
     this.#value = '';
 
@@ -1834,7 +1823,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * a subclass could override, for the reason `#clearedFlag` is private.
    */
   #rawLength(): number {
-    return this.#box !== undefined ? this.#sealedLength : this.#readRawValue('safe').length;
+    const box = this.#box;
+    return box !== undefined ? box.length : this.#readRawValue('safe').length;
   }
 
   /**
@@ -2033,7 +2023,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @param klass - The sensitivity classification.
    * @param label - Optional label for audit and compliance.
    * @param options - Shared options, as on the constructor.
-   * @throws TypeError If `bytes` is not a Buffer, if it is not valid UTF-8, or if `options.sealed` is false.
+   * @throws TypeError If `bytes` is not a Buffer, if it is not valid UTF-8, if `options.sealed` is false, or if the class cannot seal (a class from `createSensitive()` not given `{ storage: sealedStorage }`).
    * @throws SealingUnavailableError If this process cannot seal.
    *
    * @example
@@ -2062,13 +2052,23 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
+    const bound = resolveBinding(this);
+    const storage = bound.binding.storage;
+
+    if (storage === undefined) {
+      throw new TypeError(
+        'SensitiveString.fromBuffer: this class cannot seal a value; give createSensitive() ' +
+          '{ storage: sealedStorage }'
+      );
+    }
+
     // Before construction, so a rejected buffer leaves no instance behind, and
     // a walk rather than a decode: `new TextDecoder('utf-8', { fatal: true })`
     // would validate by producing exactly the plaintext string this method
     // exists to avoid. Invalid sequences have to be refused rather than
     // replaced, because U+FFFD substitution changes both the value a later
     // reveal returns and the length reported for it.
-    const codeUnits = utf8CodeUnits(bytes);
+    const codeUnits = storage.measure(bytes);
 
     // A sealed value's redacted rendering is captured at construction, and there
     // is no live value here to capture it from. A policy whose rendering ignores
@@ -2081,7 +2081,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // process pays one permanent plaintext copy in process memory for the
     // rendering it asked for. Documented above, and it is the one case where
     // this method cannot keep its whole promise.
-    const bound = resolveBinding(this);
     const rendered = redactionReadsValue(bound.binding.policyFor(klass))
       ? bytes.toString('utf8')
       : '';
@@ -2097,7 +2096,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         bound.cls
       ) as Sensitive<C>;
 
-      instance.#sealFromBytes(bytes, codeUnits, rendered);
+      instance.#keepSealed(
+        storage.sealBytes(bytes, codeUnits, instance.klass, instance.label),
+        rendered
+      );
       return instance;
     } finally {
       bytes.fill(0);

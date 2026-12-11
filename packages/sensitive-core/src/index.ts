@@ -86,6 +86,10 @@ export { devModeObserver } from './dev-mode.js';
 export { redactionObserver } from './redaction-observer.js';
 export { memoryHygieneObserver } from './hygiene.js';
 export type { ValueObserver } from './observer.js';
+// What a class from createSensitive() is given as `storage` to hold a value as
+// ciphertext and to build one with fromBuffer(), as SensitiveString can.
+export { sealedStorage } from './sealed-storage.js';
+export type { ValueStorage } from './storage.js';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from './errors.js';

@@ -2683,6 +2683,23 @@ package makes an observer, because one is told the plaintext of every reveal, an
 refuses anything else. `__devInfo` is a member of `SensitiveString`; for another class its function
 form, `devInfo(value)`, is meant for an entry point of its own and is not exported from the root.
 
+Sealing is a storage a class is bound with, in the same way. `SensitiveString` has it. A class from
+`createSensitive()` seals only when given `storage: sealedStorage`, and then follows
+`setSealing()` as `SensitiveString` does:
+
+```typescript
+import { createSensitive, sealedStorage } from '@platform-sec/sensitive-string-core';
+
+const DbPassword = createSensitive({ storage: sealedStorage });
+const password = DbPassword.fromBuffer(bytes, 'credential', 'db_password');
+```
+
+Without it every value of the class is a string, `sealByDefault` does not apply, and
+`{ sealed: true }` and `fromBuffer()` throw rather than hand back a string the caller asked not to
+hold. A derivative of a sealed value is sealed whatever the default. Only the package makes a
+storage, because one is handed the plaintext of every value it seals. `isSealed` is a member of
+`SensitiveString`; its function form, `isSealed(value)`, is not exported from the root.
+
 A class from `createSensitive()` never reads the ambient context. Its values are read under the
 context each call passes and no other, so `withRevealContext()` does not reach them: no audit hook
 it installs is called and no policy sees it. `SensitiveString` fills a missing context from the

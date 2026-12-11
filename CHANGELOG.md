@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Sealing is a storage a class is bound with instead of a branch inside the base class.
+  `SensitiveString` is bound with it and behaves as before. A class from `createSensitive()` takes it
+  as `storage: sealedStorage` and follows `setSealing()` as `SensitiveString` does; without it every
+  value is a string, `{ sealed: true }` and `fromBuffer()` are refused rather than given one, and
+  `sealByDefault` does not apply. Only the package makes a storage, since one is handed the
+  plaintext of every value it seals. `isSealed` is a member of `SensitiveString` alone.
 - Development mode, the redaction observers and memory hygiene are observers of a class instead of
   checks inside the base class. `SensitiveString` is bound with all three and behaves as before. A
   class from `createSensitive()` takes them as `observers`, exported as `devModeObserver`,

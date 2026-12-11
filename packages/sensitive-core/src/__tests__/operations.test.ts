@@ -172,7 +172,6 @@ const BASE_MEMBERS = [
   'equals',
   'isCleared',
   'isEmpty',
-  'isSealed',
   'length',
   'policy',
   'reveal',
@@ -285,6 +284,7 @@ describe('the operations are functions, not members of the base', () => {
       'revocationReason',
       'revokedAt',
       '__devInfo',
+      'isSealed',
     ]);
     const own = Object.getOwnPropertyNames(SensitiveString.prototype).filter(
       (name) => !notOperations.has(name)

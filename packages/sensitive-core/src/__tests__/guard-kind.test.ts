@@ -15,6 +15,7 @@ import {
   createSensitive,
   defineGuard,
   guardsOf,
+  sealedStorage,
   SensitiveString,
   toWorkerPayload,
   UnknownWireFieldError,
@@ -270,7 +271,7 @@ describe('a factory given kinds', () => {
 
     it('shapes fromBuffer() and fromOptional() like the constructor', () => {
       const { kind, calls } = geoKind();
-      const Bound = createSensitive({ kinds: [kind] });
+      const Bound = createSensitive({ kinds: [kind], storage: sealedStorage });
 
       Bound.fromBuffer(Buffer.from(CANARY), 'sensitive', 'b', { guards: [fence('eu')] });
       Bound.fromOptional(CANARY, 'sensitive', 'o', { guards: [fence('eu')] });

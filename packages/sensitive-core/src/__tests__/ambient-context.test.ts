@@ -223,6 +223,7 @@ const NOT_GATED = new Set([
   'revokedAt',
   'clear',
   '__devInfo',
+  'isSealed',
 ]);
 
 afterEach(() => {
