@@ -75,12 +75,7 @@ import {
   serializeDestinations,
   type ResolvedDestination,
 } from './destination.js';
-import {
-  planRelease,
-  releaseInForce,
-  UnreleasedSensitiveValueError,
-  type ReleaseCell,
-} from './release.js';
+import { releaseKind, releaseSpecs } from './release.js';
 import { snapshotRegExp } from './regexp.js';
 import {
   additionalData,
@@ -92,8 +87,8 @@ import {
 } from './sealing.js';
 import { ClearedSensitiveValueError, hygiene, trackInstance } from './hygiene.js';
 import {
-  NO_KINDS,
   UnserializableGuardError,
+  compileKinds,
   decodeGuards,
   encodeGuards,
   shapeSpecs,
@@ -111,6 +106,7 @@ import {
   hooksFor,
   orderGuards,
   type Guard,
+  type GuardSpec,
   type GuardEntry,
   type GuardSlot,
   type ResolvedGuard,
@@ -263,11 +259,6 @@ interface SensitiveStringState {
    */
   readonly destinations: readonly ResolvedDestination[] | undefined;
   /**
-   * The verification this value waits on, or `undefined` when it waits on
-   * nothing. Mutated by the promise's settlement and by nothing else.
-   */
-  readonly release: ReleaseCell | undefined;
-  /**
    * When the value this state belongs to was destroyed, epoch milliseconds, or
    * `undefined` while it still exists.
    *
@@ -411,7 +402,7 @@ export const REGISTRY_POLICIES: PolicySource = Object.freeze({
   policyFor: (klass: SensitivityClass) => getPolicy(klass),
   hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
   classes: () => getRegisteredClasses(),
-  kinds: NO_KINDS,
+  kinds: compileKinds([releaseKind]),
   refuseUnknownFields: false,
 });
 
@@ -830,18 +821,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       revocation: planRevocation(options, label),
       restrictions: planRestrictions(options),
       destinations: planDestinations(options),
-      release: planRelease(options),
       clearedAt: undefined,
-      guards: createGuards(
-        this.#binding.kinds.size === 0
-          ? options?.guards
-          : shapeSpecs(
-              this.#binding.kinds,
-              options?.guards,
-              this.#binding.policyFor(klass) as BoundPolicy,
-              klass
-            )
-      ),
+      guards: Sensitive.#createGuards(this.#binding, options, klass),
     };
 
     this.#own = state;
@@ -854,6 +835,36 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     if (options?.sealed ?? sealing.config.sealByDefault) {
       this.#seal(value, options?.sealed === true && sealing.config.strict);
     }
+  }
+
+  /**
+   * A new value's guards: the specs today's options stand for, ahead of the
+   * caller's own, then each of the class's kinds shaping its share.
+   */
+  static #createGuards(
+    binding: PolicySource,
+    options: SensitiveStringOptions | undefined,
+    klass: SensitivityClass
+  ): readonly Guard[] {
+    const builtin = releaseSpecs(options);
+    const given = options?.guards;
+
+    // A caller's `guards` that is not an array is left for `createGuards` to
+    // refuse with its own message rather than failing inside a spread.
+    const specs =
+      builtin.length === 0
+        ? given
+        : given === undefined
+          ? builtin
+          : Array.isArray(given)
+            ? [...builtin, ...(given as readonly GuardSpec[])]
+            : given;
+
+    return createGuards(
+      binding.kinds.size === 0
+        ? specs
+        : shapeSpecs(binding.kinds, specs, binding.policyFor(klass) as BoundPolicy, klass)
+    );
   }
 
   /**
@@ -1245,23 +1256,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     // After the destination, because it is the destination's own second
     // question: not where the bytes may go, but whether the recipient has
-    // been checked yet. Exposing reads only, for the reason the destination
-    // check is: a comparison sends the value nowhere. A walk over `#states`
-    // rather than a flattened view, since a value that waits on nothing is
-    // the common case and the walk is one field read per state.
-    if (access === 'expose') {
-      const unreleased = releaseInForce(this.#states);
-
-      if (unreleased !== undefined) {
-        throw new UnreleasedSensitiveValueError(
-          unreleased.status === 'pending' ? 'pending' : 'refused',
-          this.label,
-          unreleased.detail,
-          unreleased.cause
-        );
-      }
-    }
-
+    // been checked yet. The `releasedBy` guard, which refuses exposing reads
+    // only, runs first in the slot.
     if (guarded) {
       checkSlot(guards, 'release', access, guardCtx, this.label);
       checkSlot(guards, 'custom', access, guardCtx, this.label);

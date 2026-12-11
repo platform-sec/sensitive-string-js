@@ -121,13 +121,32 @@ const SLOT_ORDER: ReadonlyMap<GuardSlot, number> = new Map(
 const KIND = /^[a-z][a-z0-9-]*$/;
 
 /**
+ * The kinds of the package's own guards. `defineGuard()` refuses them, so a
+ * guard from elsewhere can neither pass for one of them nor be sent or rebuilt
+ * by the package's kind of that name.
+ */
+export const BUILTIN_GUARD_KINDS: ReadonlySet<string> = new Set([
+  'revocation',
+  'ttl',
+  'environment',
+  'destination',
+  'release',
+  'budget',
+]);
+
+/** Specs and handles of the package's own guards, which run first in their slot. */
+const builtinSpecs = new WeakSet<GuardSpec>();
+const builtinHandles = new WeakSet<Guard>();
+
+/**
  * Define a guard: a slot, a kind and a function that creates one value's hooks.
  *
  * `create` runs once for every value built from the spec, with that value's
  * handle, so a module can keep the value's state in a `WeakMap` keyed by it.
  *
  * @param slot - Where in the gate the guard runs.
- * @param kind - A stable, loggable name for this kind of guard, such as `ttl`.
+ * @param kind - A stable, loggable name for this kind of guard, such as `geo-fence`. The kinds
+ *   of the package's own guards are refused.
  * @param create - Builds the hooks for one value's guard.
  */
 export function defineGuard(
@@ -148,6 +167,36 @@ export function defineGuard(
     );
   }
 
+  if (BUILTIN_GUARD_KINDS.has(kind)) {
+    throw new TypeError(
+      `defineGuard: '${kind}' is the kind of one of the package's own guards; name yours ` +
+        'something else, such as "my-' +
+        kind +
+        '"'
+    );
+  }
+
+  return makeSpec(slot, kind, create);
+}
+
+/**
+ * `defineGuard()` for the package's own guards: a reserved kind, and a guard
+ * that runs ahead of every other in its slot, where the built-in check of the
+ * slot ran before the check became a guard.
+ *
+ * @internal
+ */
+export function defineBuiltinGuard(
+  slot: GuardSlot,
+  kind: string,
+  create: (handle: Guard) => GuardHooks
+): GuardSpec {
+  const spec = makeSpec(slot, kind, create);
+  builtinSpecs.add(spec);
+  return spec;
+}
+
+function makeSpec(slot: GuardSlot, kind: string, create: (handle: Guard) => GuardHooks): GuardSpec {
   if (typeof create !== 'function') {
     throw new TypeError('defineGuard: create must be a function that returns the guard hooks');
   }
@@ -163,27 +212,17 @@ export function isGuardSpec(value: unknown): value is GuardSpec {
 }
 
 /**
- * Create one value's guards from the specs its constructor was given.
- *
- * Refuses anything that is not a spec, a handle included: only derivation
- * adopts a guard that already exists, because a constructor that adopted a
- * handle would let whoever held it share the guard's budget with a value of
- * their own making.
+ * Check the list a caller passed as `guards`: an array of specs, and no handle.
+ * `undefined` is the empty list.
  */
-export function createGuards(specs: unknown): readonly Guard[] {
+export function requireSpecs(specs: unknown): readonly GuardSpec[] {
   if (specs === undefined) {
-    return NO_GUARDS;
+    return NO_GUARDS as unknown as readonly GuardSpec[];
   }
 
   if (!Array.isArray(specs)) {
     throw new TypeError('SensitiveString: guards must be an array of guard specs');
   }
-
-  if (specs.length === 0) {
-    return NO_GUARDS;
-  }
-
-  const guards: Guard[] = [];
 
   for (const spec of specs as readonly unknown[]) {
     if (!isGuardSpec(spec)) {
@@ -194,10 +233,36 @@ export function createGuards(specs: unknown): readonly Guard[] {
           : 'SensitiveString: every entry in guards must be a spec from defineGuard()'
       );
     }
+  }
 
+  return specs as readonly GuardSpec[];
+}
+
+/**
+ * Create one value's guards from the specs its constructor was given.
+ *
+ * Refuses anything that is not a spec, a handle included: only derivation
+ * adopts a guard that already exists, because a constructor that adopted a
+ * handle would let whoever held it share the guard's budget with a value of
+ * their own making.
+ */
+export function createGuards(specs: unknown): readonly Guard[] {
+  const list = requireSpecs(specs);
+
+  if (list.length === 0) {
+    return NO_GUARDS;
+  }
+
+  const guards: Guard[] = [];
+
+  for (const spec of list) {
     const create = creators.get(spec)!;
     const handle = Object.freeze({ slot: spec.slot, kind: spec.kind }) as unknown as Guard;
     hooksOf.set(handle, requireHooks(create(handle), spec.kind));
+
+    if (builtinSpecs.has(spec)) {
+      builtinHandles.add(handle);
+    }
     guards.push(handle);
   }
 
@@ -258,8 +323,14 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Res
     return NO_RESOLVED_GUARDS;
   }
 
-  // Stable, so guards within a slot keep the order the value adopted them in.
-  resolved.sort((a, b) => SLOT_ORDER.get(a.handle.slot)! - SLOT_ORDER.get(b.handle.slot)!);
+  // Stable, so guards within a slot keep the order the value adopted them in,
+  // except that the package's own run first, across every state: the built-in
+  // check of a slot ran ahead of its guards before it became one.
+  resolved.sort(
+    (a, b) =>
+      SLOT_ORDER.get(a.handle.slot)! - SLOT_ORDER.get(b.handle.slot)! ||
+      Number(!builtinHandles.has(a.handle)) - Number(!builtinHandles.has(b.handle))
+  );
   return Object.freeze(resolved);
 }
 

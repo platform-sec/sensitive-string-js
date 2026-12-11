@@ -1,5 +1,7 @@
 import type { SensitiveStringOptions } from './types.js';
 import { GuardRefusal } from './errors.js';
+import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
+import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
 
 /**
  * A reveal that waits on a verification.
@@ -77,38 +79,80 @@ export interface ReleaseCell {
   cause: unknown;
 }
 
-/** A state object that may carry a release cell. */
-export interface ReleaseHolder {
-  readonly release: ReleaseCell | undefined;
-}
-
 function describeType(value: unknown): string {
   return value === null ? 'null' : typeof value;
 }
 
 /**
- * Build the release cell for a newly constructed value, or `undefined` when
- * the value waits on nothing.
+ * The spec of the guard a value built with `releasedBy` gets: it refuses every
+ * exposing read until the verification resolves `true`, and for good once it
+ * resolves anything else or rejects. A comparison and a renewal pass, because
+ * neither sends the value anywhere.
  *
- * The option has to be a thenable. A plain boolean is refused rather than read
- * as an already-settled verification, because a caller who wrote
+ * The verification has to be a thenable. A plain boolean is refused rather than
+ * read as an already-settled verification, because a caller who wrote
  * `releasedBy: verified` where `verified` is the result rather than the
  * promise has a bug this would otherwise hide in both directions: `true`
  * releases a value nothing checked and `false` bricks one for no reason.
  *
- * Both handlers are attached here, so a rejected verification is consumed by
- * the cell and never surfaces as an unhandled rejection: the refusal is
- * reported where the value is read, which is where it matters.
+ * Each value built from the spec gets its own cell, and both handlers are
+ * attached when it does, so a rejected verification is consumed by the cell and
+ * never surfaces as an unhandled rejection: the refusal is reported where the
+ * value is read, which is where it matters.
+ *
+ * @throws TypeError If `verification` is not a thenable.
+ */
+export function releaseGuard(verification: PromiseLike<boolean>): GuardSpec {
+  requireThenable(verification);
+
+  return defineBuiltinGuard('release', 'release', (handle) => {
+    const cell = watch(verification);
+    cells.set(handle, cell);
+
+    return {
+      check(access, _ctx, label) {
+        if (access === 'expose' && cell.status !== 'released') {
+          throw new UnreleasedSensitiveValueError(
+            cell.status === 'pending' ? 'pending' : 'refused',
+            label,
+            cell.detail,
+            cell.cause
+          );
+        }
+      },
+    };
+  });
+}
+
+/** The cell of each release guard, by its handle. */
+const cells = new WeakMap<Guard, ReleaseCell>();
+
+/**
+ * The guard specs today's `releasedBy` option stands for.
  *
  * @throws TypeError If `releasedBy` is not a thenable.
  */
-export function planRelease(options: SensitiveStringOptions | undefined): ReleaseCell | undefined {
+export function releaseSpecs(options: SensitiveStringOptions | undefined): readonly GuardSpec[] {
   const verification = options?.releasedBy;
+  return verification === undefined ? [] : [releaseGuard(verification)];
+}
 
-  if (verification === undefined) {
-    return undefined;
-  }
+/**
+ * The release kind. A verification is a promise in this process and has no
+ * wire form, so the guard is dropped from a send: a value still waiting on it
+ * cannot be read to be sent, the gate refuses that first, and a released one is
+ * released. No fields, so a payload never rebuilds one.
+ */
+export const releaseKind: GuardKind = defineBuiltinKind({
+  kind: 'release',
+  fields: [],
+  policyFields: [],
+  shape: (specs) => specs,
+  encode: () => 'drop',
+  decode: () => [],
+});
 
+function requireThenable(verification: unknown): void {
   if (
     verification === null ||
     (typeof verification !== 'object' && typeof verification !== 'function') ||
@@ -119,12 +163,11 @@ export function planRelease(options: SensitiveStringOptions | undefined): Releas
         'Pass the verification itself, not its result.'
     );
   }
+}
 
+function watch(verification: PromiseLike<boolean>): ReleaseCell {
   const cell: ReleaseCell = { status: 'pending', detail: undefined, cause: undefined };
 
-  // `Promise.resolve` adopts a foreign thenable, so a handler runs at most
-  // once whatever the thenable does. The cell latches: the first settlement
-  // decides, and a status other than `pending` is never overwritten.
   Promise.resolve(verification).then(
     (answer) => {
       if (cell.status !== 'pending') {
@@ -155,23 +198,4 @@ export function planRelease(options: SensitiveStringOptions | undefined): Releas
   );
 
   return cell;
-}
-
-/**
- * The first release cell among these states that is not released, or
- * `undefined` when every value this one came from is readable.
- *
- * A pending cell is reported ahead of a refused one only by state order; both
- * refuse, and a value derived from a refused value cannot exist anyway.
- */
-export function releaseInForce(states: readonly ReleaseHolder[]): ReleaseCell | undefined {
-  for (const state of states) {
-    const cell = state.release;
-
-    if (cell !== undefined && cell.status !== 'released') {
-      return cell;
-    }
-  }
-
-  return undefined;
 }

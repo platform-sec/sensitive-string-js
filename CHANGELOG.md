@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Moved `releasedBy` out of the gate into a guard of the reserved `release` kind, with
+  `releaseGuard()` and `releaseKind` exported for a class from `createSensitive()`. A built-in guard
+  runs ahead of every other guard in its slot, across all of a derivative's sources, as the inline
+  check did. `defineGuard()` now refuses the six kinds the package's own constraints use, and
+  `createSensitive()` refuses a kind of one of those names that is not the package's.
+  `SensitiveString`'s behaviour is unchanged; `guardsOf()` now lists the guard.
+
 - Added guard kinds to core: `createSensitive({ kinds })` takes `GuardKind` objects that shape a
   new value's guards from the policy and give guards of their kind a wire form. `serialize()` and
   the worker handoff ask each kind once for all of a value's guards of it, before the value is read,

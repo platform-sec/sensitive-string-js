@@ -15,7 +15,13 @@
  */
 
 import { SensitiveStringError } from './errors.js';
-import { isGuardSpec, type Guard, type GuardSpec } from './guard.js';
+import {
+  BUILTIN_GUARD_KINDS,
+  isGuardSpec,
+  requireSpecs,
+  type Guard,
+  type GuardSpec,
+} from './guard.js';
 import type { SensitivityClass, SensitivityPolicy } from './types.js';
 
 /** Where an encoded guard is going: a `serialize()` result, or a worker handoff. */
@@ -128,6 +134,24 @@ export const NO_KINDS: ReadonlyMap<string, CompiledKind> = new Map();
 
 const KIND = /^[a-z][a-z0-9-]*$/;
 
+/** The package's own kind objects, the only ones allowed a reserved name. */
+const builtinKinds = new WeakSet<object>();
+
+/**
+ * Mark and freeze one of the package's own kinds.
+ *
+ * @internal
+ */
+export function defineBuiltinKind(kind: GuardKind): GuardKind {
+  const frozen = Object.freeze({
+    ...kind,
+    fields: Object.freeze([...kind.fields]),
+    policyFields: Object.freeze([...kind.policyFields]),
+  });
+  builtinKinds.add(frozen);
+  return frozen;
+}
+
 /**
  * Validate and freeze the kinds a class is given, refusing any two that would
  * claim one name, one wire field or one policy field, and any that claims a
@@ -173,6 +197,13 @@ function compileKind(candidate: unknown): CompiledKind {
     throw new TypeError(
       'createSensitive: a kind must be named by a lowercase slug such as "ttl", received ' +
         (typeof kind === 'string' ? JSON.stringify(kind) : typeof kind)
+    );
+  }
+
+  if (BUILTIN_GUARD_KINDS.has(kind) && !builtinKinds.has(candidate)) {
+    throw new TypeError(
+      `createSensitive: '${kind}' is the kind of one of the package's own guards; pass the ` +
+        "package's kind of that name, not one of your own"
     );
   }
 
@@ -265,30 +296,6 @@ export function requirePolicyFieldsClaimed(
       );
     }
   }
-}
-
-/**
- * Check a list a caller passed as guards, with the constructor's messages, so
- * a kind's `shape()` only ever sees specs.
- */
-export function requireSpecs(specs: unknown): readonly GuardSpec[] {
-  if (specs === undefined) {
-    return [];
-  }
-
-  if (!Array.isArray(specs)) {
-    throw new TypeError('SensitiveString: guards must be an array of guard specs');
-  }
-
-  for (const spec of specs as readonly unknown[]) {
-    if (!isGuardSpec(spec)) {
-      throw new TypeError(
-        'SensitiveString: every entry in guards must be a spec from defineGuard()'
-      );
-    }
-  }
-
-  return specs as readonly GuardSpec[];
 }
 
 /**

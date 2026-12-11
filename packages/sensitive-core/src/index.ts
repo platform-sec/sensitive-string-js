@@ -83,6 +83,9 @@ export type { CreateSensitiveOptions } from './factory.js';
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from './errors.js';
 export { defineGuard, GUARD_SLOTS } from './guard.js';
+// The package's own guards and their kinds, for a class from createSensitive().
+// SensitiveString builds them from today's options and needs neither.
+export { releaseGuard, releaseKind } from './release.js';
 export { UnserializableGuardError, UnknownWireFieldError } from './guard-kind.js';
 export type { GuardKind, GuardWireTarget, WireFields, BoundPolicy } from './guard-kind.js';
 export type {
