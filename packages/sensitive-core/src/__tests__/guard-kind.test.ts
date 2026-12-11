@@ -27,6 +27,7 @@ import {
   type RevealContext,
   type WireFields,
 } from '../index.js';
+import { concat, substring } from '../strings.js';
 
 const CANARY = 'LEAKED_SECRET_guard_kind_c41d07';
 
@@ -282,7 +283,7 @@ describe('a factory given kinds', () => {
       const Bound = createSensitive({ kinds: [kind] });
       const value = new Bound(CANARY, 'sensitive', 'v', { guards: [fence('eu')] });
 
-      const derived = value.substring(0, 4, inRegion('eu'));
+      const derived = substring(value, 0, 4, inRegion('eu'));
 
       expect(calls.shape).toHaveLength(1);
       expect(guardsOf(derived).map(({ guard }) => guard)).toEqual(
@@ -331,7 +332,7 @@ describe('a factory given kinds', () => {
       const Bound = createSensitive({ kinds: [kind] });
       const a = new Bound('a', 'sensitive', 'a', { guards: [fence('eu')] });
       const b = new Bound('b', 'sensitive', 'b', { guards: [fence('eu', 'us')] });
-      const joined = a.concat(b, inRegion('eu'));
+      const joined = concat(a, b, inRegion('eu'));
 
       const wire = joined.serialize(inRegion('eu'));
 

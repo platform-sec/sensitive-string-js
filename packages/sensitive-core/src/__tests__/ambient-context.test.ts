@@ -39,6 +39,12 @@ import {
 // has the facade's functions under these names.
 import { toWorkerPayload as toWorkerPayloadExplicit } from '../worker.js';
 import { unwrapSensitiveByPath as unwrapExplicit } from '../wrap.js';
+// The operations as functions of a value, which a class from createSensitive()
+// has in place of the members.
+import * as hashing from '../hashing.js';
+import * as masking from '../masking.js';
+import * as regex from '../regex.js';
+import * as strings from '../strings.js';
 
 const CANARY = 'LEAKED_SECRET_ambient_c41e07';
 
@@ -66,46 +72,138 @@ function recorder(): { seen: Seen; policy: SensitivityPolicy; context: RevealCon
   return { seen, policy, context };
 }
 
+type Call = (value: Value, ctx: RevealContext | undefined) => unknown;
+
+/** One call for both columns, for a member the base kept. */
+const both = (call: Call) => ({ facade: call, lite: call });
+
 /**
- * Every member of `Sensitive` that runs the gate, each called with the context
- * given. The facade overrides each of them; the test below checks this table
- * against the facade's prototype, so a member added there needs a row here.
+ * Every member of `SensitiveString` that runs the gate, each called with the
+ * context given, beside the same read on a value of a class from
+ * `createSensitive()`: the base's own member where the base kept one, and the
+ * operation's function form where the member moved out of the base. The test
+ * below checks this table against the facade's prototype, so a member added
+ * there needs a row here.
  */
-const GATED: Record<string, (value: Value, ctx: RevealContext | undefined) => unknown> = {
-  reveal: (v, c) => v.reveal(c),
-  revealBytes: (v, c) => v.revealBytes(c),
-  serialize: (v, c) => v.serialize(c),
-  equals: (v, c) => v.equals('other', c),
-  mask: (v, c) => v.mask({}, c),
-  hash: (v, c) => v.hash('sha256', {}, c),
-  hmac: (v, c) => v.hmac('sha256', 'k'.repeat(32), {}, c),
-  concat: (v, c) => v.concat('-tail', c),
-  map: (v, c) => v.map((s) => s, c),
-  reclassify: (v, c) => v.reclassify('credential', undefined, c),
-  substring: (v, c) => v.substring(0, 4, c),
-  slice: (v, c) => v.slice(0, 4, c),
-  trim: (v, c) => v.trim(c),
-  trimStart: (v, c) => v.trimStart(c),
-  trimEnd: (v, c) => v.trimEnd(c),
-  toLowerCase: (v, c) => v.toLowerCase(c),
-  toUpperCase: (v, c) => v.toUpperCase(c),
-  padStart: (v, c) => v.padStart(64, '*', c),
-  padEnd: (v, c) => v.padEnd(64, '*', c),
-  charAt: (v, c) => v.charAt(0, c),
-  at: (v, c) => v.at(0, c),
-  startsWith: (v, c) => v.startsWith('LEAKED', undefined, c),
-  endsWith: (v, c) => v.endsWith('07', undefined, c),
-  includes: (v, c) => v.includes('SECRET', undefined, c),
-  indexOf: (v, c) => v.indexOf('SECRET', undefined, c),
-  lastIndexOf: (v, c) => v.lastIndexOf('_', undefined, c),
-  test: (v, c) => v.test(/SECRET/, c),
-  search: (v, c) => v.search(/SECRET/, c),
-  match: (v, c) => v.match(/SECRET/, c),
-  matchGroups: (v, c) => v.matchGroups(/(?<word>SECRET)/, c),
-  matchAll: (v, c) => [...v.matchAll(/_/g, c)],
-  split: (v, c) => v.split('_', undefined, c),
-  replace: (v, c) => v.replace('SECRET', 'X', c),
-  replaceAll: (v, c) => v.replaceAll('_', '-', c),
+const GATED: Record<string, { readonly facade: Call; readonly lite: Call }> = {
+  reveal: both((v, c) => v.reveal(c)),
+  revealBytes: both((v, c) => v.revealBytes(c)),
+  serialize: both((v, c) => v.serialize(c)),
+  equals: both((v, c) => v.equals('other', c)),
+  mask: {
+    facade: (v, c) => (v as SensitiveString).mask({}, c),
+    lite: (v, c) => masking.mask(v, {}, c),
+  },
+  hash: {
+    facade: (v, c) => (v as SensitiveString).hash('sha256', {}, c),
+    lite: (v, c) => hashing.hash(v, 'sha256', {}, c),
+  },
+  hmac: {
+    facade: (v, c) => (v as SensitiveString).hmac('sha256', 'k'.repeat(32), {}, c),
+    lite: (v, c) => hashing.hmac(v, 'sha256', 'k'.repeat(32), {}, c),
+  },
+  concat: {
+    facade: (v, c) => (v as SensitiveString).concat('-tail', c),
+    lite: (v, c) => strings.concat(v, '-tail', c),
+  },
+  map: {
+    facade: (v, c) => (v as SensitiveString).map((s) => s, c),
+    lite: (v, c) => strings.map(v, (s) => s, c),
+  },
+  reclassify: {
+    facade: (v, c) => (v as SensitiveString).reclassify('credential', undefined, c),
+    lite: (v, c) => strings.reclassify(v, 'credential', undefined, c),
+  },
+  substring: {
+    facade: (v, c) => (v as SensitiveString).substring(0, 4, c),
+    lite: (v, c) => strings.substring(v, 0, 4, c),
+  },
+  slice: {
+    facade: (v, c) => (v as SensitiveString).slice(0, 4, c),
+    lite: (v, c) => strings.slice(v, 0, 4, c),
+  },
+  trim: { facade: (v, c) => (v as SensitiveString).trim(c), lite: (v, c) => strings.trim(v, c) },
+  trimStart: {
+    facade: (v, c) => (v as SensitiveString).trimStart(c),
+    lite: (v, c) => strings.trimStart(v, c),
+  },
+  trimEnd: {
+    facade: (v, c) => (v as SensitiveString).trimEnd(c),
+    lite: (v, c) => strings.trimEnd(v, c),
+  },
+  toLowerCase: {
+    facade: (v, c) => (v as SensitiveString).toLowerCase(c),
+    lite: (v, c) => strings.toLowerCase(v, c),
+  },
+  toUpperCase: {
+    facade: (v, c) => (v as SensitiveString).toUpperCase(c),
+    lite: (v, c) => strings.toUpperCase(v, c),
+  },
+  padStart: {
+    facade: (v, c) => (v as SensitiveString).padStart(64, '*', c),
+    lite: (v, c) => strings.padStart(v, 64, '*', c),
+  },
+  padEnd: {
+    facade: (v, c) => (v as SensitiveString).padEnd(64, '*', c),
+    lite: (v, c) => strings.padEnd(v, 64, '*', c),
+  },
+  charAt: {
+    facade: (v, c) => (v as SensitiveString).charAt(0, c),
+    lite: (v, c) => strings.charAt(v, 0, c),
+  },
+  at: { facade: (v, c) => (v as SensitiveString).at(0, c), lite: (v, c) => strings.at(v, 0, c) },
+  startsWith: {
+    facade: (v, c) => (v as SensitiveString).startsWith('LEAKED', undefined, c),
+    lite: (v, c) => strings.startsWith(v, 'LEAKED', undefined, c),
+  },
+  endsWith: {
+    facade: (v, c) => (v as SensitiveString).endsWith('07', undefined, c),
+    lite: (v, c) => strings.endsWith(v, '07', undefined, c),
+  },
+  includes: {
+    facade: (v, c) => (v as SensitiveString).includes('SECRET', undefined, c),
+    lite: (v, c) => strings.includes(v, 'SECRET', undefined, c),
+  },
+  indexOf: {
+    facade: (v, c) => (v as SensitiveString).indexOf('SECRET', undefined, c),
+    lite: (v, c) => strings.indexOf(v, 'SECRET', undefined, c),
+  },
+  lastIndexOf: {
+    facade: (v, c) => (v as SensitiveString).lastIndexOf('_', undefined, c),
+    lite: (v, c) => strings.lastIndexOf(v, '_', undefined, c),
+  },
+  test: {
+    facade: (v, c) => (v as SensitiveString).test(/SECRET/, c),
+    lite: (v, c) => regex.test(v, /SECRET/, c),
+  },
+  search: {
+    facade: (v, c) => (v as SensitiveString).search(/SECRET/, c),
+    lite: (v, c) => regex.search(v, /SECRET/, c),
+  },
+  match: {
+    facade: (v, c) => (v as SensitiveString).match(/SECRET/, c),
+    lite: (v, c) => regex.match(v, /SECRET/, c),
+  },
+  matchGroups: {
+    facade: (v, c) => (v as SensitiveString).matchGroups(/(?<word>SECRET)/, c),
+    lite: (v, c) => regex.matchGroups(v, /(?<word>SECRET)/, c),
+  },
+  matchAll: {
+    facade: (v, c) => [...(v as SensitiveString).matchAll(/_/g, c)],
+    lite: (v, c) => [...regex.matchAll(v, /_/g, c)],
+  },
+  split: {
+    facade: (v, c) => (v as SensitiveString).split('_', undefined, c),
+    lite: (v, c) => strings.split(v, '_', undefined, c),
+  },
+  replace: {
+    facade: (v, c) => (v as SensitiveString).replace('SECRET', 'X', c),
+    lite: (v, c) => strings.replace(v, 'SECRET', 'X', c),
+  },
+  replaceAll: {
+    facade: (v, c) => (v as SensitiveString).replaceAll('_', '-', c),
+    lite: (v, c) => strings.replaceAll(v, '_', '-', c),
+  },
 };
 
 /** Facade members that take no context, or one that is not the gate's. */
@@ -144,7 +242,7 @@ describe('SensitiveString fills a missing context from the ambient one', () => {
     registerPolicy(policy, { overwrite: true });
     const value = new SensitiveString(CANARY, 'sensitive', 'facade');
 
-    withRevealContext(context, () => GATED[name]!(value, undefined));
+    withRevealContext(context, () => GATED[name]!.facade(value, undefined));
 
     expect(seen.policy.length).toBeGreaterThan(0);
     expect(seen.policy.every((ctx) => ctx === context)).toBe(true);
@@ -158,7 +256,7 @@ describe('SensitiveString fills a missing context from the ambient one', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'facade');
     const given: RevealContext = { name: 'given' };
 
-    withRevealContext(context, () => GATED[name]!(value, given));
+    withRevealContext(context, () => GATED[name]!.facade(value, given));
 
     expect(seen.policy.length).toBeGreaterThan(0);
     expect(seen.policy.every((ctx) => ctx === given)).toBe(true);
@@ -197,7 +295,7 @@ describe('a class from createSensitive() reads only the context it is given', ()
     const Bound = bound(policy);
     const value = new Bound(CANARY, 'sensitive', 'lite');
 
-    withRevealContext(context, () => GATED[name]!(value, undefined));
+    withRevealContext(context, () => GATED[name]!.lite(value, undefined));
 
     expect(seen.policy.length).toBeGreaterThan(0);
     expect(seen.policy.every((ctx) => ctx === null)).toBe(true);

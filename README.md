@@ -2647,6 +2647,17 @@ String(key); // '[api-key]', whatever the registry says
 and `SensitiveString` itself, extends the base class `Sensitive`, whose gated members take the
 reveal context as a required argument. Pass `undefined` to state that there is none.
 
+The base keeps the reads every value needs: `reveal()`, `revealBytes()`, `serialize()`, `equals()`
+and `clear()`. The operations are members of `SensitiveString` alone: `mask()`, `hash()`, `hmac()`,
+`concat()`, `map()`, `reclassify()`, the string operations (`substring()`, `trim()`, `split()`,
+`replace()`, `includes()` and the rest) and the regex ones (`test()`, `search()`, `match()`,
+`matchGroups()`, `matchAll()`). For a class from `createSensitive()` each is a function of the value
+with the same arguments after it, the context required: `substring(value, start, end, ctx)`. Those
+functions go through the same gate, audit under the same operation names and return values of the
+value's own class. The package root does not export them, because names such as `test`, `map` and
+`trim` at a package root draw wrong auto-imports; they are meant to be imported from entry points of
+their own.
+
 A class from `createSensitive()` never reads the ambient context. Its values are read under the
 context each call passes and no other, so `withRevealContext()` does not reach them: no audit hook
 it installs is called and no policy sees it. `SensitiveString` fills a missing context from the

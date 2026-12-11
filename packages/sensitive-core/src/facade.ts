@@ -11,6 +11,11 @@
  * the root functions made for this class (`facade-functions.ts`) are the only
  * readers of the ambient store.
  *
+ * The operations are members here and nowhere else: the base carries none of
+ * them, and a class from `createSensitive()` calls them as functions of the
+ * value (`strings.ts`, `regex.ts`, `hashing.ts`, `masking.ts`). Each member
+ * here is that function called on this value with the context filled.
+ *
  * Bound in its own static block rather than by a call beside it, so the binding
  * is part of the class definition: importing the class is importing the binding,
  * and no bundler can drop one without the other. Values the package builds from
@@ -25,6 +30,10 @@ import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
 import { isExhausted, revealsRemaining } from './reveal-budget.js';
 import { isRevoked, revocationReason, revoke, revokedAt } from './revocation.js';
 import { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlRemaining } from './ttl.js';
+import * as hashing from './hashing.js';
+import * as masking from './masking.js';
+import * as regex from './regex.js';
+import * as strings from './strings.js';
 import type {
   HashAlgorithm,
   HashOptions,
@@ -283,162 +292,525 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
     return super.equals(other, orAmbient(ctx));
   }
 
-  override mask(options: MaskOptions = {}, ctx?: RevealContext): string {
-    return super.mask(options, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `mask(value, options, ctx)`.
+   *
+   * Returns a partially masked rendering of the value, for display.
+   *
+   * This is a partial reveal: it runs the same authorization and audit hooks as
+   * `reveal()`, and the audit record says `operation: 'mask'` so a log can tell
+   * the two apart. The result is a plain string and is not protected; it is
+   * meant for a support screen, a confirmation prompt, or a log line, not for
+   * further processing.
+   *
+   * The rendering must hide at least `minMasked` characters, which defaults to
+   * 4 for `sensitive` and 8 for `credential` and may only be raised. Positional
+   * masking clamps what it shows to satisfy the floor; a strategy that cannot
+   * reach it, including one applied to a value of the wrong shape, falls back
+   * to the class's full redaction. Counts are code points, and the length of
+   * the value is disclosed by construction.
+   *
+   * @param options - Positional bounds or a format strategy. Defaults to hiding everything.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   * @throws Error If the class policy sets `allowMask: false`, as `credential` does by default.
+   * @throws TypeError If an option has the wrong type or names an unknown strategy.
+   * @throws RangeError If a count is not a whole number, or `minMasked` is below the class floor.
+   *
+   * @example
+   * ```ts
+   * const key = new SensitiveString('sk_live_abc123xyz9', 'sensitive', 'api_key');
+   * key.mask({ showFirst: 2, showLast: 4 }); // 'sk************xyz9'
+   *
+   * const email = new SensitiveString('jane@example.com', 'sensitive', 'email');
+   * email.mask({ strategy: 'email' }); // 'j***@e******.com'
+   * ```
+   */
+  mask(options: MaskOptions = {}, ctx?: RevealContext): string {
+    return masking.mask(this, options, orAmbient(ctx));
   }
 
-  override hash(
+  /**
+   * Function form, for a class from `createSensitive()`: `hash(value, algorithm, options, ctx)`.
+   *
+   * A one-way digest of the value, as a protected value.
+   *
+   * For a lookup key, a deduplication key, or a correlation token: something
+   * derived from the value that can be stored or compared without storing the
+   * value. It is an exposure like any other, so it runs the class policy, fires
+   * the audit hook with `operation: 'hash'`, counts against a reveal budget,
+   * and refuses on an expired or revoked value.
+   *
+   * ⚠️ This is not password hashing. The digest is fast to compute, which is
+   * the one property a stored password must not have: a wordlist runs through
+   * SHA-256 at billions of guesses a second, and a salt does not slow that down
+   * for the attacker who has the salt, which is everyone holding the record.
+   * Use `hashForStorage` from `@platform-sec/sensitive-string-kdf`.
+   *
+   * The result is always `credential`, whatever the source class was, because a
+   * digest of a value an attacker can guess is a copy of that value behind a
+   * lookup table, and one that correlates the same subject across every system
+   * that stores it. It carries the deadline, the reveal budget and the
+   * revocation of the value it came from, for the same reason.
+   *
+   * @param algorithm - One of sha256, sha384, sha512, sha3-256, sha3-512.
+   * @param options - Salt and digest encoding.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   * @throws Error If the class policy sets `advisory.allowHash: false`, or the algorithm is broken or unavailable in this Node build.
+   * @throws TypeError If the algorithm, encoding, salt or options object has the wrong type.
+   * @throws RangeError If the salt is empty.
+   *
+   * @example
+   * ```ts
+   * const token = new SensitiveString(raw, 'credential', 'session_token');
+   * const lookupKey = token.hash('sha256');            // SensitiveString<'credential'>
+   * await db.sessions.findUnique({ where: { tokenHash: lookupKey.reveal() } });
+   * ```
+   */
+  hash(
     algorithm: HashAlgorithm,
     options: HashOptions = {},
     ctx?: RevealContext
   ): SensitiveString<'credential'> {
-    return super.hash(algorithm, options, orAmbient(ctx)) as SensitiveString<'credential'>;
+    return hashing.hash(this, algorithm, options, orAmbient(ctx)) as SensitiveString<'credential'>;
   }
 
-  override hmac(
+  /**
+   * Function form, for a class from `createSensitive()`: `hmac(value, algorithm, key, options, ctx)`.
+   *
+   * A keyed one-way digest of the value, as a protected value.
+   *
+   * The version of `hash()` to reach for when the value is something an
+   * attacker can enumerate: an email address, a phone number, a card number, a
+   * six-digit code. A salt stops precomputation and nothing else, because the
+   * salt sits beside the digest in the same record; a key that the attacker
+   * does not have is what makes the digest unanswerable, and it is also what
+   * stops the same subject being correlated across two systems that both
+   * store one.
+   *
+   * The key may itself be protected, and then it is read through its own gate:
+   * its policy, its audit hook, its budget and its revocation all apply, and
+   * the result carries the constraints of the value and the key both. Using a
+   * value as a key reads it.
+   *
+   * @param algorithm - One of sha256, sha384, sha512, sha3-256, sha3-512.
+   * @param key - At least 16 bytes. 32 bytes from `randomBytes` or a secrets manager is the recommendation.
+   * @param options - Digest encoding.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   * @throws Error If the class policy sets `advisory.allowHash: false`, or the algorithm is broken or unavailable in this Node build.
+   * @throws TypeError If the algorithm, encoding, key or options object has the wrong type, or a salt is supplied.
+   * @throws RangeError If the key is shorter than 16 bytes.
+   *
+   * @example
+   * ```ts
+   * const email = new SensitiveString('jane@example.com', 'sensitive', 'email');
+   * const pseudonym = email.hmac('sha256', process.env.CORRELATION_KEY!);
+   * ```
+   */
+  hmac(
     algorithm: HashAlgorithm,
     key: string | Uint8Array | Sensitive<SensitivityClass>,
     options: HmacOptions = {},
     ctx?: RevealContext
   ): SensitiveString<'credential'> {
-    return super.hmac(algorithm, key, options, orAmbient(ctx)) as SensitiveString<'credential'>;
+    return hashing.hmac(
+      this,
+      algorithm,
+      key,
+      options,
+      orAmbient(ctx)
+    ) as SensitiveString<'credential'>;
   }
 
-  override concat<D extends SensitivityClass>(
+  /**
+   * Function form, for a class from `createSensitive()`: `concat(value, other, ctx)`.
+   *
+   * Concatenate with another string or SensitiveString.
+   *
+   * Inherits the most restrictive sensitivity class.
+   * Labels are combined with '/' separator.
+   *
+   * @param other - The value to append.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  concat<D extends SensitivityClass>(
     other: string | Sensitive<D>,
     ctx?: RevealContext
   ): SensitiveString<SensitivityClass> {
-    return super.concat<D>(other, orAmbient(ctx)) as SensitiveString<SensitivityClass>;
+    return strings.concat(this, other, orAmbient(ctx)) as SensitiveString<SensitivityClass>;
   }
 
-  override map(fn: (value: string) => string, ctx?: RevealContext): SensitiveString<C> {
-    return super.map(fn, orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `map(value, fn, ctx)`.
+   *
+   * Map over the raw value, producing a new SensitiveString.
+   * The transformation function receives the raw value.
+   *
+   * @param fn - Transformation function
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   * @returns A new SensitiveString with the transformed value, preserving class and label
+   * @throws If policy checking fails (e.g., context required but not provided).
+   */
+  map(fn: (value: string) => string, ctx?: RevealContext): SensitiveString<C> {
+    return strings.map(this, fn, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override reclassify<D extends SensitivityClass>(
+  /**
+   * Function form, for a class from `createSensitive()`: `reclassify(value, newKlass, newLabel, ctx)`.
+   *
+   * Reclassify this value with a different sensitivity class and/or label.
+   * Creates a new SensitiveString with the same value but different class/label.
+   *
+   * @param newKlass - The new sensitivity class
+   * @param newLabel - Optional new label (if undefined, preserves existing label)
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   * @returns A new SensitiveString with the new class
+   * @throws If policy checking fails (e.g., context required but not provided).
+   *
+   * @remarks
+   * Use with caution - this bypasses the automatic class escalation logic.
+   */
+  reclassify<D extends SensitivityClass>(
     newKlass: D,
     newLabel?: string,
     ctx?: RevealContext
   ): SensitiveString<D> {
-    return super.reclassify<D>(newKlass, newLabel, orAmbient(ctx)) as SensitiveString<D>;
+    return strings.reclassify(this, newKlass, newLabel, orAmbient(ctx)) as SensitiveString<D>;
   }
 
-  override substring(start: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.substring(start, end, orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `substring(value, start, end, ctx)`.
+   *
+   * Create a substring, preserving sensitivity class and label.
+   *
+   * @param start - Start index.
+   * @param end - Optional end index.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   * @throws If policy checking fails (e.g., context required but not provided).
+   */
+  substring(start: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
+    return strings.substring(this, start, end, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override slice(start?: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.slice(start, end, orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `slice(value, start, end, ctx)`.
+   *
+   * Extract a section of the value, preserving sensitivity and label.
+   *
+   * @param start - Zero-based start index. Negative indices count from the end.
+   * @param end - Optional exclusive end index.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  slice(start?: number, end?: number, ctx?: RevealContext): SensitiveString<C> {
+    return strings.slice(this, start, end, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override trim(ctx?: RevealContext): SensitiveString<C> {
-    return super.trim(orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `trim(value, ctx)`.
+   *
+   * Remove whitespace from both ends, preserving sensitivity and label.
+   *
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  trim(ctx?: RevealContext): SensitiveString<C> {
+    return strings.trim(this, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override trimStart(ctx?: RevealContext): SensitiveString<C> {
-    return super.trimStart(orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `trimStart(value, ctx)`.
+   *
+   * Remove leading whitespace, preserving sensitivity and label.
+   *
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  trimStart(ctx?: RevealContext): SensitiveString<C> {
+    return strings.trimStart(this, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override trimEnd(ctx?: RevealContext): SensitiveString<C> {
-    return super.trimEnd(orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `trimEnd(value, ctx)`.
+   *
+   * Remove trailing whitespace, preserving sensitivity and label.
+   *
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  trimEnd(ctx?: RevealContext): SensitiveString<C> {
+    return strings.trimEnd(this, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override toLowerCase(ctx?: RevealContext): SensitiveString<C> {
-    return super.toLowerCase(orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `toLowerCase(value, ctx)`.
+   *
+   * Convert the value to lowercase, preserving sensitivity and label.
+   *
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  toLowerCase(ctx?: RevealContext): SensitiveString<C> {
+    return strings.toLowerCase(this, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override toUpperCase(ctx?: RevealContext): SensitiveString<C> {
-    return super.toUpperCase(orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `toUpperCase(value, ctx)`.
+   *
+   * Convert the value to uppercase, preserving sensitivity and label.
+   *
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  toUpperCase(ctx?: RevealContext): SensitiveString<C> {
+    return strings.toUpperCase(this, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override padStart(
-    targetLength: number,
-    padString?: string,
-    ctx?: RevealContext
-  ): SensitiveString<C> {
-    return super.padStart(targetLength, padString, orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `padStart(value, targetLength, padString, ctx)`.
+   *
+   * Pad the start of the value to a target length.
+   *
+   * @param targetLength - Desired result length.
+   * @param padString - String used for padding.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  padStart(targetLength: number, padString?: string, ctx?: RevealContext): SensitiveString<C> {
+    return strings.padStart(this, targetLength, padString, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override padEnd(
-    targetLength: number,
-    padString?: string,
-    ctx?: RevealContext
-  ): SensitiveString<C> {
-    return super.padEnd(targetLength, padString, orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `padEnd(value, targetLength, padString, ctx)`.
+   *
+   * Pad the end of the value to a target length.
+   *
+   * @param targetLength - Desired result length.
+   * @param padString - String used for padding.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  padEnd(targetLength: number, padString?: string, ctx?: RevealContext): SensitiveString<C> {
+    return strings.padEnd(this, targetLength, padString, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override charAt(index: number, ctx?: RevealContext): SensitiveString<C> {
-    return super.charAt(index, orAmbient(ctx)) as SensitiveString<C>;
+  /**
+   * Function form, for a class from `createSensitive()`: `charAt(value, index, ctx)`.
+   *
+   * Return the character at an index as a protected value.
+   *
+   * An out-of-range index returns a protected empty string, matching String.charAt().
+   *
+   * @param index - Zero-based character index.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  charAt(index: number, ctx?: RevealContext): SensitiveString<C> {
+    return strings.charAt(this, index, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override at(index: number, ctx?: RevealContext): SensitiveString<C> | undefined {
-    return super.at(index, orAmbient(ctx)) as SensitiveString<C> | undefined;
+  /**
+   * Function form, for a class from `createSensitive()`: `at(value, index, ctx)`.
+   *
+   * Return the character at an index as a protected value.
+   *
+   * @param index - Character index. Negative indices count from the end.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  at(index: number, ctx?: RevealContext): SensitiveString<C> | undefined {
+    return strings.at(this, index, orAmbient(ctx)) as SensitiveString<C> | undefined;
   }
 
-  override startsWith(searchString: string, position?: number, ctx?: RevealContext): boolean {
-    return super.startsWith(searchString, position, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `startsWith(value, searchString, position, ctx)`.
+   *
+   * Test whether the value begins with a string.
+   *
+   * Partial queries are disabled for credentials by default because their
+   * results can be used as a character-by-character oracle.
+   *
+   * @param searchString - Prefix to find.
+   * @param position - Position at which to begin searching.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  startsWith(searchString: string, position?: number, ctx?: RevealContext): boolean {
+    return strings.startsWith(this, searchString, position, orAmbient(ctx));
   }
 
-  override endsWith(searchString: string, endPosition?: number, ctx?: RevealContext): boolean {
-    return super.endsWith(searchString, endPosition, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `endsWith(value, searchString, endPosition, ctx)`.
+   *
+   * Test whether the value ends with a string.
+   *
+   * @param searchString - Suffix to find.
+   * @param endPosition - End position to use for the search.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  endsWith(searchString: string, endPosition?: number, ctx?: RevealContext): boolean {
+    return strings.endsWith(this, searchString, endPosition, orAmbient(ctx));
   }
 
-  override includes(searchString: string, position?: number, ctx?: RevealContext): boolean {
-    return super.includes(searchString, position, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `includes(value, searchString, position, ctx)`.
+   *
+   * Test whether the value contains a string.
+   *
+   * @param searchString - String to find.
+   * @param position - Position at which to begin searching.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  includes(searchString: string, position?: number, ctx?: RevealContext): boolean {
+    return strings.includes(this, searchString, position, orAmbient(ctx));
   }
 
-  override indexOf(searchString: string, position?: number, ctx?: RevealContext): number {
-    return super.indexOf(searchString, position, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `indexOf(value, searchString, position, ctx)`.
+   *
+   * Find the first index of a string in the value.
+   *
+   * @param searchString - String to find.
+   * @param position - Position at which to begin searching.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  indexOf(searchString: string, position?: number, ctx?: RevealContext): number {
+    return strings.indexOf(this, searchString, position, orAmbient(ctx));
   }
 
-  override lastIndexOf(searchString: string, position?: number, ctx?: RevealContext): number {
-    return super.lastIndexOf(searchString, position, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `lastIndexOf(value, searchString, position, ctx)`.
+   *
+   * Find the last index of a string in the value.
+   *
+   * @param searchString - String to find.
+   * @param position - Position at which to begin searching backward.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  lastIndexOf(searchString: string, position?: number, ctx?: RevealContext): number {
+    return strings.lastIndexOf(this, searchString, position, orAmbient(ctx));
   }
 
-  override test(pattern: RegExp, ctx?: RevealContext): boolean {
-    return super.test(pattern, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `test(value, pattern, ctx)`.
+   *
+   * Test whether a regular expression matches the value.
+   *
+   * Regex tests are partial queries and are disabled for credentials by default
+   * because caller-controlled patterns can form a powerful content oracle.
+   *
+   * @param pattern - Regular expression to test.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  test(pattern: RegExp, ctx?: RevealContext): boolean {
+    return regex.test(this, pattern, orAmbient(ctx));
   }
 
-  override search(pattern: RegExp, ctx?: RevealContext): number {
-    return super.search(pattern, orAmbient(ctx));
+  /**
+   * Function form, for a class from `createSensitive()`: `search(value, pattern, ctx)`.
+   *
+   * Find the index of the first regular-expression match.
+   *
+   * This is a partial query and is disabled for credentials by default.
+   *
+   * @param pattern - Regular expression to search for.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  search(pattern: RegExp, ctx?: RevealContext): number {
+    return regex.search(this, pattern, orAmbient(ctx));
   }
 
-  override match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null {
-    return super.match(pattern, orAmbient(ctx)) as SensitiveString<C>[] | null;
+  /**
+   * Function form, for a class from `createSensitive()`: `match(value, pattern, ctx)`.
+   *
+   * Return regular-expression matches as protected values.
+   *
+   * Native match metadata such as `input` is intentionally omitted because it
+   * contains the complete raw value. Unmatched optional captures are omitted.
+   *
+   * @param pattern - Regular expression to match.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null {
+    return regex.match(this, pattern, orAmbient(ctx)) as SensitiveString<C>[] | null;
   }
 
-  override matchGroups(
-    pattern: RegExp,
-    ctx?: RevealContext
-  ): Record<string, SensitiveString<C>> | null {
-    return super.matchGroups(pattern, orAmbient(ctx)) as Record<string, SensitiveString<C>> | null;
+  /**
+   * Function form, for a class from `createSensitive()`: `matchGroups(value, pattern, ctx)`.
+   *
+   * Return named regular-expression groups as protected values.
+   *
+   * A successful match without named groups returns an empty, null-prototype
+   * object. Named groups that did not participate in the match are omitted.
+   *
+   * @param pattern - Regular expression containing optional named groups.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  matchGroups(pattern: RegExp, ctx?: RevealContext): Record<string, SensitiveString<C>> | null {
+    return regex.matchGroups(this, pattern, orAmbient(ctx)) as Record<
+      string,
+      SensitiveString<C>
+    > | null;
   }
 
-  override matchAll(pattern: RegExp, ctx?: RevealContext): IterableIterator<SensitiveString<C>[]> {
-    return super.matchAll(pattern, orAmbient(ctx)) as IterableIterator<SensitiveString<C>[]>;
+  /**
+   * Function form, for a class from `createSensitive()`: `matchAll(value, pattern, ctx)`.
+   *
+   * Return every regular-expression match as an iterator of protected arrays.
+   *
+   * The pattern must have the global (`g`) flag, matching native String.matchAll
+   * requirements. Match metadata containing the complete input is omitted.
+   *
+   * @param pattern - Global regular expression to match.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  matchAll(pattern: RegExp, ctx?: RevealContext): IterableIterator<SensitiveString<C>[]> {
+    return regex.matchAll(this, pattern, orAmbient(ctx)) as IterableIterator<SensitiveString<C>[]>;
   }
 
-  override split(
-    separator: string | RegExp,
-    limit?: number,
-    ctx?: RevealContext
-  ): SensitiveString<C>[] {
-    return super.split(separator, limit, orAmbient(ctx)) as SensitiveString<C>[];
+  /**
+   * Function form, for a class from `createSensitive()`: `split(value, separator, limit, ctx)`.
+   *
+   * Split the value into protected parts.
+   *
+   * @param separator - String or regular expression used to divide the value.
+   * @param limit - Maximum number of results.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  split(separator: string | RegExp, limit?: number, ctx?: RevealContext): SensitiveString<C>[] {
+    return strings.split(this, separator, limit, orAmbient(ctx)) as SensitiveString<C>[];
   }
 
-  override replace(
+  /**
+   * Function form, for a class from `createSensitive()`: `replace(value, searchValue, replaceValue, ctx)`.
+   *
+   * Replace the first matching string or the matches selected by a regular expression.
+   *
+   * Replacement callbacks are intentionally unsupported because they receive raw
+   * matched content.
+   *
+   * @param searchValue - String or regular expression to replace.
+   * @param replaceValue - String replacement pattern.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  replace(
     searchValue: string | RegExp,
     replaceValue: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.replace(searchValue, replaceValue, orAmbient(ctx)) as SensitiveString<C>;
+    return strings.replace(this, searchValue, replaceValue, orAmbient(ctx)) as SensitiveString<C>;
   }
 
-  override replaceAll(
+  /**
+   * Function form, for a class from `createSensitive()`: `replaceAll(value, searchValue, replaceValue, ctx)`.
+   *
+   * Replace every matching string or regular-expression match.
+   *
+   * Replacement callbacks are intentionally unsupported because they receive raw
+   * matched content.
+   *
+   * @param searchValue - String or global regular expression to replace.
+   * @param replaceValue - String replacement pattern.
+   * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
+   */
+  replaceAll(
     searchValue: string | RegExp,
     replaceValue: string,
     ctx?: RevealContext
   ): SensitiveString<C> {
-    return super.replaceAll(searchValue, replaceValue, orAmbient(ctx)) as SensitiveString<C>;
+    return strings.replaceAll(
+      this,
+      searchValue,
+      replaceValue,
+      orAmbient(ctx)
+    ) as SensitiveString<C>;
   }
 }

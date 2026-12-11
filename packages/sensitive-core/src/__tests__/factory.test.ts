@@ -28,6 +28,7 @@ import {
 // Internal: the one construction point every deriving method routes through,
 // whose own check is what a deriving method added later relies on.
 import { deriveSensitiveString } from '../sensitive-string.js';
+import { concat, map, substring } from '../strings.js';
 
 const CANARY = 'LEAKED_SECRET_factory_7f3a91';
 
@@ -71,7 +72,7 @@ describe('createSensitive', () => {
 
     expect(String(key)).toBe('[api-key]');
     expect(() => key.reveal(undefined)).toThrow('Context required for an API key');
-    expect(key.concat('-x', { name: 'test' })).toBeInstanceOf(ApiKey);
+    expect(concat(key, '-x', { name: 'test' })).toBeInstanceOf(ApiKey);
     for (const output of renderings(key)) expect(output).not.toContain(CANARY);
   });
 
@@ -261,7 +262,7 @@ describe('createSensitive', () => {
     it('builds a derivative under the subclass without running its constructor', () => {
       const { ApiKey, constructed } = makeApiKey();
       const key = new ApiKey(CANARY);
-      const derived = key.map((value) => value.toUpperCase(), undefined);
+      const derived = map(key, (value) => value.toUpperCase(), undefined);
 
       expect(constructed()).toBe(1);
       expect(Object.getPrototypeOf(derived)).toBe(ApiKey.prototype);
@@ -311,9 +312,9 @@ describe('createSensitive', () => {
       const value = new Bound(CANARY, 'sensitive');
 
       const built = [
-        value.substring(1, undefined, undefined),
-        value.map((raw) => raw.toLowerCase(), undefined),
-        value.concat('-suffix', undefined),
+        substring(value, 1, undefined, undefined),
+        map(value, (raw) => raw.toLowerCase(), undefined),
+        concat(value, '-suffix', undefined),
         Bound.deserialize(value.serialize(undefined)),
         Bound.fromBuffer(Buffer.from(CANARY), 'sensitive'),
         Bound.fromOptional(CANARY, 'sensitive'),
@@ -402,7 +403,7 @@ describe('createSensitive', () => {
         },
       };
 
-      expect(() => a.concat(b, ctx)).toThrow(/two different factories/);
+      expect(() => concat(a, b, ctx)).toThrow(/two different factories/);
       expect(audited).toEqual([]);
       expect(a.revealCount).toBe(0);
       expect(b.revealCount).toBe(0);
@@ -413,7 +414,7 @@ describe('createSensitive', () => {
       const a = new A(CANARY, 'sensitive');
       const facade = new SensitiveString(CANARY, 'sensitive');
 
-      expect(() => a.concat(facade, undefined)).toThrow(/two different factories/);
+      expect(() => concat(a, facade, undefined)).toThrow(/two different factories/);
       expect(() => facade.concat(a)).toThrow(/two different factories/);
     });
 
@@ -435,7 +436,7 @@ describe('createSensitive', () => {
         policies: { sensitive: policy('sensitive', 'SUB') },
         extend: (Base) => class Sub extends Base {},
       });
-      const joined = new Sub('a', 'sensitive').concat(new Sub('b', 'sensitive'), undefined);
+      const joined = concat(new Sub('a', 'sensitive'), new Sub('b', 'sensitive'), undefined);
 
       expect(joined.reveal(undefined)).toBe('ab');
       expect(String(joined)).toBe('[SUB]');

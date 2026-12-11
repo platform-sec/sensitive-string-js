@@ -3,27 +3,13 @@ import type {
   SensitivityPolicy,
   SensitiveStringOptions,
   SerializedSensitiveString,
-  MaskOptions,
-  HashAlgorithm,
-  HashOptions,
-  HmacOptions,
   RevealContext,
   RevealDetails,
 } from './types.js';
 import { constantTimeEquals, constantTimeEqualsBytes } from './compare.js';
-import { getPolicy, defaultCombineClasses, getRegisteredClasses, hasPolicy } from './policy.js';
+import { getPolicy, getRegisteredClasses, hasPolicy } from './policy.js';
 import { isInsideRedaction, RevealDuringRedactionError } from './redaction-scope.js';
 import { SensitiveBsonError } from './bson.js';
-import { applyMask, maskAuditDetails, planMask } from './mask.js';
-import {
-  applyHash,
-  applyHmac,
-  hashAuditDetails,
-  hashLabel,
-  hmacAuditDetails,
-  planHash,
-  requireHmacKey,
-} from './hash.js';
 import { devMode, readDevInfo, recordCreation, recordReveal, type DevInfo } from './dev-mode.js';
 import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpec } from './ttl.js';
 import {
@@ -43,7 +29,6 @@ import {
 import { environmentKind, environmentSpec } from './environment.js';
 import { destinationKind, destinationSpec } from './destination.js';
 import { releaseKind, releaseSpec } from './release.js';
-import { snapshotRegExp } from './regexp.js';
 import {
   additionalData,
   openBox,
@@ -481,6 +466,32 @@ export let guardsOf: (value: Sensitive<SensitivityClass>) => readonly GuardEntry
 
 /** A frozen copy of the policy a value is read under. */
 export let policyOf: (value: Sensitive<SensitivityClass>) => Readonly<SensitivityPolicy>;
+
+/**
+ * Package-internal read of the raw value for disclosure, through the whole gate
+ * and under the audit record given: the read `reveal()` makes, for the operation
+ * modules (`strings.ts`, `regex.ts`, `hashing.ts`, `masking.ts`), which are
+ * functions of a value rather than members of the class. Published the way
+ * `deriveSensitiveString` is, absent from `index.ts` and unreachable through the
+ * package `exports` map.
+ *
+ * @internal
+ */
+export let readExposed: (
+  value: Sensitive<SensitivityClass>,
+  ctx: RevealContext | undefined,
+  details?: RevealDetails
+) => string;
+
+/**
+ * Package-internal: the live policy a value is read under, for the operation
+ * modules' own checks (`allowPartialQueries`, `allowMask`, `advisory.allowHash`,
+ * `combineClasses`, `redact`). Not a copy, unlike `policyOf()`, because these
+ * checks run on every call and read the registry's policy as the gate does.
+ *
+ * @internal
+ */
+export let livePolicyOf: (value: Sensitive<SensitivityClass>) => SensitivityPolicy;
 
 /**
  * Secure wrapper for sensitive string data.
@@ -1259,6 +1270,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       );
     };
     policyOf = (value) => Object.freeze({ ...value.policy });
+    readExposed = (value, ctx, details) => value.#readRawValue('expose', ctx, details);
+    livePolicyOf = (value) => value.policy;
   }
 
   /**
@@ -1348,28 +1361,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     this.#authorizeRenewal(effectiveCtx, plan.details);
     plan.commit();
-  }
-
-  /**
-   * Apply an audited transformation and retain this instance's shared state.
-   */
-  #transform(transform: (value: string) => string, ctx?: RevealContext): Sensitive<C> {
-    const value = this.#readRawValue('expose', ctx);
-    return Sensitive.#derived(transform(value), this.klass, this.label, [this]);
-  }
-
-  /**
-   * Read the raw value for a partial query after enforcing the class policy.
-   */
-  #readPartialQueryValue(ctx?: RevealContext): string {
-    const policy = this.policy;
-    const allowPartialQueries = policy.allowPartialQueries ?? this.klass === 'sensitive';
-
-    if (!allowPartialQueries) {
-      throw new Error(`Partial queries are not allowed for sensitivity class '${this.klass}'`);
-    }
-
-    return this.#readRawValue('expose', ctx);
   }
 
   /**
@@ -1544,185 +1535,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    */
   get __devInfo(): DevInfo | undefined {
     return readDevInfo(this);
-  }
-
-  /**
-   * Returns a partially masked rendering of the value, for display.
-   *
-   * This is a partial reveal: it runs the same authorization and audit hooks as
-   * `reveal()`, and the audit record says `operation: 'mask'` so a log can tell
-   * the two apart. The result is a plain string and is not protected; it is
-   * meant for a support screen, a confirmation prompt, or a log line, not for
-   * further processing.
-   *
-   * The rendering must hide at least `minMasked` characters, which defaults to
-   * 4 for `sensitive` and 8 for `credential` and may only be raised. Positional
-   * masking clamps what it shows to satisfy the floor; a strategy that cannot
-   * reach it, including one applied to a value of the wrong shape, falls back
-   * to the class's full redaction. Counts are code points, and the length of
-   * the value is disclosed by construction.
-   *
-   * @param options - Positional bounds or a format strategy. Defaults to hiding everything.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   * @throws Error If the class policy sets `allowMask: false`, as `credential` does by default.
-   * @throws TypeError If an option has the wrong type or names an unknown strategy.
-   * @throws RangeError If a count is not a whole number, or `minMasked` is below the class floor.
-   *
-   * @example
-   * ```ts
-   * const key = new SensitiveString('sk_live_abc123xyz9', 'sensitive', 'api_key');
-   * key.mask({ showFirst: 2, showLast: 4 }); // 'sk************xyz9'
-   *
-   * const email = new SensitiveString('jane@example.com', 'sensitive', 'email');
-   * email.mask({ strategy: 'email' }); // 'j***@e******.com'
-   * ```
-   */
-  mask(options: MaskOptions = {}, ctx: RevealContext | undefined): string {
-    const policy = this.policy;
-
-    if (!(policy.allowMask ?? this.klass === 'sensitive')) {
-      const label = this.label !== undefined ? ` (${this.label})` : '';
-      throw new Error(`Masking is not allowed for sensitivity class '${this.klass}'${label}`);
-    }
-
-    // Options are validated before the value is read, so a rejected call leaves
-    // no audit record for a mask that was never rendered.
-    const plan = planMask(options, this.klass);
-    const value = this.#readRawValue('expose', ctx, maskAuditDetails(plan));
-
-    return applyMask(value, plan, (raw) => policy.redact(raw));
-  }
-
-  /**
-   * Refuse a digest when the class policy forbids one.
-   *
-   * `advisory.allowHash` has been declared since the beginning and read by
-   * nothing. This is what reads it. `undefined` allows, which is the opposite
-   * of how `allowSendToExternal` is read and is deliberate: hashing is the
-   * operation this library wants used in place of holding a value, so the flag
-   * exists to forbid it for a class where even a digest is too much, not to
-   * require permission for the safe path.
-   */
-  #requireHashingAllowed(operation: 'hash' | 'hmac'): void {
-    if (this.policy.advisory?.allowHash === false) {
-      const label = this.label !== undefined ? ` (${this.label})` : '';
-      throw new Error(
-        `SensitiveString.${operation}: hashing is not allowed for sensitivity class ` +
-          `'${this.klass}'${label}; its policy sets advisory.allowHash: false`
-      );
-    }
-  }
-
-  /**
-   * A one-way digest of the value, as a protected value.
-   *
-   * For a lookup key, a deduplication key, or a correlation token: something
-   * derived from the value that can be stored or compared without storing the
-   * value. It is an exposure like any other, so it runs the class policy, fires
-   * the audit hook with `operation: 'hash'`, counts against a reveal budget,
-   * and refuses on an expired or revoked value.
-   *
-   * ⚠️ This is not password hashing. The digest is fast to compute, which is
-   * the one property a stored password must not have: a wordlist runs through
-   * SHA-256 at billions of guesses a second, and a salt does not slow that down
-   * for the attacker who has the salt, which is everyone holding the record.
-   * Use `hashForStorage` from `@platform-sec/sensitive-string-kdf`.
-   *
-   * The result is always `credential`, whatever the source class was, because a
-   * digest of a value an attacker can guess is a copy of that value behind a
-   * lookup table, and one that correlates the same subject across every system
-   * that stores it. It carries the deadline, the reveal budget and the
-   * revocation of the value it came from, for the same reason.
-   *
-   * @param algorithm - One of sha256, sha384, sha512, sha3-256, sha3-512.
-   * @param options - Salt and digest encoding.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   * @throws Error If the class policy sets `advisory.allowHash: false`, or the algorithm is broken or unavailable in this Node build.
-   * @throws TypeError If the algorithm, encoding, salt or options object has the wrong type.
-   * @throws RangeError If the salt is empty.
-   *
-   * @example
-   * ```ts
-   * const token = new SensitiveString(raw, 'credential', 'session_token');
-   * const lookupKey = token.hash('sha256');            // SensitiveString<'credential'>
-   * await db.sessions.findUnique({ where: { tokenHash: lookupKey.reveal() } });
-   * ```
-   */
-  hash(
-    algorithm: HashAlgorithm,
-    options: HashOptions = {},
-    ctx: RevealContext | undefined
-  ): Sensitive<'credential'> {
-    this.#requireHashingAllowed('hash');
-
-    // Options are validated before the value is read, so a rejected call leaves
-    // no audit record and charges nothing for a digest that was never taken.
-    const plan = planHash('hash', algorithm, options);
-    const value = this.#readRawValue('expose', ctx, hashAuditDetails(plan));
-
-    return Sensitive.#derived(applyHash(value, plan), 'credential', hashLabel(this.label, 'hash'), [
-      this,
-    ]);
-  }
-
-  /**
-   * A keyed one-way digest of the value, as a protected value.
-   *
-   * The version of `hash()` to reach for when the value is something an
-   * attacker can enumerate: an email address, a phone number, a card number, a
-   * six-digit code. A salt stops precomputation and nothing else, because the
-   * salt sits beside the digest in the same record; a key that the attacker
-   * does not have is what makes the digest unanswerable, and it is also what
-   * stops the same subject being correlated across two systems that both
-   * store one.
-   *
-   * The key may itself be protected, and then it is read through its own gate:
-   * its policy, its audit hook, its budget and its revocation all apply, and
-   * the result carries the constraints of the value and the key both. Using a
-   * value as a key reads it.
-   *
-   * @param algorithm - One of sha256, sha384, sha512, sha3-256, sha3-512.
-   * @param key - At least 16 bytes. 32 bytes from `randomBytes` or a secrets manager is the recommendation.
-   * @param options - Digest encoding.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   * @throws Error If the class policy sets `advisory.allowHash: false`, or the algorithm is broken or unavailable in this Node build.
-   * @throws TypeError If the algorithm, encoding, key or options object has the wrong type, or a salt is supplied.
-   * @throws RangeError If the key is shorter than 16 bytes.
-   *
-   * @example
-   * ```ts
-   * const email = new SensitiveString('jane@example.com', 'sensitive', 'email');
-   * const pseudonym = email.hmac('sha256', process.env.CORRELATION_KEY!);
-   * ```
-   */
-  hmac(
-    algorithm: HashAlgorithm,
-    key: string | Uint8Array | Sensitive<SensitivityClass>,
-    options: HmacOptions = {},
-    ctx: RevealContext | undefined
-  ): Sensitive<'credential'> {
-    this.#requireHashingAllowed('hmac');
-
-    const plan = planHash('hmac', algorithm, options);
-    const details = hmacAuditDetails(plan, key instanceof Sensitive);
-
-    // The key is read and measured before the value is, which is the one place
-    // this class puts an argument ahead of its receiver. A key below the floor
-    // is a call that will not produce a digest, and refusing it after the
-    // receiver had been read would charge an exposure for nothing.
-    const keyBytes = requireHmacKey(
-      key instanceof Sensitive ? key.#readRawValue('expose', ctx, details) : key
-    );
-    const value = this.#readRawValue('expose', ctx, details);
-
-    const sources: Sensitive<SensitivityClass>[] = key instanceof Sensitive ? [this, key] : [this];
-
-    return Sensitive.#derived(
-      applyHmac(value, keyBytes, plan),
-      'credential',
-      hashLabel(this.label, 'hmac'),
-      sources
-    );
   }
 
   /**
@@ -2022,42 +1834,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * Concatenate with another string or SensitiveString.
-   *
-   * Inherits the most restrictive sensitivity class.
-   * Labels are combined with '/' separator.
-   *
-   * @param other - The value to append.
-   * @param ctx - Audit context for raw-value access.
-   */
-  concat<D extends SensitivityClass>(
-    other: string | Sensitive<D>,
-    ctx: RevealContext | undefined
-  ): Sensitive<SensitivityClass> {
-    if (other instanceof Sensitive) {
-      Sensitive.#requireOneBinding([this, other], this.#binding);
-    }
-
-    const value = this.#readRawValue('expose', ctx);
-    const rawOther = other instanceof Sensitive ? other.#readRawValue('expose', ctx) : other;
-    const otherClass: SensitivityClass = other instanceof Sensitive ? other.klass : 'sensitive';
-    const otherLabel = other instanceof Sensitive ? other.label : undefined;
-
-    const combinedClass = this.policy.combineClasses
-      ? this.policy.combineClasses(this.klass, otherClass)
-      : defaultCombineClasses(this.klass, otherClass);
-
-    // Combine labels if both exist
-    const combinedLabel =
-      this.label && otherLabel ? `${this.label}/${otherLabel}` : (this.label ?? otherLabel);
-
-    const sources: Sensitive<SensitivityClass>[] =
-      other instanceof Sensitive ? [this, other] : [this];
-
-    return Sensitive.#derived(value + rawOther, combinedClass, combinedLabel, sources);
-  }
-
-  /**
    * Get the length of the raw value.
    * Note: Length is generally not considered sensitive for most use cases.
    *
@@ -2097,407 +1873,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   isEmpty(): boolean {
     this.#refuseIfCleared();
     return this.#rawLength() === 0;
-  }
-
-  /**
-   * Create a substring, preserving sensitivity class and label.
-   *
-   * @param start - Start index.
-   * @param end - Optional end index.
-   * @param ctx - Audit context.
-   * @throws If policy checking fails (e.g., context required but not provided).
-   */
-  substring(start: number, end: number | undefined, ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.substring(start, end), ctx);
-  }
-
-  /**
-   * Remove whitespace from both ends, preserving sensitivity and label.
-   *
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  trim(ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.trim(), ctx);
-  }
-
-  /**
-   * Remove leading whitespace, preserving sensitivity and label.
-   *
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  trimStart(ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.trimStart(), ctx);
-  }
-
-  /**
-   * Remove trailing whitespace, preserving sensitivity and label.
-   *
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  trimEnd(ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.trimEnd(), ctx);
-  }
-
-  /**
-   * Convert the value to lowercase, preserving sensitivity and label.
-   *
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  toLowerCase(ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.toLowerCase(), ctx);
-  }
-
-  /**
-   * Convert the value to uppercase, preserving sensitivity and label.
-   *
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  toUpperCase(ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.toUpperCase(), ctx);
-  }
-
-  /**
-   * Pad the start of the value to a target length.
-   *
-   * @param targetLength - Desired result length.
-   * @param padString - String used for padding.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  padStart(
-    targetLength: number,
-    padString: string | undefined,
-    ctx: RevealContext | undefined
-  ): Sensitive<C> {
-    return this.#transform((value) => value.padStart(targetLength, padString), ctx);
-  }
-
-  /**
-   * Pad the end of the value to a target length.
-   *
-   * @param targetLength - Desired result length.
-   * @param padString - String used for padding.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  padEnd(
-    targetLength: number,
-    padString: string | undefined,
-    ctx: RevealContext | undefined
-  ): Sensitive<C> {
-    return this.#transform((value) => value.padEnd(targetLength, padString), ctx);
-  }
-
-  /**
-   * Extract a section of the value, preserving sensitivity and label.
-   *
-   * @param start - Zero-based start index. Negative indices count from the end.
-   * @param end - Optional exclusive end index.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  slice(
-    start: number | undefined,
-    end: number | undefined,
-    ctx: RevealContext | undefined
-  ): Sensitive<C> {
-    return this.#transform((value) => value.slice(start, end), ctx);
-  }
-
-  /**
-   * Test whether the value begins with a string.
-   *
-   * Partial queries are disabled for credentials by default because their
-   * results can be used as a character-by-character oracle.
-   *
-   * @param searchString - Prefix to find.
-   * @param position - Position at which to begin searching.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  startsWith(
-    searchString: string,
-    position: number | undefined,
-    ctx: RevealContext | undefined
-  ): boolean {
-    return this.#readPartialQueryValue(ctx).startsWith(searchString, position);
-  }
-
-  /**
-   * Test whether the value ends with a string.
-   *
-   * @param searchString - Suffix to find.
-   * @param endPosition - End position to use for the search.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  endsWith(
-    searchString: string,
-    endPosition: number | undefined,
-    ctx: RevealContext | undefined
-  ): boolean {
-    return this.#readPartialQueryValue(ctx).endsWith(searchString, endPosition);
-  }
-
-  /**
-   * Test whether the value contains a string.
-   *
-   * @param searchString - String to find.
-   * @param position - Position at which to begin searching.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  includes(
-    searchString: string,
-    position: number | undefined,
-    ctx: RevealContext | undefined
-  ): boolean {
-    return this.#readPartialQueryValue(ctx).includes(searchString, position);
-  }
-
-  /**
-   * Find the first index of a string in the value.
-   *
-   * @param searchString - String to find.
-   * @param position - Position at which to begin searching.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  indexOf(
-    searchString: string,
-    position: number | undefined,
-    ctx: RevealContext | undefined
-  ): number {
-    return this.#readPartialQueryValue(ctx).indexOf(searchString, position);
-  }
-
-  /**
-   * Find the last index of a string in the value.
-   *
-   * @param searchString - String to find.
-   * @param position - Position at which to begin searching backward.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  lastIndexOf(
-    searchString: string,
-    position: number | undefined,
-    ctx: RevealContext | undefined
-  ): number {
-    return this.#readPartialQueryValue(ctx).lastIndexOf(searchString, position);
-  }
-
-  /**
-   * Test whether a regular expression matches the value.
-   *
-   * Regex tests are partial queries and are disabled for credentials by default
-   * because caller-controlled patterns can form a powerful content oracle.
-   *
-   * @param pattern - Regular expression to test.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  test(pattern: RegExp, ctx: RevealContext | undefined): boolean {
-    const regex = snapshotRegExp(pattern, 'SensitiveString.test');
-    return regex.test(this.#readPartialQueryValue(ctx));
-  }
-
-  /**
-   * Find the index of the first regular-expression match.
-   *
-   * This is a partial query and is disabled for credentials by default.
-   *
-   * @param pattern - Regular expression to search for.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  search(pattern: RegExp, ctx: RevealContext | undefined): number {
-    const regex = snapshotRegExp(pattern, 'SensitiveString.search');
-    return this.#readPartialQueryValue(ctx).search(regex);
-  }
-
-  /**
-   * Return regular-expression matches as protected values.
-   *
-   * Native match metadata such as `input` is intentionally omitted because it
-   * contains the complete raw value. Unmatched optional captures are omitted.
-   *
-   * @param pattern - Regular expression to match.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  match(pattern: RegExp, ctx: RevealContext | undefined): Sensitive<C>[] | null {
-    const regex = snapshotRegExp(pattern, 'SensitiveString.match');
-    const matches = this.#readRawValue('expose', ctx).match(regex);
-
-    if (matches === null) {
-      return null;
-    }
-
-    return matches
-      .filter((match): match is string => match !== undefined)
-      .map((match) => Sensitive.#derived(match, this.klass, this.label, [this]));
-  }
-
-  /**
-   * Return named regular-expression groups as protected values.
-   *
-   * A successful match without named groups returns an empty, null-prototype
-   * object. Named groups that did not participate in the match are omitted.
-   *
-   * @param pattern - Regular expression containing optional named groups.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  matchGroups(
-    pattern: RegExp,
-    ctx: RevealContext | undefined
-  ): Record<string, Sensitive<C>> | null {
-    const regex = snapshotRegExp(pattern, 'SensitiveString.matchGroups');
-    const match = regex.exec(this.#readRawValue('expose', ctx));
-
-    if (match === null) {
-      return null;
-    }
-
-    const groups = Object.create(null) as Record<string, Sensitive<C>>;
-
-    for (const [group, value] of Object.entries(match.groups ?? {})) {
-      if (value === undefined) {
-        continue;
-      }
-
-      const label = this.label !== undefined ? `${this.label}:${group}` : group;
-      Object.defineProperty(groups, group, {
-        value: Sensitive.#derived(value, this.klass, label, [this]),
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-
-    return groups;
-  }
-
-  /**
-   * Return every regular-expression match as an iterator of protected arrays.
-   *
-   * The pattern must have the global (`g`) flag, matching native String.matchAll
-   * requirements. Match metadata containing the complete input is omitted.
-   *
-   * @param pattern - Global regular expression to match.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  matchAll(pattern: RegExp, ctx: RevealContext | undefined): IterableIterator<Sensitive<C>[]> {
-    const regex = snapshotRegExp(pattern, 'SensitiveString.matchAll');
-
-    if (!regex.global) {
-      throw new TypeError('SensitiveString.matchAll requires a global regular expression');
-    }
-
-    const matches = this.#readRawValue('expose', ctx).matchAll(regex);
-    const protect = (match: RegExpMatchArray): Sensitive<C>[] =>
-      match
-        .filter((part): part is string => part !== undefined)
-        .map((part) => Sensitive.#derived(part, this.klass, this.label, [this]));
-
-    return (function* protectedMatches(): IterableIterator<Sensitive<C>[]> {
-      for (const match of matches) {
-        yield protect(match);
-      }
-    })();
-  }
-
-  /**
-   * Split the value into protected parts.
-   *
-   * @param separator - String or regular expression used to divide the value.
-   * @param limit - Maximum number of results.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  split(
-    separator: string | RegExp,
-    limit: number | undefined,
-    ctx: RevealContext | undefined
-  ): Sensitive<C>[] {
-    const safeSeparator =
-      typeof separator === 'string'
-        ? separator
-        : snapshotRegExp(separator, 'SensitiveString.split');
-    const value = this.#readRawValue('expose', ctx);
-    return value
-      .split(safeSeparator, limit)
-      .map((part) => Sensitive.#derived(part, this.klass, this.label, [this]));
-  }
-
-  /**
-   * Replace the first matching string or the matches selected by a regular expression.
-   *
-   * Replacement callbacks are intentionally unsupported because they receive raw
-   * matched content.
-   *
-   * @param searchValue - String or regular expression to replace.
-   * @param replaceValue - String replacement pattern.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  replace(
-    searchValue: string | RegExp,
-    replaceValue: string,
-    ctx: RevealContext | undefined
-  ): Sensitive<C> {
-    if (typeof replaceValue !== 'string') {
-      throw new TypeError('SensitiveString replacement value must be a string');
-    }
-
-    const safeSearchValue =
-      typeof searchValue === 'string'
-        ? searchValue
-        : snapshotRegExp(searchValue, 'SensitiveString.replace');
-    return this.#transform((value) => value.replace(safeSearchValue, replaceValue), ctx);
-  }
-
-  /**
-   * Replace every matching string or regular-expression match.
-   *
-   * Replacement callbacks are intentionally unsupported because they receive raw
-   * matched content.
-   *
-   * @param searchValue - String or global regular expression to replace.
-   * @param replaceValue - String replacement pattern.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  replaceAll(
-    searchValue: string | RegExp,
-    replaceValue: string,
-    ctx: RevealContext | undefined
-  ): Sensitive<C> {
-    if (typeof replaceValue !== 'string') {
-      throw new TypeError('SensitiveString replacement value must be a string');
-    }
-
-    const safeSearchValue =
-      typeof searchValue === 'string'
-        ? searchValue
-        : snapshotRegExp(searchValue, 'SensitiveString.replaceAll');
-
-    if (safeSearchValue instanceof RegExp && !safeSearchValue.global) {
-      throw new TypeError('SensitiveString.replaceAll requires a global regular expression');
-    }
-
-    return this.#transform((value) => value.replaceAll(safeSearchValue, replaceValue), ctx);
-  }
-
-  /**
-   * Return the character at an index as a protected value.
-   *
-   * An out-of-range index returns a protected empty string, matching String.charAt().
-   *
-   * @param index - Zero-based character index.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  charAt(index: number, ctx: RevealContext | undefined): Sensitive<C> {
-    return this.#transform((value) => value.charAt(index), ctx);
-  }
-
-  /**
-   * Return the character at an index as a protected value.
-   *
-   * @param index - Character index. Negative indices count from the end.
-   * @param ctx - Optional reveal context for authorization and auditing.
-   */
-  at(index: number, ctx: RevealContext | undefined): Sensitive<C> | undefined {
-    const value = this.#readRawValue('expose', ctx).at(index);
-    return value === undefined
-      ? undefined
-      : Sensitive.#derived(value, this.klass, this.label, [this]);
   }
 
   /**
@@ -2771,41 +2146,5 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       [value, klass, label, options],
       resolveBinding(this).cls
     ) as Sensitive<C>;
-  }
-
-  /**
-   * Map over the raw value, producing a new SensitiveString.
-   * The transformation function receives the raw value.
-   *
-   * @param fn - Transformation function
-   * @param ctx - Reveal context for audit
-   * @returns A new SensitiveString with the transformed value, preserving class and label
-   * @throws If policy checking fails (e.g., context required but not provided).
-   */
-  map(fn: (value: string) => string, ctx: RevealContext | undefined): Sensitive<C> {
-    const value = this.#readRawValue('expose', ctx);
-    return Sensitive.#derived(fn(value), this.klass, this.label, [this]);
-  }
-
-  /**
-   * Reclassify this value with a different sensitivity class and/or label.
-   * Creates a new SensitiveString with the same value but different class/label.
-   *
-   * @param newKlass - The new sensitivity class
-   * @param newLabel - Optional new label (if undefined, preserves existing label)
-   * @param ctx - Reveal context for audit
-   * @returns A new SensitiveString with the new class
-   * @throws If policy checking fails (e.g., context required but not provided).
-   *
-   * @remarks
-   * Use with caution - this bypasses the automatic class escalation logic.
-   */
-  reclassify<D extends SensitivityClass>(
-    newKlass: D,
-    newLabel: string | undefined,
-    ctx: RevealContext | undefined
-  ): Sensitive<D> {
-    const value = this.#readRawValue('expose', ctx);
-    return Sensitive.#derived(value, newKlass, newLabel ?? this.label, [this]);
   }
 }

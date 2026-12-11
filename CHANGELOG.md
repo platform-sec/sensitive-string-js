@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Moved the operations out of the base class. `mask()`, `hash()`, `hmac()`, `concat()`, `map()`,
+  `reclassify()`, the string operations and the regex operations are members of `SensitiveString`
+  only; the base `Sensitive`, and so a class from `createSensitive()`, keeps `reveal()`,
+  `revealBytes()`, `serialize()`, `equals()` and `clear()`. For such a class each operation is a
+  function of the value, `substring(value, start, end, ctx)`, with the context required and never
+  read from the ambient store, even on a `SensitiveString`. The functions are not exported from the
+  root. Each `SensitiveString` member calls its function with a missing context filled from the
+  ambient one, and answers, refuses and audits as before.
+
 - Moved the ambient context out of the base class into `SensitiveString`. A class from
   `createSensitive()` reads no ambient context: its values are read under the context each call
   passes and no other, so neither an audit hook nor a policy sees a context `withRevealContext()`

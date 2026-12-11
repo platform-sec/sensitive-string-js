@@ -64,6 +64,7 @@ import { deriveSensitiveString } from '../sensitive-string.js';
 import { expiresAt, isExpired, renew } from '../ttl.js';
 // Internal: what the facade's revocation members read, likewise.
 import { isRevoked, revoke } from '../revocation.js';
+import { concat } from '../strings.js';
 
 const CANARY = 'LEAKED_SECRET_builtin_guards_5e02aa';
 
@@ -997,7 +998,7 @@ describe('ttl', () => {
     const Bound = createSensitive({ kinds: [ttlKind] });
     const first = new Bound('a', 'sensitive', 'a', { ttl: 5_000 });
     const second = new Bound('b', 'sensitive', 'b', { ttl: 2_000 });
-    const joined = first.concat(second, undefined);
+    const joined = concat(first, second, undefined);
 
     const wire = joined.serialize(undefined);
 
