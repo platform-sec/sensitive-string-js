@@ -7,36 +7,22 @@ import type {
   RevealDetails,
 } from './types.js';
 import { constantTimeEquals, constantTimeEqualsBytes } from './compare.js';
-import { getPolicy, getRegisteredClasses, hasPolicy } from './policy.js';
+import { bindPolicies } from './class-policies.js';
 import { isInsideRedaction, RevealDuringRedactionError } from './redaction-scope.js';
-import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpec } from './ttl.js';
-import {
-  budgetKind,
-  budgetSpec,
-  cellsOf,
-  isBudgetExhausted,
-  unshareableBudgetOptions,
-} from './reveal-budget.js';
-import {
-  isRevocationSpec,
-  observedRevocation,
-  revocationCellsOf,
-  revocationKind,
-  revocationSpec,
-} from './revocation.js';
-import { environmentKind, environmentSpec } from './environment.js';
-import { destinationKind, destinationSpec } from './destination.js';
-import { releaseKind, releaseSpec } from './release.js';
 import { PLAIN, SEAL_REQUIRED, type SealedBox, type StorageHooks } from './storage.js';
-import { ClearedSensitiveValueError, SensitiveBsonError } from './errors.js';
+import {
+  ClearedSensitiveValueError,
+  RenewalNotAllowedError,
+  SensitiveBsonError,
+} from './errors.js';
 import { registerLibraryFile } from './library-files.js';
 import { NO_OBSERVERS, type CompiledObservers } from './observer.js';
 import {
-  UnserializableGuardError,
-  compileKinds,
+  NO_KINDS,
   decodeGuards,
   encodeGuards,
   kindsShape,
+  leadOf,
   shapeSpecs,
   type BoundPolicy,
   type CompiledKind,
@@ -58,7 +44,9 @@ import {
   type GuardSpec,
   type GuardEntry,
   guardKind,
+  markersOf,
   runsOf,
+  specKind,
   type GroupRun,
   type GuardHooks,
 } from './guard.js';
@@ -244,46 +232,67 @@ export interface PolicySource extends CompiledObservers {
    * value as a string (`storage.ts`).
    */
   readonly storage: StorageHooks | undefined;
+  /**
+   * The guards `SensitiveString`'s options stand for (`option-guards.ts`), or
+   * `undefined` for a class that takes guards through `guards` alone and
+   * refuses those options rather than drop the constraints they ask for.
+   */
+  readonly fromOptions: ((options: SensitiveStringOptions) => OptionGuards) | undefined;
 }
+
+/** What `fromOptions` makes of one value's options. */
+export interface OptionGuards {
+  /** The specs, in the order the options are checked in. */
+  readonly specs: readonly GuardSpec[];
+  /** A revocation guard bound to the value's registry, which replaces the class's own. */
+  readonly registered: GuardSpec | undefined;
+}
+
+/**
+ * A binding as a bound class keeps it: with the spec of the guard every value
+ * of the class gets first, worked out once from its kinds.
+ */
+interface ClassBinding extends PolicySource {
+  readonly lead: GuardSpec | undefined;
+}
+
+/**
+ * The options that only `SensitiveString` reads, and the guard that does the
+ * same for any other class. Every other class refuses them: a value built with
+ * `{ ttl }` under a class that read no `ttl` would never expire.
+ */
+const FACADE_OPTIONS: ReadonlyMap<string, string> = new Map([
+  ['ttl', 'ttlGuard()'],
+  ['expiresAt', 'ttlGuard()'],
+  ['allowRenewal', 'ttlGuard()'],
+  ['maxRenewals', 'ttlGuard()'],
+  ['onExpire', 'ttlGuard()'],
+  ['maxReveals', 'budgetGuard()'],
+  ['revealWindow', 'budgetGuard()'],
+  ['maxRevealsPerWindow', 'budgetGuard()'],
+  ['revocationRegistry', 'revocationGuard()'],
+  ['restrictions', 'environmentGuard()'],
+  ['destinations', 'destinationGuard()'],
+  ['releasedBy', 'releaseGuard()'],
+]);
 
 /** A class the package may build values with. */
 export type BoundClass = abstract new (...args: never[]) => Sensitive<SensitivityClass>;
 
 interface Bound {
   readonly cls: BoundClass;
-  readonly binding: PolicySource;
+  readonly binding: ClassBinding;
 }
 
 const bindings = new WeakMap<object, Bound>();
 
 /**
- * The process-wide registry, live: a policy registered later applies to a value
- * built earlier. What the facade binds, and what the base class binds until
- * step 2 of the split takes the registry out of it.
+ * The base class's own binding: the built-in policies, frozen, with no kinds,
+ * no observers, no storage and none of `SensitiveString`'s options. A value of
+ * the base class reads no registry and no process-global switch, and a guarded
+ * one crosses no wire, because no kind would read its guards on the far side.
  */
-export const REGISTRY_POLICIES: PolicySource = Object.freeze({
-  policyFor: (klass: SensitivityClass) => getPolicy(klass),
-  hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
-  classes: () => getRegisteredClasses(),
-  kinds: compileKinds([
-    environmentKind,
-    destinationKind,
-    ttlKind,
-    releaseKind,
-    budgetKind,
-    revocationKind,
-  ]),
-  refuseUnknownFields: true,
-  storage: undefined,
-  ...NO_OBSERVERS,
-});
-
-/**
- * The base class's own binding. The same registry under an identity of its own,
- * so a derivation that mixes a base value with a facade value is refused like
- * any two bindings rather than quietly taking the first source's class.
- */
-const BASE_POLICIES: PolicySource = Object.freeze({ ...REGISTRY_POLICIES });
+const BASE_POLICIES: PolicySource = bindPolicies({}, NO_KINDS, NO_OBSERVERS, undefined);
 
 /**
  * Bind a class: every value constructed with it as `new.target`, or with a
@@ -303,7 +312,11 @@ export function bindClass(cls: BoundClass, binding: PolicySource): void {
     throw new TypeError(`bindClass: ${cls.name || 'the class'} is already bound`);
   }
 
-  bindings.set(cls, Object.freeze({ cls, binding }));
+  bindings.set(cls, Object.freeze({ cls, binding: classBinding(binding) }));
+}
+
+function classBinding(binding: PolicySource): ClassBinding {
+  return Object.freeze({ ...binding, lead: leadOf(binding.kinds) });
 }
 
 /** The nearest bound class at or above `target`, and its binding. */
@@ -390,24 +403,23 @@ export type SerializeSensitiveString = (
 export let serializeSensitiveString: SerializeSensitiveString;
 
 /**
- * Package-internal question: which of this value's constraints cannot be
- * shared with another isolate. Empty for a value that can cross.
+ * Package-internal question: whether every kind of this value's guards lets it
+ * cross to another isolate. Throws the kinds' `UnserializableGuardError` when
+ * one refuses, and returns for a value that can cross.
  *
  * Reads nothing through the gate, so asking is not a reveal and is not
  * charged, audited, or refused by anything the gate enforces.
  *
  * @internal
  */
-export type UnshareableConstraints = (
-  value: Sensitive<SensitivityClass>
-) => readonly (keyof SensitiveStringOptions)[];
+export type CheckHandoff = (value: Sensitive<SensitivityClass>) => void;
 
 /**
  * Assigned once, from the static block at the end of the class body.
  *
  * @internal
  */
-export let unshareableConstraints: UnshareableConstraints;
+export let checkHandoff: CheckHandoff;
 
 /**
  * Package-internal rendering for the structure walkers.
@@ -513,6 +525,31 @@ export let classPolicyOf: (
 export let sealedOf: (value: Sensitive<SensitivityClass>) => boolean;
 
 /**
+ * Refuse an option only `SensitiveString` reads, naming the guard that asks for
+ * the same thing. Read by `for...in`, as the facade reads them by property, so
+ * an inherited option is refused too; an option set to `undefined` is absent,
+ * as it is to the facade.
+ */
+function refuseFacadeOptions(options: SensitiveStringOptions): void {
+  for (const name in options) {
+    const guard = FACADE_OPTIONS.get(name);
+
+    if (guard !== undefined && (options as Record<string, unknown>)[name] !== undefined) {
+      throw new TypeError(
+        `Sensitive: the '${name}' option is SensitiveString's, and this class does not read ` +
+          `it; give the value guards: [${guard}] instead`
+      );
+    }
+  }
+}
+
+/** Whether a spec is of the same kind as `spec`. */
+function sameKindAs(spec: GuardSpec): (candidate: GuardSpec) => boolean {
+  const kind = specKind(spec);
+  return (candidate) => specKind(candidate) === kind;
+}
+
+/**
  * Secure wrapper for sensitive string data.
  *
  * Features:
@@ -591,7 +628,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * reassigned, so a later change to a prototype cannot move a value to another
    * binding.
    */
-  readonly #binding: PolicySource;
+  readonly #binding: ClassBinding;
   readonly #boundClass: BoundClass;
 
   /**
@@ -710,12 +747,13 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   /**
-   * A new value's guards: the specs today's options stand for, ahead of the
-   * caller's own, then each of the class's kinds shaping its share, and last
-   * the revocation guard every value of a class with that kind gets.
+   * A new value's guards: the specs the class makes of `SensitiveString`'s
+   * options, if it reads them, ahead of the caller's own, then each of the
+   * class's kinds shaping its share, and last the guard every value of the
+   * class gets, which a revocation guard among the specs takes the place of.
    */
   static #createGuards(
-    binding: PolicySource,
+    binding: ClassBinding,
     options: SensitiveStringOptions | undefined,
     klass: SensitivityClass,
     label: string | undefined
@@ -724,46 +762,32 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     let registered: GuardSpec | undefined;
 
     if (options !== undefined) {
-      // Read and checked in the order the options were checked before they
-      // became guards: the expiry, the budget, the registry, the restrictions,
-      // the destinations, the release, and the caller's guards last. That is
-      // also why the budget is not in gate order; the list is sorted once its
-      // guards exist, and is usually in order already.
-      const ttl = ttlSpec(options);
-      const budget = budgetSpec(options);
-      const registry = options.revocationRegistry;
-      registered = registry === undefined ? undefined : revocationSpec(registry);
-      const made = [
-        ttl,
-        budget,
-        environmentSpec(options),
-        destinationSpec(options),
-        releaseSpec(options),
-      ];
-      const given = requireSpecs(options.guards);
-      let list: GuardSpec[] | undefined;
+      const { fromOptions } = binding;
+      let made = NO_SPECS;
 
-      for (const spec of made) {
-        if (spec !== undefined) {
-          (list ??= []).push(spec);
-        }
+      if (fromOptions !== undefined) {
+        ({ specs: made, registered } = fromOptions(options));
+      } else {
+        refuseFacadeOptions(options);
       }
 
-      specs = list === undefined ? given : given.length === 0 ? list : [...list, ...given];
+      const given = requireSpecs(options.guards);
+      specs = given.length === 0 ? made : made.length === 0 ? given : [...made, ...given];
     }
 
-    const { kinds } = binding;
+    const { kinds, lead } = binding;
     const policy = binding.policyFor(klass);
 
     // A value with a registry checks it whatever its class, as a value with an
     // expiry option expires whatever its class; the class's kinds decide only
-    // what crosses the wire. A payload marked revoked has given the value its
-    // revocation guard already, latched.
-    const lead =
+    // what crosses the wire. A guard of the lead's kind among the specs, which a
+    // payload marked revoked brings, latched, or a caller's `revocationGuard()`,
+    // takes the lead's place.
+    const first =
       registered !== undefined
         ? registered
-        : kinds.has('revocation') && (specs.length === 0 || !specs.some(isRevocationSpec))
-          ? revocationSpec(undefined)
+        : lead !== undefined && (specs.length === 0 || !specs.some(sameKindAs(lead)))
+          ? lead
           : undefined;
 
     return createGuards(
@@ -771,7 +795,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         ? specs
         : shapeSpecs(kinds, specs, policy as BoundPolicy, klass),
       { klass, policy, label },
-      lead
+      first
     );
   }
 
@@ -1221,7 +1245,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   }
 
   static {
-    bindings.set(this, Object.freeze({ cls: this, binding: BASE_POLICIES }));
+    bindings.set(this, Object.freeze({ cls: this, binding: classBinding(BASE_POLICIES) }));
 
     // The private access is deferred to call time on purpose. A CommonJS emit
     // rewrites the class name inside the class body to a temporary that is only
@@ -1240,36 +1264,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
         return undefined;
       }
     };
-    unshareableConstraints = (value) => {
-      const names: (keyof SensitiveStringOptions)[] = [];
-
+    checkHandoff = (value) => {
       if (value.#guards.length !== 0) {
-        try {
-          value.#encodeGuards('handoff');
-        } catch (error) {
-          if (!(error instanceof UnserializableGuardError)) throw error;
-
-          // Two of the package's kinds refuse a handoff for a constraint the
-          // handoff has always reported by its options' names: a reveal limit,
-          // which another thread cannot share, and a custom restriction.
-          const named = (kind: string) =>
-            (kind === 'budget' || kind === 'environment') && error.refused.includes(kind);
-
-          if (named('budget')) {
-            names.push(...unshareableBudgetOptions(cellsOf(value.#guards)));
-          }
-
-          if (named('environment')) {
-            names.push('restrictions');
-          }
-
-          if (error.kinds.some((kind) => !named(kind))) {
-            names.push('guards');
-          }
-        }
+        value.#encodeGuards('handoff');
       }
-
-      return names;
     };
     renewGuard = (value, guard, request, ctx) => {
       value.#renewGuard(guard, request, ctx);
@@ -1459,14 +1457,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // and expired reads as the error it would raise followed by the one it
     // would not.
     const cleared = this.#clearedFlag() !== undefined ? ' CLEARED' : '';
-    const revoked =
-      observedRevocation(revocationCellsOf(this.#guards)) !== undefined ? ' REVOKED' : '';
-    const expired = isPastDeadline(deadlinesOf(this.#guards)) ? ' EXPIRED' : '';
-    const exhausted = isBudgetExhausted(cellsOf(this.#guards)) ? ' EXHAUSTED' : '';
-    return (
-      `SensitiveString<${klassLabel}> ` +
-      `{ ${this.#render('inspect')}${cleared}${revoked}${expired}${exhausted} }`
-    );
+    // ` REVOKED`, ` EXPIRED` and ` EXHAUSTED`, from the package's guards, in
+    // the order of the guards, which is the gate's.
+    const guarded = this.#guards.length === 0 ? '' : markersOf(this.#guards);
+    return `SensitiveString<${klassLabel}> { ${this.#render('inspect')}${cleared}${guarded} }`;
   }
 
   /**

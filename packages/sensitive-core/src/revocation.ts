@@ -9,6 +9,7 @@ import {
   type GuardAccess,
   type GuardHooks,
   type GuardSpec,
+  defineInspectMarker,
 } from './guard.js';
 import { defineBuiltinKind, keepSpecs, type GuardKind } from './guard-kind.js';
 import { snapshotStatelessRegExp } from './regexp.js';
@@ -518,11 +519,27 @@ export function revocationSpec(registry: unknown): GuardSpec {
     return REVOCATION_SPEC;
   }
 
-  const checked = requireRegistry(registry);
+  return registrySpec(requireRegistry(registry, 'SensitiveString: revocationRegistry'));
+}
 
+function registrySpec(registry: RevocationRegistry): GuardSpec {
   return defineBuiltinGuard('revoked', 'revocation', (_handle, { label }) =>
-    revocationHooks(undefined, label, checked)
+    revocationHooks(undefined, label, registry)
   );
+}
+
+/**
+ * The spec of a revocation guard that asks `registry` about the value's label
+ * on every read, as well as the process's own lists. A value given one checks
+ * the registry whatever its class; a class given `revocationKind` then adds no
+ * revocation guard of its own to the value.
+ *
+ * `SensitiveString` builds this from the `revocationRegistry` option.
+ *
+ * @throws TypeError If `registry` has no `isRevoked` method.
+ */
+export function revocationGuard(registry: RevocationRegistry): GuardSpec {
+  return registrySpec(requireRegistry(registry, 'revocationGuard: the registry'));
 }
 
 /**
@@ -545,15 +562,13 @@ function wireRevokedSpec(reason: string): GuardSpec {
 /**
  * @throws TypeError If `revocationRegistry` is not an object with an `isRevoked` method.
  */
-function requireRegistry(registry: unknown): RevocationRegistry {
+function requireRegistry(registry: unknown, name: string): RevocationRegistry {
   if (typeof registry !== 'object' || registry === null) {
-    throw new TypeError(
-      `SensitiveString: revocationRegistry must be an object, received ${describeType(registry)}`
-    );
+    throw new TypeError(`${name} must be an object, received ${describeType(registry)}`);
   }
 
   if (typeof (registry as Partial<RevocationRegistry>).isRevoked !== 'function') {
-    throw new TypeError('SensitiveString: revocationRegistry must have an isRevoked method');
+    throw new TypeError(`${name} must have an isRevoked method`);
   }
 
   return registry as RevocationRegistry;
@@ -834,40 +849,49 @@ function revokeAuditDetails(record: RevocationRecord): RevokeAuditDetails {
  * revocation guard all the same, which the class adds at construction rather
  * than through `shape()` so that a value with no options is not shaped for it.
  */
-export const revocationKind: GuardKind = defineBuiltinKind({
-  kind: 'revocation',
-  fields: ['revoked', 'revocationReason'],
-  policyFields: [],
-  shape: keepSpecs,
-  encode: () => 'drop',
-  decode: (wire) => {
-    const flag = wire['revoked'];
-    const reason = wire['revocationReason'];
+export const revocationKind: GuardKind = defineBuiltinKind(
+  {
+    kind: 'revocation',
+    fields: ['revoked', 'revocationReason'],
+    policyFields: [],
+    shape: keepSpecs,
+    encode: () => 'drop',
+    decode: (wire) => {
+      const flag = wire['revoked'];
+      const reason = wire['revocationReason'];
 
-    if (flag !== undefined && flag !== true) {
-      throw new Error(
-        'Invalid SerializedSensitiveString: revoked must be true or absent; ' +
-          'there is no way to mark a value as not revoked'
-      );
-    }
-
-    if (reason !== undefined && typeof reason !== 'string') {
-      throw new Error('Invalid SerializedSensitiveString: revocationReason must be a string');
-    }
-
-    if (flag === undefined) {
-      if (reason !== undefined) {
+      if (flag !== undefined && flag !== true) {
         throw new Error(
-          'Invalid SerializedSensitiveString: revocationReason without revoked: true'
+          'Invalid SerializedSensitiveString: revoked must be true or absent; ' +
+            'there is no way to mark a value as not revoked'
         );
       }
 
-      return [];
-    }
+      if (reason !== undefined && typeof reason !== 'string') {
+        throw new Error('Invalid SerializedSensitiveString: revocationReason must be a string');
+      }
 
-    return [wireRevokedSpec(reason ?? 'revoked by the sender')];
+      if (flag === undefined) {
+        if (reason !== undefined) {
+          throw new Error(
+            'Invalid SerializedSensitiveString: revocationReason without revoked: true'
+          );
+        }
+
+        return [];
+      }
+
+      return [wireRevokedSpec(reason ?? 'revoked by the sender')];
+    },
   },
-});
+  REVOCATION_SPEC
+);
+
+// What an inspection reports: a revocation already latched or on a process
+// list, never a registry's answer, which would be a network call per log line.
+defineInspectMarker('revocation', (hooks) =>
+  observedRevocation([hooks as RevocationHooks]) !== undefined ? ' REVOKED' : undefined
+);
 
 /** The cells of the revocation guards among these handles, in their order. */
 export function revocationCellsOf(guards: readonly Guard[]): RevocationCell[] {

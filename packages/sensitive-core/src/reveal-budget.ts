@@ -7,6 +7,7 @@ import {
   type Guard,
   type GuardHooks,
   type GuardSpec,
+  defineInspectMarker,
 } from './guard.js';
 import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
 // A cycle, read only at call time: the class imports this module for the
@@ -553,6 +554,10 @@ export const budgetKind: GuardKind = defineBuiltinKind({
   encode: (_guards, to) => (to === 'serialize' ? 'drop' : 'refuse'),
   decode: () => [],
 });
+
+defineInspectMarker('budget', (hooks) =>
+  isBudgetExhausted([hooks as BudgetHooks]) ? ' EXHAUSTED' : undefined
+);
 
 /** The cells of the budget guards among these handles. */
 export function cellsOf(guards: readonly Guard[]): RevealConstrained[] {

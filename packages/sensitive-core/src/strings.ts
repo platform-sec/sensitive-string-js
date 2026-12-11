@@ -16,7 +16,7 @@
 
 import { registerLibraryFile } from './library-files.js';
 import { derivePart, readPartialQuery, transform } from './operations.js';
-import { defaultCombineClasses } from './policy.js';
+import { defaultCombineClasses } from './default-policies.js';
 import { snapshotRegExp } from './regexp.js';
 import {
   classPolicyOf,

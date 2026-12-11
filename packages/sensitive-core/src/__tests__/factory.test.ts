@@ -25,6 +25,7 @@ import {
   st,
   type SensitivityClass,
   type SensitivityPolicy,
+  budgetGuard,
 } from '../index.js';
 // Internal: the one construction point every deriving method routes through,
 // whose own check is what a deriving method added later relies on.
@@ -398,8 +399,8 @@ describe('createSensitive', () => {
       const audited: string[] = [];
       const A = createSensitive({ policies: { sensitive: policy('sensitive', 'A') } });
       const B = createSensitive({ policies: { sensitive: policy('sensitive', 'B') } });
-      const a = new A(CANARY, 'sensitive', 'a', { maxReveals: 1 });
-      const b = new B(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+      const a = new A(CANARY, 'sensitive', 'a', { guards: [budgetGuard({ maxReveals: 1 })] });
+      const b = new B(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 1 })] });
       const ctx = {
         name: 'test',
         auditReveal: (value: { label?: string | undefined }) => {

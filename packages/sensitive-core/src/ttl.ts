@@ -6,7 +6,7 @@ import type {
   SensitivityPolicy,
   SensitiveStringOptions,
 } from './types.js';
-import { GuardRefusal, SensitiveStringError } from './errors.js';
+import { GuardRefusal, RenewalNotAllowedError } from './errors.js';
 import {
   builtinHooksFor,
   guardKind,
@@ -15,6 +15,7 @@ import {
   type GuardHooks,
   type GuardSpec,
   type RenewalPlan as GuardRenewalPlan,
+  defineInspectMarker,
 } from './guard.js';
 import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
 // A cycle, read only at call time: the class imports this module for the
@@ -84,31 +85,9 @@ export class ExpiredSensitiveValueError extends GuardRefusal {
   }
 }
 
-/** Why a renewal was refused. */
-export type RenewalRefusal = 'policy' | 'exhausted' | 'no-expiration' | 'derived' | 'capped';
-
-/**
- * Raised when `renew()` cannot extend a deadline.
- */
-export class RenewalNotAllowedError extends SensitiveStringError {
-  override readonly name = 'RenewalNotAllowedError';
-  override readonly code = 'renewal-not-allowed';
-
-  constructor(
-    readonly reason: RenewalRefusal,
-    readonly label?: string
-  ) {
-    const reasons: Record<RenewalRefusal, string> = {
-      policy: 'renewal is not allowed for this value',
-      exhausted: 'the maximum number of renewals has been reached',
-      'no-expiration': 'the value has no expiration to renew',
-      derived: 'the value is derived from another value, so renew the value it came from',
-      capped: 'the lifetime cap leaves no room to extend',
-    };
-
-    super(`Cannot renew${label !== undefined ? ` '${label}'` : ''}: ${reasons[reason]}`);
-  }
-}
+// The refusal lives beside the base's other refusals, because the base raises
+// it for a derivative without loading this module.
+export { RenewalNotAllowedError, type RenewalRefusal } from './errors.js';
 
 /**
  * Expiry state, shared by reference between a value and everything derived from
@@ -732,6 +711,12 @@ export function deadlinesOf(guards: readonly Guard[]): ExpiryState[] {
 export function isPastDeadline(states: readonly ExpiryState[]): boolean {
   return expiredAmong(states, false) !== undefined;
 }
+
+// What an inspection reports of a deadline that has passed, without firing
+// `onExpire`: printing a value is not using it.
+defineInspectMarker('ttl', (hooks) =>
+  isPastDeadline([hooks as ExpiryHooks]) ? ' EXPIRED' : undefined
+);
 
 /**
  * The ttl kind. A deadline travels as `expiresAt`, the earliest of a value's,

@@ -8,7 +8,7 @@ import {
   type BoundClass,
   type PolicySource,
 } from './sensitive-string.js';
-import { defaultCombineClasses } from './policy.js';
+import { defaultCombineClasses } from './default-policies.js';
 
 /**
  * `instanceof SensitiveString` narrows to `SensitiveString<any>`, because the

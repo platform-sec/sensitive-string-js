@@ -326,6 +326,16 @@ describe('the base loads none of them', () => {
     'sealed-storage.ts',
     'bson.ts',
     'winston.ts',
+    // The registry, `SensitiveString`'s options and the six guards they stand
+    // for: a class takes guards as specs and kinds it is given (step 3a).
+    'policy.ts',
+    'option-guards.ts',
+    'ttl.ts',
+    'reveal-budget.ts',
+    'revocation.ts',
+    'environment.ts',
+    'destination.ts',
+    'release.ts',
   ];
 
   it('sees every form of a runtime import, and no type-only one', () => {
@@ -348,6 +358,8 @@ describe('the base loads none of them', () => {
     expect(closure('facade.ts')).toContain('sealing.ts');
     expect(closure('index.ts')).toContain('winston.ts');
     expect(closure('sensitive-string.ts')).toContain('observer.ts');
+    expect(closure('facade.ts')).toContain('option-guards.ts');
+    expect(closure('option-guards.ts')).toContain('revocation.ts');
   });
 
   it.each(LITE)('%s', (root) => {

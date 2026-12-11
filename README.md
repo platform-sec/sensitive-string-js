@@ -1447,13 +1447,15 @@ The rules a guard runs under:
   given `revocationKind` gets a revocation guard, which is what `revoke()`, `revokeByLabel()`,
   `revokeByPattern()` and a `revocationRegistry` act through, so `guardsOf()` lists one first on
   every `SensitiveString`; a class without the kind is revoked by none of the lists. A class from
-  `createSensitive()` takes the options as `SensitiveString` does, or the specs from
-  `ttlGuard(options)`, `budgetGuard(limits)`, `environmentGuard(restrictions)`,
-  `destinationGuard(binding)` and `releaseGuard(promise)`, and sends the guards only if it was given
-  `ttlKind`, `budgetKind`, `environmentKind`, `destinationKind`, `releaseKind` and
-  `revocationKind`. `ttlKind` also reads the policy's `allowRenewal`, `defaultTtl`, `maxTtl` and
+  `createSensitive()` takes these constraints as specs, from `ttlGuard(options)`,
+  `budgetGuard(limits)`, `revocationGuard(registry)`, `environmentGuard(restrictions)`,
+  `destinationGuard(binding)` and `releaseGuard(promise)`, in `guards`. It refuses
+  `SensitiveString`'s options for them (`ttl`, `maxReveals`, `revocationRegistry`, `restrictions`
+  and the rest) with a `TypeError` that names the guard, rather than build a value without the
+  constraint. It sends the guards only if it was given `ttlKind`, `budgetKind`, `environmentKind`,
+  `destinationKind`, `releaseKind` and `revocationKind`. `ttlKind` also reads the policy's `allowRenewal`, `defaultTtl`, `maxTtl` and
   `requireExpiration`, so a policy that sets one needs it, and it gives a value one deadline at
-  most, decided under the class's policy whether it came from an option, a spec or the wire.
+  most, decided under the class's policy whether it came from a spec or the wire.
   `budgetKind` drops a budget from `serialize()` and refuses a handoff, as the class always has,
   and `revocationKind` drops its guard from both, since a revoked value is never read to be sent.
   The members that read these (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`,

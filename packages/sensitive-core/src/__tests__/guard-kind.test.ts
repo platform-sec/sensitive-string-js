@@ -27,6 +27,7 @@ import {
   type GuardWireTarget,
   type RevealContext,
   type WireFields,
+  budgetGuard,
 } from '../index.js';
 import { concat, substring } from '../strings.js';
 
@@ -394,8 +395,7 @@ describe('a factory given kinds', () => {
       // The budget kind too: the reveal limit below is a guard of its own.
       const Bound = createSensitive({ kinds: [kind, budgetKind] });
       const value = new Bound(CANARY, 'sensitive', 'v', {
-        guards: [fence('eu')],
-        maxReveals: 1,
+        guards: [fence('eu'), budgetGuard({ maxReveals: 1 })],
       });
 
       const error = caught(() => value.serialize(inRegion('eu', log)));

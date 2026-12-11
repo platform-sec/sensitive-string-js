@@ -96,6 +96,12 @@ export interface CompiledKind {
   readonly decode: GuardKind['decode'];
   /** A package kind whose `shape()` returns the specs it is given, so it need not be asked. */
   readonly passive: boolean;
+  /**
+   * For a package kind, the spec of the guard every value of the class gets,
+   * which the class adds at construction rather than through `shape()`, so a
+   * value with no options is not shaped for it.
+   */
+  readonly lead: GuardSpec | undefined;
 }
 
 /**
@@ -166,8 +172,11 @@ export const NO_KINDS: ReadonlyMap<string, CompiledKind> = new Map();
 
 const KIND = /^[a-z][a-z0-9-]*$/;
 
-/** The package's own kind objects, the only ones allowed a reserved name. */
-const builtinKinds = new WeakSet<object>();
+/**
+ * The package's own kind objects, the only ones allowed a reserved name, each
+ * with the spec of the guard every value of a class given it gets, if any.
+ */
+const builtinKinds = new WeakMap<object, GuardSpec | undefined>();
 
 /**
  * The wire and policy fields of the package's own kinds, by the kind that owns
@@ -182,13 +191,13 @@ const reservedPolicyFields = new Map<string, string>();
  *
  * @internal
  */
-export function defineBuiltinKind(kind: GuardKind): GuardKind {
+export function defineBuiltinKind(kind: GuardKind, lead?: GuardSpec): GuardKind {
   const frozen = Object.freeze({
     ...kind,
     fields: Object.freeze([...kind.fields]),
     policyFields: Object.freeze([...kind.policyFields]),
   });
-  builtinKinds.add(frozen);
+  builtinKinds.set(frozen, lead);
 
   for (const field of frozen.fields) reservedWireFields.set(field, frozen.kind);
   for (const field of frozen.policyFields) reservedPolicyFields.set(field, frozen.kind);
@@ -276,7 +285,23 @@ function compileKind(candidate: unknown): CompiledKind {
     encode: (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
     decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
     passive: builtinKinds.has(candidate) && shapeHook === keepSpecs,
+    lead: builtinKinds.get(candidate),
   } satisfies CompiledKind);
+}
+
+/**
+ * The spec of the guard every value of a class with these kinds gets, placed
+ * first: the revocation guard, for a class given `revocationKind`. Asked once
+ * per class, when it is bound.
+ */
+export function leadOf(kinds: ReadonlyMap<string, CompiledKind>): GuardSpec | undefined {
+  for (const kind of kinds.values()) {
+    if (kind.lead !== undefined) {
+      return kind.lead;
+    }
+  }
+
+  return undefined;
 }
 
 function fieldList(value: unknown, kind: string, name: string): readonly string[] {

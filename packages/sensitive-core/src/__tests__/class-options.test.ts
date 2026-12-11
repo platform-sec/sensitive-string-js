@@ -1,0 +1,273 @@
+/**
+ * Step 3a: the base class knows none of the package's guards. `SensitiveString`
+ * reads today's options as guards through its binding; the base class and a
+ * class from `createSensitive()` take guards as specs and refuse those options
+ * rather than drop the constraint one asks for. The base class reads the
+ * built-in policies, never the registry, and has no kinds. What an inspection
+ * reports of a value's guards comes from the guards' own modules.
+ */
+
+import * as util from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  budgetGuard,
+  createSensitive,
+  destinationKind,
+  environmentKind,
+  budgetKind,
+  getPolicy,
+  pruneRevocations,
+  registerPolicy,
+  releaseKind,
+  resetPolicies,
+  revocationGuard,
+  revocationKind,
+  RevocationList,
+  revokeByLabel,
+  RevokedSensitiveValueError,
+  SensitiveString,
+  ttlGuard,
+  ttlKind,
+  guardsOf,
+  UnknownWireFieldError,
+  UnserializableGuardError,
+} from '../index.js';
+import { defineInspectMarker } from '../guard.js';
+import { Sensitive } from '../sensitive-string.js';
+import type { SensitiveStringOptions } from '../types.js';
+
+const CANARY = 'LEAKED_SECRET_class_options_7Qm2';
+
+/**
+ * Each option only `SensitiveString` reads, a value for it, its guard, and the
+ * kind of guard the facade makes of it, given the options beside it that it
+ * needs: a renewal setting or a callback means nothing without a deadline.
+ */
+const FACADE_OPTIONS: [keyof SensitiveStringOptions, unknown, string, string, object][] = [
+  ['ttl', 1_000, 'ttlGuard()', 'ttl', {}],
+  ['expiresAt', new Date(Date.now() + 60_000), 'ttlGuard()', 'ttl', {}],
+  ['allowRenewal', true, 'ttlGuard()', 'ttl', { ttl: 1_000 }],
+  ['maxRenewals', 2, 'ttlGuard()', 'ttl', { ttl: 1_000 }],
+  ['onExpire', () => undefined, 'ttlGuard()', 'ttl', { ttl: 1_000 }],
+  ['maxReveals', 1, 'budgetGuard()', 'budget', {}],
+  ['revealWindow', 1_000, 'budgetGuard()', 'budget', { maxRevealsPerWindow: 1 }],
+  ['maxRevealsPerWindow', 1, 'budgetGuard()', 'budget', { revealWindow: 1_000 }],
+  ['revocationRegistry', new RevocationList(), 'revocationGuard()', 'revocation', {}],
+  ['restrictions', { allowedEnvironments: ['test'] }, 'environmentGuard()', 'environment', {}],
+  ['destinations', { sinks: ['api'] }, 'destinationGuard()', 'destination', {}],
+  ['releasedBy', Promise.resolve(true), 'releaseGuard()', 'release', {}],
+];
+
+const ALL_KINDS = [
+  environmentKind,
+  destinationKind,
+  ttlKind,
+  releaseKind,
+  budgetKind,
+  revocationKind,
+];
+
+/** Every class that reads guards alone, including one given all six kinds. */
+const GUARDS_ONLY: [string, () => typeof Sensitive][] = [
+  ['the base class', () => Sensitive],
+  ['a class from createSensitive()', () => createSensitive()],
+  ['a class given every package kind', () => createSensitive({ kinds: ALL_KINDS })],
+];
+
+function caught(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+
+  throw new Error('expected a throw');
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  pruneRevocations(Date.now() + 1);
+  resetPolicies();
+});
+
+describe("SensitiveString's options", () => {
+  describe.each(GUARDS_ONLY)('%s', (_name, make) => {
+    it.each(FACADE_OPTIONS)('refuses %s, naming %s', (option, value, guard) => {
+      const Cls = make();
+      const error = caught(() => new Cls(CANARY, 'sensitive', 'o', { [option]: value }));
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as Error).message).toContain(`'${option}'`);
+      expect((error as Error).message).toContain(`guards: [${guard}]`);
+      expect((error as Error).message).not.toContain(CANARY);
+    });
+
+    it('takes an option set to undefined as absent, as the facade does', () => {
+      const Cls = make();
+      // As untyped code passes them, spread from a configuration with gaps.
+      const options = {
+        ttl: undefined,
+        maxReveals: undefined,
+      } as unknown as SensitiveStringOptions;
+      const value = new Cls(CANARY, 'sensitive', 'o', options);
+
+      expect(value.reveal(undefined)).toBe(CANARY);
+    });
+
+    it('refuses an inherited option, which the facade would read', () => {
+      const Cls = make();
+      const options = Object.create({ maxReveals: 1 }) as SensitiveStringOptions;
+
+      expect(() => new Cls(CANARY, 'sensitive', 'o', options)).toThrow(/'maxReveals'/);
+    });
+
+    it('refuses the option before it reads the guards', () => {
+      const Cls = make();
+      const options = { ttl: 1_000, guards: 'not a list' } as unknown as SensitiveStringOptions;
+
+      expect(() => new Cls(CANARY, 'sensitive', 'o', options)).toThrow(/'ttl'/);
+    });
+
+    it('takes the same constraint as a guard', () => {
+      const Cls = make();
+      const value = new Cls(CANARY, 'sensitive', 'o', {
+        guards: [budgetGuard({ maxReveals: 1 })],
+      });
+
+      expect(value.reveal(undefined)).toBe(CANARY);
+      expect(() => value.reveal(undefined)).toThrow(/limit/i);
+    });
+  });
+
+  it.each(FACADE_OPTIONS)('SensitiveString reads %s', (option, value, _guard, kind, beside) => {
+    const made = new SensitiveString(CANARY, 'sensitive', 'o', { ...beside, [option]: value });
+    const kinds = guardsOf(made).map(({ guard }) => guard.kind);
+
+    expect(kinds).toContain(kind);
+    // The registry's guard takes the place of the one every facade value gets.
+    expect(kinds.filter((each) => each === 'revocation')).toHaveLength(1);
+  });
+});
+
+describe("SensitiveString's order", () => {
+  // Before the options became guards the constructor checked the expiry ahead
+  // of the budget, and a value with both wrong reports the expiry's fault.
+  it('checks the expiry options ahead of the budget', () => {
+    const both = () => new SensitiveString(CANARY, 'sensitive', 'o', { ttl: -1, maxReveals: -1 });
+
+    expect(both).toThrow(RangeError);
+    expect(both).toThrow(/\bttl\b/);
+    expect(both).not.toThrow(/maxReveals/);
+  });
+});
+
+describe('revocationGuard()', () => {
+  it('stands in for the revocation guard of a class with the kind', () => {
+    const registry = new RevocationList();
+    const Cls = createSensitive({ kinds: [revocationKind] });
+    const value = new Cls(CANARY, 'sensitive', 'listed', { guards: [revocationGuard(registry)] });
+    const plain = new Cls(CANARY, 'sensitive', 'plain');
+
+    expect(guardsOf(value).map(({ guard }) => guard.kind)).toEqual(['revocation']);
+    expect(guardsOf(plain).map(({ guard }) => guard.kind)).toEqual(['revocation']);
+
+    registry.revoke('listed', 'rotated');
+
+    expect(caught(() => value.reveal(undefined))).toMatchObject({
+      constructor: RevokedSensitiveValueError,
+      scope: 'registry',
+    });
+    expect(plain.reveal(undefined)).toBe(CANARY);
+  });
+
+  it('refuses something that is not a registry, naming itself', () => {
+    expect(() => revocationGuard({} as never)).toThrow(
+      'revocationGuard: the registry must have an isRevoked method'
+    );
+    expect(() => revocationGuard(null as never)).toThrow(
+      'revocationGuard: the registry must be an object'
+    );
+  });
+});
+
+describe('the base class', () => {
+  it('reads the built-in policies, not the registry', () => {
+    registerPolicy(
+      { ...getPolicy('sensitive'), redact: () => '[REGISTERED]' },
+      { overwrite: true }
+    );
+
+    expect(String(new SensitiveString(CANARY, 'sensitive'))).toBe('[REGISTERED]');
+    expect(String(new Sensitive(CANARY, 'sensitive'))).toBe('[REDACTED:sensitive]');
+  });
+
+  it('has no revocation guard, so the process lists do not reach it', () => {
+    const base = new Sensitive(CANARY, 'sensitive', 'listed');
+    const facade = new SensitiveString(CANARY, 'sensitive', 'listed');
+
+    revokeByLabel('listed', 'rotated');
+
+    expect(guardsOf(base)).toEqual([]);
+    expect(base.reveal(undefined)).toBe(CANARY);
+    expect(() => facade.reveal()).toThrow(RevokedSensitiveValueError);
+  });
+
+  it('has no kinds, so a guarded value crosses no wire and a guard field is unknown', () => {
+    const value = new Sensitive(CANARY, 'sensitive', 't', {
+      guards: [ttlGuard({ ttl: 60_000 })],
+    });
+
+    expect(caught(() => value.serialize(undefined))).toMatchObject({
+      constructor: UnserializableGuardError,
+      kinds: ['ttl'],
+    });
+    expect(() =>
+      Sensitive.deserialize({
+        __sensitive: true,
+        klass: 'sensitive',
+        value: CANARY,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+    ).toThrow(UnknownWireFieldError);
+  });
+});
+
+describe('inspection markers', () => {
+  it("reports the package's guards in the gate's order, whatever order they were given in", () => {
+    vi.useFakeTimers({ now: 0 });
+    const value = new Sensitive(CANARY, 'sensitive', 'm', {
+      guards: [
+        budgetGuard({ maxReveals: 1 }),
+        ttlGuard({ ttl: 1_000 }),
+        revocationGuard(new RevocationList()),
+      ],
+    });
+
+    expect(util.inspect(value)).toBe('SensitiveString<sensitive:m> { [REDACTED:sensitive] }');
+
+    value.reveal(undefined);
+    vi.setSystemTime(1_000);
+    revokeByLabel('m', 'rotated');
+
+    const shown = util.inspect(value);
+    expect(shown).toBe(
+      'SensitiveString<sensitive:m> { [REDACTED:sensitive] REVOKED EXPIRED EXHAUSTED }'
+    );
+    expect(shown).not.toContain(CANARY);
+  });
+
+  it('reports each marker once, for a derivative of two expired values', () => {
+    vi.useFakeTimers({ now: 0 });
+    const a = new SensitiveString('a', 'sensitive', 'a', { ttl: 1_000 });
+    const b = new SensitiveString('b', 'sensitive', 'b', { ttl: 2_000 });
+    const joined = a.concat(b);
+    vi.setSystemTime(2_000);
+
+    expect(util.inspect(joined)).toMatch(/\[REDACTED:sensitive\] EXPIRED }$/);
+  });
+
+  it('lets each package kind register one marker, and no other kind any', () => {
+    expect(() => defineInspectMarker('ttl', () => ' FINE')).toThrow(/has a marker/);
+    expect(() => defineInspectMarker('geo-fence', () => ' FINE')).toThrow(/not a package kind/);
+  });
+});

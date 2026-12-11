@@ -26,13 +26,16 @@ import { assignOwn } from './own-property.js';
 import { probeBuiltin, probeEntries, probeProperty, probeTag } from './probe.js';
 import { containsSensitive, sensitiveClassesIn } from './redact.js';
 import {
+  checkHandoff,
+  guardsOf,
   resolveBinding,
   Sensitive,
   serializeSensitiveString,
-  unshareableConstraints,
   type BoundClass,
   type PolicySource,
 } from './sensitive-string.js';
+import { UnserializableGuardError } from './guard-kind.js';
+import { cellsOf, unshareableBudgetOptions } from './reveal-budget.js';
 import type { SensitiveString } from './facade.js';
 import { expiresAt, ExpiredSensitiveValueError, isExpired } from './ttl.js';
 import type {
@@ -774,6 +777,44 @@ function requirePortable(value: unknown, path: string, transport: WorkerTranspor
 
   if (failure !== undefined) {
     throw new UnportableDataError(failure.path, transport, failure.detail);
+  }
+}
+
+/**
+ * Which of a value's constraints cannot be shared with another isolate, by the
+ * names of the options that ask for them, or none for a value that can cross.
+ * Two of the package's kinds refuse a handoff for a constraint the handoff has
+ * always reported by its options' names: a reveal limit, which another thread
+ * cannot share, and a custom restriction. Any other refusal is `'guards'`.
+ *
+ * Reads nothing through the gate, so asking is not a reveal.
+ */
+function unshareableConstraints(
+  value: Sensitive<SensitivityClass>
+): readonly (keyof SensitiveStringOptions)[] {
+  try {
+    checkHandoff(value);
+    return [];
+  } catch (error) {
+    if (!(error instanceof UnserializableGuardError)) throw error;
+
+    const names: (keyof SensitiveStringOptions)[] = [];
+    const named = (kind: string) =>
+      (kind === 'budget' || kind === 'environment') && error.refused.includes(kind);
+
+    if (named('budget')) {
+      names.push(...unshareableBudgetOptions(cellsOf(guardsOf(value).map(({ guard }) => guard))));
+    }
+
+    if (named('environment')) {
+      names.push('restrictions');
+    }
+
+    if (error.kinds.some((kind) => !named(kind))) {
+      names.push('guards');
+    }
+
+    return names;
   }
 }
 

@@ -726,3 +726,58 @@ export function builtinHooksFor(guard: Guard): GuardHooks | undefined {
 export function hooksFor(guard: Guard): GuardHooks | undefined {
   return isHandle(guard) ? hooksOfHandle(guard) : undefined;
 }
+
+/**
+ * What an inspection writes after a value's rendering for one of the package's
+ * kinds, given the hooks of one guard of that kind: ` EXPIRED` for a deadline
+ * that has passed, `undefined` for a guard with nothing to report. Registered
+ * by the kind's own module when it loads, so the class reports a state without
+ * importing the module that keeps it.
+ */
+type InspectMarker = (hooks: GuardHooks) => string | undefined;
+
+const inspectMarkers = new Map<string, InspectMarker>();
+
+/**
+ * Register the inspection marker of one of the package's own kinds. Once per
+ * kind: a second registration would let a module loaded later change what a
+ * log line says about a value.
+ *
+ * @internal
+ */
+export function defineInspectMarker(kind: string, marker: InspectMarker): void {
+  if (!BUILTIN_GUARD_KINDS.has(kind) || inspectMarkers.has(kind)) {
+    throw new TypeError(`defineInspectMarker: '${kind}' has a marker or is not a package kind`);
+  }
+
+  inspectMarkers.set(kind, marker);
+}
+
+/**
+ * The markers of a value's guards, each once, in the order of its guards, which
+ * is the order the gate would refuse in: ` REVOKED EXPIRED EXHAUSTED`. Only the
+ * package's guards report, and each marker observes without deciding: it calls
+ * nothing outside the process and latches nothing, because a log line must not
+ * make a network call and a value that was only printed has not been used.
+ *
+ * @internal
+ */
+export function markersOf(guards: readonly Guard[]): string {
+  let markers = '';
+
+  for (const guard of guards) {
+    const handle = handleOf(guard);
+
+    if (!isBuiltin(handle)) {
+      continue;
+    }
+
+    const marker = inspectMarkers.get(handleKindOf(handle))?.(hooksOfHandle(handle));
+
+    if (marker !== undefined && !markers.includes(marker)) {
+      markers += marker;
+    }
+  }
+
+  return markers;
+}

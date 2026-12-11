@@ -26,16 +26,30 @@
 
 import { getCurrentRevealContext } from './context.js';
 import { registerLibraryFile } from './library-files.js';
-import { REGISTRY_POLICIES, Sensitive, bindClass } from './sensitive-string.js';
-import { compileObservers } from './observer.js';
+import { Sensitive, bindClass, type PolicySource } from './sensitive-string.js';
+import { getPolicy, getRegisteredClasses, hasPolicy } from './policy.js';
+import { compileKinds } from './guard-kind.js';
+import { optionGuards } from './option-guards.js';
+import { environmentKind } from './environment.js';
+import { destinationKind } from './destination.js';
+import { releaseKind } from './release.js';
+import { compileObservers, NO_OBSERVERS } from './observer.js';
 import { devInfo, devModeObserver, type DevInfo } from './dev-mode.js';
 import { memoryHygieneObserver } from './hygiene.js';
 import { isSealed, sealedStorage } from './sealed-storage.js';
 import { compileStorage } from './storage.js';
 import { redactionObserver } from './redaction-observer.js';
-import { isExhausted, revealsRemaining } from './reveal-budget.js';
-import { isRevoked, revocationReason, revoke, revokedAt } from './revocation.js';
-import { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlRemaining } from './ttl.js';
+import { budgetKind, isExhausted, revealsRemaining } from './reveal-budget.js';
+import { isRevoked, revocationKind, revocationReason, revoke, revokedAt } from './revocation.js';
+import {
+  expiresAt,
+  isExpired,
+  isRenewable,
+  renew,
+  renewalCount,
+  ttlKind,
+  ttlRemaining,
+} from './ttl.js';
 import * as hashing from './hashing.js';
 import * as masking from './masking.js';
 import * as regex from './regex.js';
@@ -62,6 +76,29 @@ registerLibraryFile();
  * value a member reads, `equals()`'s other operand and `hmac()`'s key included,
  * is read under the same context, as it was when the base read the store.
  */
+/**
+ * The process-wide registry, live: a policy registered later applies to a value
+ * built earlier. The six package kinds, in the order the wire was decoded in
+ * before they were kinds, and today's options read as their guards.
+ */
+const REGISTRY_POLICIES: PolicySource = Object.freeze({
+  policyFor: (klass: SensitivityClass) => getPolicy(klass),
+  hasPolicy: (klass: SensitivityClass) => hasPolicy(klass),
+  classes: () => getRegisteredClasses(),
+  kinds: compileKinds([
+    environmentKind,
+    destinationKind,
+    ttlKind,
+    releaseKind,
+    budgetKind,
+    revocationKind,
+  ]),
+  refuseUnknownFields: true,
+  storage: undefined,
+  fromOptions: optionGuards,
+  ...NO_OBSERVERS,
+});
+
 function orAmbient(ctx: RevealContext | undefined): RevealContext | undefined {
   return ctx ?? getCurrentRevealContext() ?? undefined;
 }

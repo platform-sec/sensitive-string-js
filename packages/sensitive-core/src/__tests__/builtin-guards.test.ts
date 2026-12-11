@@ -49,6 +49,9 @@ import {
   getPolicy,
   pruneRevocations,
   RevocationList,
+  registerPolicy,
+  resetPolicies,
+  revocationGuard,
   revocationKind,
   revokeByLabel,
   RevokedSensitiveValueError,
@@ -221,7 +224,9 @@ describe('release', () => {
 
   it('refuses the wire in a class not given the release kind', async () => {
     const Bound = createSensitive();
-    const value = new Bound(CANARY, 'sensitive', 'r', { releasedBy: Promise.resolve(true) });
+    const value = new Bound(CANARY, 'sensitive', 'r', {
+      guards: [releaseGuard(Promise.resolve(true))],
+    });
     await Promise.resolve();
     await Promise.resolve();
 
@@ -303,7 +308,7 @@ describe('destination', () => {
 
   it('refuses the wire in a class not given the destination kind, both ways', () => {
     const Bound = createSensitive();
-    const value = new Bound(CANARY, 'credential', 'd', { destinations: binding });
+    const value = new Bound(CANARY, 'credential', 'd', { guards: [destinationGuard(binding)] });
 
     expect(caught(() => value.serialize(toward('api.example.com')))).toMatchObject({
       constructor: UnserializableGuardError,
@@ -352,7 +357,7 @@ describe('destination', () => {
 
   it('carries the binding through a worker handoff', () => {
     const Bound = createSensitive({ kinds: [destinationKind] });
-    const value = new Bound(CANARY, 'credential', 'd', { destinations: binding });
+    const value = new Bound(CANARY, 'credential', 'd', { guards: [destinationGuard(binding)] });
 
     const payload = toWorkerPayload({ token: value }, { context: toward('api.example.com') });
     const { values } = workerFor(Bound).fromWorkerPayload<{ token: typeof value }>(payload);
@@ -488,7 +493,7 @@ describe('environment', () => {
   it('refuses the wire in a class not given the environment kind, naming the kind', () => {
     declare('eu-west-1');
     const Bound = createSensitive();
-    const value = new Bound(CANARY, 'sensitive', 'e', { restrictions: euOnly });
+    const value = new Bound(CANARY, 'sensitive', 'e', { guards: [environmentGuard(euOnly)] });
 
     expect(caught(() => value.serialize(undefined))).toMatchObject({
       constructor: UnserializableGuardError,
@@ -686,7 +691,7 @@ describe('budget', () => {
 
   it('keeps the members on the facade only', () => {
     const Bound = createSensitive({ kinds: [budgetKind] });
-    const value = new Bound(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+    const value = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 1 })] });
 
     expect('revealsRemaining' in value).toBe(false);
     expect('isExhausted' in value).toBe(false);
@@ -696,7 +701,7 @@ describe('budget', () => {
   it('drops the budget from the wire, through the facade and a class given the kind', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'b', { maxReveals: 1 });
     const Bound = createSensitive({ kinds: [budgetKind] });
-    const bound = new Bound(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+    const bound = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 1 })] });
 
     const expected = { __sensitive: true, klass: 'sensitive', value: CANARY, label: 'b' };
     expect(value.serialize()).toEqual(expected);
@@ -708,7 +713,7 @@ describe('budget', () => {
   it('refuses the wire in a class not given the budget kind, before reading', () => {
     const log: string[] = [];
     const Bound = createSensitive();
-    const value = new Bound(CANARY, 'sensitive', 'b', { maxReveals: 1 });
+    const value = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 1 })] });
 
     const error = caught(() =>
       value.serialize({ name: 'test', auditReveal: () => void log.push('audit') })
@@ -795,18 +800,24 @@ describe('ttl', () => {
     expect(expiresAt(value)?.getTime()).toBe(1_000);
   });
 
+  // The facade's: `ttlGuard()` takes a deadline, so only the option can ask
+  // for a callback on the policy's.
   it("keeps an onExpire given alone for the policy's deadline", () => {
     vi.useFakeTimers({ now: 0 });
     const fired: string[] = [];
-    const Bound = createSensitive({
-      policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) },
-      kinds: [ttlKind],
-    });
-    const value = new Bound(CANARY, 'sensitive', 't', { onExpire: () => void fired.push('t') });
-    vi.setSystemTime(1_000);
+    registerPolicy(policy('sensitive', { defaultTtl: 1_000 }), { overwrite: true });
 
-    expect(isExpired(value)).toBe(true);
-    expect(fired).toEqual(['t']);
+    try {
+      const value = new SensitiveString(CANARY, 'sensitive', 't', {
+        onExpire: () => void fired.push('t'),
+      });
+      vi.setSystemTime(1_000);
+
+      expect(isExpired(value)).toBe(true);
+      expect(fired).toEqual(['t']);
+    } finally {
+      resetPolicies();
+    }
   });
 
   it("reports a derivative's renewals as none, however often its source renewed", () => {
@@ -908,7 +919,10 @@ describe('ttl', () => {
 
     expect(() => new Bound(CANARY, 'credential', 't')).toThrow(/requires an expiration/);
     expect(
-      () => new Bound(CANARY, 'credential', 't', { ttl: 1_000, guards: [ttlGuard({ ttl: 2_000 })] })
+      () =>
+        new Bound(CANARY, 'credential', 't', {
+          guards: [ttlGuard({ ttl: 1_000 }), ttlGuard({ ttl: 2_000 })],
+        })
     ).toThrow('a value has one deadline');
   });
 
@@ -922,8 +936,10 @@ describe('ttl', () => {
 
   it('applies the class default for renewal in a class not given the kind', () => {
     const Bound = createSensitive();
-    const credential = new Bound(CANARY, 'credential', 'c', { ttl: 60_000 });
-    const sensitive = new Bound(CANARY, 'sensitive', 's', { ttl: 60_000 });
+    const credential = new Bound(CANARY, 'credential', 'c', {
+      guards: [ttlGuard({ ttl: 60_000 })],
+    });
+    const sensitive = new Bound(CANARY, 'sensitive', 's', { guards: [ttlGuard({ ttl: 60_000 })] });
 
     expect(caught(() => renew(credential, 1_000, {}, undefined))).toMatchObject({
       reason: 'policy',
@@ -934,7 +950,7 @@ describe('ttl', () => {
   it('renews through renewGuard(), and refuses a request that is not a renewal', () => {
     vi.useFakeTimers({ now: 0 });
     const Bound = createSensitive();
-    const value = new Bound(CANARY, 'sensitive', 't', { ttl: 1_000 });
+    const value = new Bound(CANARY, 'sensitive', 't', { guards: [ttlGuard({ ttl: 1_000 })] });
     const guard = ownTtl(value)!;
 
     renewGuard(value, guard, { additionalTtl: 2_000 }, undefined);
@@ -969,7 +985,7 @@ describe('ttl', () => {
 
   it('keeps the members on the facade only', () => {
     const Bound = createSensitive({ kinds: [ttlKind] });
-    const value = new Bound(CANARY, 'sensitive', 't', { ttl: 1_000 });
+    const value = new Bound(CANARY, 'sensitive', 't', { guards: [ttlGuard({ ttl: 1_000 })] });
 
     for (const member of ['expiresAt', 'isExpired', 'ttlRemaining', 'isRenewable', 'renew']) {
       expect(member in value).toBe(false);
@@ -978,7 +994,7 @@ describe('ttl', () => {
 
   it('refuses the wire in a class not given the ttl kind, both ways', () => {
     const Bound = createSensitive();
-    const value = new Bound(CANARY, 'sensitive', 't', { ttl: 60_000 });
+    const value = new Bound(CANARY, 'sensitive', 't', { guards: [ttlGuard({ ttl: 60_000 })] });
 
     expect(caught(() => value.serialize(undefined))).toMatchObject({
       constructor: UnserializableGuardError,
@@ -996,8 +1012,8 @@ describe('ttl', () => {
   it('carries the earliest deadline across the wire in a class given the kind', () => {
     vi.useFakeTimers({ now: 0 });
     const Bound = createSensitive({ kinds: [ttlKind] });
-    const first = new Bound('a', 'sensitive', 'a', { ttl: 5_000 });
-    const second = new Bound('b', 'sensitive', 'b', { ttl: 2_000 });
+    const first = new Bound('a', 'sensitive', 'a', { guards: [ttlGuard({ ttl: 5_000 })] });
+    const second = new Bound('b', 'sensitive', 'b', { guards: [ttlGuard({ ttl: 2_000 })] });
     const joined = concat(first, second, undefined);
 
     const wire = joined.serialize(undefined);
@@ -1105,7 +1121,9 @@ describe('revocation', () => {
   it('checks a registry given to a value of a class without the kind, which cannot send it', () => {
     const Without = createSensitive({});
     const registry = new RevocationList();
-    const value = new Without(CANARY, 'sensitive', 'registered', { revocationRegistry: registry });
+    const value = new Without(CANARY, 'sensitive', 'registered', {
+      guards: [revocationGuard(registry)],
+    });
 
     registry.revoke('registered', 'rotated');
 
@@ -1114,7 +1132,9 @@ describe('revocation', () => {
       scope: 'registry',
     });
 
-    const other = new Without(CANARY, 'sensitive', 'other', { revocationRegistry: registry });
+    const other = new Without(CANARY, 'sensitive', 'other', {
+      guards: [revocationGuard(registry)],
+    });
 
     expect(caught(() => other.serialize(undefined))).toMatchObject({
       constructor: UnserializableGuardError,
@@ -1143,16 +1163,20 @@ describe('revocation', () => {
   // options, first: it is decided when the value's ttl guard is created, after
   // every option has been checked. Only a value with two faults can tell.
   it("decides the policy's expiry after every option", () => {
-    const Bound = createSensitive({
-      policies: { sensitive: { ...getPolicy('sensitive'), requireExpiration: true } },
-      kinds: [ttlKind, environmentKind, revocationKind],
-    });
+    registerPolicy({ ...getPolicy('sensitive'), requireExpiration: true }, { overwrite: true });
 
-    expect(() => new Bound(CANARY, 'sensitive', 'r', {})).toThrow('requires an expiration');
-    expect(() => new Bound(CANARY, 'sensitive', 'r', { restrictions: [] })).toThrow(RangeError);
-    expect(
-      () => new Bound(CANARY, 'sensitive', 'r', { revocationRegistry: 'redis' as never })
-    ).toThrow('revocationRegistry must be an object');
+    try {
+      const build = (options: object) => () =>
+        new SensitiveString(CANARY, 'sensitive', 'r', options);
+
+      expect(build({})).toThrow('requires an expiration');
+      expect(build({ restrictions: [] })).toThrow(RangeError);
+      expect(build({ revocationRegistry: 'redis' })).toThrow(
+        'revocationRegistry must be an object'
+      );
+    } finally {
+      resetPolicies();
+    }
   });
 
   // Not as before 2a either, where the revocation fields were read after the

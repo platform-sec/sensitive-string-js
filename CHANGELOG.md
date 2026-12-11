@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A class from `createSensitive()` takes its constraints as guards alone. It refuses
+  `SensitiveString`'s options for them (`ttl`, `expiresAt`, `allowRenewal`, `maxRenewals`,
+  `onExpire`, `maxReveals`, `revealWindow`, `maxRevealsPerWindow`, `revocationRegistry`,
+  `restrictions`, `destinations` and `releasedBy`) with a `TypeError` that names the guard asking
+  for the same thing, where it used to read them; an option set to `undefined` counts as absent.
+  Added `revocationGuard(registry)`, the spec of a revocation guard that checks a registry: a class
+  given `revocationKind` adds no revocation guard of its own beside it. `SensitiveString` reads the
+  options as before.
 - Sealing is a storage a class is bound with instead of a branch inside the base class.
   `SensitiveString` is bound with it and behaves as before. A class from `createSensitive()` takes it
   as `storage: sealedStorage` and follows `setSealing()` as `SensitiveString` does; without it every
@@ -76,11 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks `revoke()`, the process-global label and pattern lists and any `revocationRegistry`;
   `SensitiveString` has the kind. A class from `createSensitive()` without it no longer revokes its
   values by label or pattern, refuses a payload carrying `revoked` or `revocationReason`, and still
-  checks a `revocationRegistry` it is given but cannot send that value. `ttlKind` owns the
+  checks a registry given through `revocationGuard()` but cannot send that value. `ttlKind` owns the
   `expiresAt` wire field and the `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`
   policy fields, so such a class given a policy with one of them, or a payload with a deadline,
-  needs it, and without it refuses to serialize a value with any expiry option, `onExpire`,
-  `allowRenewal` or `maxRenewals` alone included. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the
+  needs it, and without it refuses to serialize a value with a ttl guard. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the
   expiry members (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`,
   `renew()`), `revealsRemaining` and `isExhausted()` stay on `SensitiveString` and are not members
   of a class from `createSensitive()`, which reads a budget through the exported

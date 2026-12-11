@@ -100,3 +100,29 @@ export class SensitiveBsonError extends SensitiveStringError {
     );
   }
 }
+
+/** Why a renewal was refused. */
+export type RenewalRefusal = 'policy' | 'exhausted' | 'no-expiration' | 'derived' | 'capped';
+
+/**
+ * Raised when `renew()` cannot extend a deadline.
+ */
+export class RenewalNotAllowedError extends SensitiveStringError {
+  override readonly name = 'RenewalNotAllowedError';
+  override readonly code = 'renewal-not-allowed';
+
+  constructor(
+    readonly reason: RenewalRefusal,
+    readonly label?: string
+  ) {
+    const reasons: Record<RenewalRefusal, string> = {
+      policy: 'renewal is not allowed for this value',
+      exhausted: 'the maximum number of renewals has been reached',
+      'no-expiration': 'the value has no expiration to renew',
+      derived: 'the value is derived from another value, so renew the value it came from',
+      capped: 'the lifetime cap leaves no room to extend',
+    };
+
+    super(`Cannot renew${label !== undefined ? ` '${label}'` : ''}: ${reasons[reason]}`);
+  }
+}
