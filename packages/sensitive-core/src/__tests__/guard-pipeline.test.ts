@@ -37,7 +37,14 @@ import {
   setEnvironmentInfo,
   toWorkerPayload,
 } from '../index.js';
-import type { GuardAccess, GuardSlot, GuardSpec, RevealAccess, RevealContext } from '../index.js';
+import type {
+  GuardAccess,
+  GuardSlot,
+  GuardSpec,
+  RenewalPlan,
+  RevealAccess,
+  RevealContext,
+} from '../index.js';
 
 const CANARY = 'GUARD_PIPELINE_CANARY_71b3';
 const START = new Date('2026-12-10T12:00:00.000Z');
@@ -203,10 +210,10 @@ describe('defineGuard', () => {
     expect(() => new HandleClass(Symbol('guard'), 'budget', 'budget')).toThrow(TypeError);
 
     // An object on the spec's prototype is not a spec.
-    const forged = Object.assign(Object.create(Object.getPrototypeOf(spec) as object) as object, {
-      slot: 'custom',
-      kind: 'forged',
-    });
+    const forged = Object.defineProperties(
+      Object.create(Object.getPrototypeOf(spec) as object) as object,
+      { slot: { value: 'custom' }, kind: { value: 'forged' } }
+    );
     expect(
       () => new SensitiveString(CANARY, 'sensitive', 'mint', { guards: [forged as never] })
     ).toThrow('every entry in guards must be a spec from defineGuard()');
@@ -507,8 +514,8 @@ describe('guards belong to values', () => {
 
     expect(Object.isFrozen(entries)).toBe(true);
     expect(Object.isFrozen(entries[0])).toBe(true);
-    expect(Object.isFrozen(handle)).toBe(true);
-    expect(Object.keys(handle).sort()).toEqual(['kind', 'slot']);
+    expect(Object.keys(handle)).toEqual([]);
+    expect([handle.slot, handle.kind]).toEqual(['budget', 'single-use']);
     expect(
       () =>
         new SensitiveString(CANARY, 'sensitive', 'copy', {
@@ -521,6 +528,64 @@ describe('guards belong to values', () => {
           guards: [{ slot: 'custom', kind: 'forged' } as unknown as GuardSpec],
         })
     ).toThrow(/spec from defineGuard/);
+  });
+
+  // Neither a handle nor a spec is frozen, so either can be given an own
+  // `kind` or `slot`. Each kind's group is chosen by the kind the guard was
+  // made with: one read off the object would let a caller relabel a guard as
+  // the budget, which drops from `serialize()`, and send the value without it.
+  it('decides nothing from a kind or slot written over a handle or a spec', () => {
+    const fence = () => defineGuard('custom', 'geo-fence', () => ({ check() {} }));
+    const relabel = (target: object): void => {
+      Object.defineProperty(target, 'kind', { value: 'budget' });
+      Object.defineProperty(target, 'slot', { value: 'budget' });
+    };
+
+    const spec = fence();
+    relabel(spec);
+    const fromSpec = new SensitiveString(CANARY, 'sensitive', 'spec', { guards: [spec] });
+    const made = guardsOf(fromSpec)[0]!.guard;
+
+    expect([made.slot, made.kind]).toEqual(['custom', 'geo-fence']);
+    expect(() => fromSpec.serialize()).toThrow(UnserializableGuardError);
+
+    const value = new SensitiveString(CANARY, 'sensitive', 'handle', { guards: [fence()] });
+    const handle = guardsOf(value)[0]!.guard;
+    relabel(handle);
+
+    expect(handle.kind).toBe('budget');
+    expect(guardsOf(value)[0]!.guard).toBe(handle);
+    expect(() => value.serialize()).toThrow(UnserializableGuardError);
+    expect(value.revealsRemaining).toBeUndefined();
+
+    let leaked = '';
+    try {
+      value.serialize();
+    } catch (error) {
+      leaked = String(error) + JSON.stringify(error);
+    }
+    expect(leaked).not.toContain(CANARY);
+
+    // Relabeled as the expiry, a spec is not handed to the ttl kind's shape(),
+    // and its handle is not the guard renew() moves.
+    const planRenewal = vi.fn((): RenewalPlan => ({
+      details: {
+        operation: 'renew',
+        previousExpiresAt: START.toISOString(),
+        expiresAt: START.toISOString(),
+        renewalCount: 1,
+      },
+      commit() {},
+    }));
+    const renewable = defineGuard('custom', 'lease', () => ({ check() {}, planRenewal }));
+    Object.defineProperty(renewable, 'kind', { value: 'ttl' });
+    const leased = new SensitiveString(CANARY, 'sensitive', 'lease', { guards: [renewable] });
+    const lease = guardsOf(leased)[0]!.guard;
+    Object.defineProperty(lease, 'kind', { value: 'ttl' });
+
+    expect(lease.kind).toBe('ttl');
+    expect(() => leased.renew(60_000)).toThrow(RenewalNotAllowedError);
+    expect(planRenewal).not.toHaveBeenCalled();
   });
 });
 

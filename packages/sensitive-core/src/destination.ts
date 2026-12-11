@@ -549,16 +549,14 @@ export function destinationGuard(
 }
 
 /**
- * The guard specs today's `destinations` option stands for.
+ * The guard spec today's `destinations` option stands for, if it is set.
  *
  * @throws TypeError If a binding has the wrong shape.
  * @throws RangeError If the list or a binding is empty, or a host is a URL or a path.
  */
-export function destinationSpecs(
-  options: SensitiveStringOptions | undefined
-): readonly GuardSpec[] {
-  const declared = options?.destinations;
-  return declared === undefined ? [] : [destinationGuard(declared)];
+export function destinationSpec(options: SensitiveStringOptions): GuardSpec | undefined {
+  const declared = options.destinations;
+  return declared === undefined ? undefined : destinationGuard(declared);
 }
 
 /**

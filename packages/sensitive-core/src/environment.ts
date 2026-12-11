@@ -807,16 +807,14 @@ export function environmentGuard(
 }
 
 /**
- * The guard specs today's `restrictions` option stands for.
+ * The guard spec today's `restrictions` option stands for, if it is set.
  *
  * @throws TypeError If a restriction set has the wrong shape.
  * @throws RangeError If the list is empty, a set restricts nothing, or a pattern is neither a literal nor a prefix.
  */
-export function environmentSpecs(
-  options: SensitiveStringOptions | undefined
-): readonly GuardSpec[] {
-  const declared = options?.restrictions;
-  return declared === undefined ? [] : [environmentGuard(declared)];
+export function environmentSpec(options: SensitiveStringOptions): GuardSpec | undefined {
+  const declared = options.restrictions;
+  return declared === undefined ? undefined : environmentGuard(declared);
 }
 
 /**

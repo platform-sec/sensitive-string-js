@@ -17,8 +17,9 @@
 import { SensitiveStringError } from './errors.js';
 import {
   BUILTIN_GUARD_KINDS,
+  guardKind,
   isGuardSpec,
-  requireSpecs,
+  specKind,
   type Guard,
   type GuardSpec,
 } from './guard.js';
@@ -374,9 +375,9 @@ function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly 
       throw new TypeError(`kind '${kind}': ${hook}() returned an entry that is not a guard spec`);
     }
 
-    if (spec.kind !== kind) {
+    if (specKind(spec) !== kind) {
       throw new TypeError(
-        `kind '${kind}': ${hook}() returned a spec of kind '${spec.kind}', not its own`
+        `kind '${kind}': ${hook}() returned a spec of kind '${specKind(spec)}', not its own`
       );
     }
   }
@@ -391,12 +392,10 @@ function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly 
  */
 export function shapeSpecs(
   kinds: ReadonlyMap<string, CompiledKind>,
-  given: unknown,
+  specs: readonly GuardSpec[],
   policy: BoundPolicy,
   klass: SensitivityClass
 ): readonly GuardSpec[] {
-  const specs = requireSpecs(given);
-
   // The common construction passes no guards: each kind may still add its own,
   // and nothing needs placing among a caller's.
   if (specs.length === 0) {
@@ -442,7 +441,7 @@ export function shapeSpecs(
       continue;
     }
 
-    const mine = specs.filter((spec) => spec.kind === kind.kind);
+    const mine = specs.filter((spec) => specKind(spec) === kind.kind);
     shaped.set(kind.kind, requireOwnSpecs(kind.shape(mine, policy, klass), kind.kind, 'shape'));
   }
 
@@ -450,12 +449,13 @@ export function shapeSpecs(
   const placed = new Set<string>();
 
   for (const spec of specs) {
-    const own = shaped.get(spec.kind);
+    const name = specKind(spec);
+    const own = shaped.get(name);
 
     if (own === undefined) {
       result.push(spec);
-    } else if (!placed.has(spec.kind)) {
-      placed.add(spec.kind);
+    } else if (!placed.has(name)) {
+      placed.add(name);
       result.push(...own);
     }
   }
@@ -480,7 +480,7 @@ function shapeOne(
   let first = -1;
 
   for (let index = 0; index < specs.length; index++) {
-    if (specs[index]!.kind === kind.kind) {
+    if (specKind(specs[index]!) === kind.kind) {
       if (first < 0) {
         first = index;
       }
@@ -500,7 +500,7 @@ function shapeOne(
   for (let index = 0; index < specs.length; index++) {
     const spec = specs[index]!;
 
-    if (spec.kind !== kind.kind) {
+    if (specKind(spec) !== kind.kind) {
       result.push(spec);
     } else if (index === first) {
       result.push(...own);
@@ -528,10 +528,11 @@ export function encodeGuards(
   const groups = new Map<string, Guard[]>();
 
   for (const guard of guards) {
-    const group = groups.get(guard.kind);
+    const kind = guardKind(guard);
+    const group = groups.get(kind);
 
     if (group === undefined) {
-      groups.set(guard.kind, [guard]);
+      groups.set(kind, [guard]);
     } else {
       group.push(guard);
     }

@@ -128,13 +128,13 @@ export function releaseGuard(verification: PromiseLike<boolean>): GuardSpec {
 const cells = new WeakMap<Guard, ReleaseCell>();
 
 /**
- * The guard specs today's `releasedBy` option stands for.
+ * The guard spec today's `releasedBy` option stands for, if it is set.
  *
  * @throws TypeError If `releasedBy` is not a thenable.
  */
-export function releaseSpecs(options: SensitiveStringOptions | undefined): readonly GuardSpec[] {
-  const verification = options?.releasedBy;
-  return verification === undefined ? [] : [releaseGuard(verification)];
+export function releaseSpec(options: SensitiveStringOptions): GuardSpec | undefined {
+  const verification = options.releasedBy;
+  return verification === undefined ? undefined : releaseGuard(verification);
 }
 
 /**

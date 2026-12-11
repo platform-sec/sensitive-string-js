@@ -9,6 +9,7 @@ import type {
 import { GuardRefusal, SensitiveStringError } from './errors.js';
 import {
   builtinHooksFor,
+  guardKind,
   defineBuiltinGuard,
   type Guard,
   type GuardHooks,
@@ -684,17 +685,13 @@ export function ttlGuard(options: ExpiryOptions): GuardSpec {
 }
 
 /**
- * The guard specs today's expiry options stand for: one when any is set.
+ * The guard spec today's expiry options stand for, if any is set.
  *
  * @throws TypeError If an option has the wrong type.
  * @throws RangeError If a duration is negative or a Date is invalid.
  * @throws Error If both `ttl` and `expiresAt` are given.
  */
-export function ttlSpecs(options: SensitiveStringOptions | undefined): readonly GuardSpec[] {
-  if (options === undefined) {
-    return [];
-  }
-
+export function ttlSpec(options: SensitiveStringOptions): GuardSpec | undefined {
   const request = readExpiryRequest(options);
   const set =
     request.ttl !== undefined ||
@@ -703,7 +700,7 @@ export function ttlSpecs(options: SensitiveStringOptions | undefined): readonly 
     request.maxRenewals !== undefined ||
     request.onExpire !== undefined;
 
-  return set ? [guardFor(request)] : [];
+  return set ? guardFor(request) : undefined;
 }
 
 /** The expiry states of the ttl guards among these handles. */
@@ -712,7 +709,7 @@ export function deadlinesOf(guards: readonly Guard[]): ExpiryState[] {
 
   for (const guard of guards) {
     // Only the package's guards can be of this kind; `defineGuard()` refuses it.
-    if (guard.kind === 'ttl') {
+    if (guardKind(guard) === 'ttl') {
       const hooks = builtinHooksFor(guard) as ExpiryHooks | undefined;
 
       if (hooks !== undefined) {

@@ -293,8 +293,17 @@ describe('a factory given kinds', () => {
     it('refuses a shape() that returns a spec of another kind, or no array', () => {
       const stray: GuardKind = { ...geoKind().kind, shape: () => [other()] };
       const scalar: GuardKind = { ...geoKind().kind, shape: () => null as never };
+      // A spec's kind is the one defineGuard() gave it; one written over it is
+      // not read.
+      const disguised: GuardKind = {
+        ...geoKind().kind,
+        shape: () => [Object.defineProperty(other(), 'kind', { value: 'geo-fence' })],
+      };
 
       expect(() => new (createSensitive({ kinds: [stray] }))(CANARY, 'sensitive')).toThrow(
+        /shape\(\) returned a spec of kind 'other', not its own/
+      );
+      expect(() => new (createSensitive({ kinds: [disguised] }))(CANARY, 'sensitive')).toThrow(
         /shape\(\) returned a spec of kind 'other', not its own/
       );
       expect(() => new (createSensitive({ kinds: [scalar] }))(CANARY, 'sensitive')).toThrow(

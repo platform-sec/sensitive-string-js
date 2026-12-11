@@ -26,10 +26,10 @@ import {
   requireHmacKey,
 } from './hash.js';
 import { devMode, readDevInfo, recordCreation, recordReveal, type DevInfo } from './dev-mode.js';
-import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpecs } from './ttl.js';
+import { deadlinesOf, isPastDeadline, RenewalNotAllowedError, ttlKind, ttlSpec } from './ttl.js';
 import {
   budgetKind,
-  budgetSpecs,
+  budgetSpec,
   cellsOf,
   isBudgetExhausted,
   unshareableBudgetOptions,
@@ -45,9 +45,9 @@ import {
   type RevocationCell,
   type RevocationRecord,
 } from './revocation.js';
-import { environmentKind, environmentSpecs } from './environment.js';
-import { destinationKind, destinationSpecs } from './destination.js';
-import { releaseKind, releaseSpecs } from './release.js';
+import { environmentKind, environmentSpec } from './environment.js';
+import { destinationKind, destinationSpec } from './destination.js';
+import { releaseKind, releaseSpec } from './release.js';
 import { snapshotRegExp } from './regexp.js';
 import {
   additionalData,
@@ -72,20 +72,23 @@ import {
 import {
   BEFORE_BUDGET,
   BUDGET_ONLY,
-  NO_RESOLVED_GUARDS,
+  NO_GUARDS,
   checkSlot,
   HAS_COMMIT,
   SLOT_BIT,
   slotsOf,
   commitGuards,
   createGuards,
+  requireSpecs,
   hooksFor,
   orderGuards,
   type Guard,
   type GuardSpec,
   type GuardEntry,
   type GuardSlot,
-  type ResolvedGuard,
+  guardKind,
+  runsOf,
+  type GroupRun,
   type GuardHooks,
 } from './guard.js';
 import {
@@ -514,6 +517,8 @@ export let policyOf: (value: Sensitive<SensitivityClass>) => Readonly<Sensitivit
  * const raw = apiKey.reveal({ name: 'api-call', reason: 'authenticating' });
  * ```
  */
+const NO_SPECS: readonly GuardSpec[] = Object.freeze([]);
+
 export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   /**
    * The raw value, when this instance is not sealed. Using ES2022 #private for
@@ -569,7 +574,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * adopts its states. Empty for the common value, which pays one length check
    * per slot group for the feature.
    */
-  #guards: readonly ResolvedGuard[] = NO_RESOLVED_GUARDS;
+  #guards: readonly Guard[] = NO_GUARDS;
+
+  /** The runs of `#guards`' grouped kinds, from `runsOf()`; `undefined` for most values. */
+  #runs: readonly (GroupRun | undefined)[] | undefined = undefined;
 
   /** The slots `#guards` has guards in, and whether any commits, from `slotsOf()`. */
   #slots = 0;
@@ -710,28 +718,30 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     klass: SensitivityClass,
     label: string | undefined
   ): readonly Guard[] {
-    const builtin: readonly GuardSpec[] =
-      options === undefined
-        ? []
-        : [
-            ...ttlSpecs(options),
-            ...budgetSpecs(options),
-            ...environmentSpecs(options),
-            ...destinationSpecs(options),
-            ...releaseSpecs(options),
-          ];
-    const given = options?.guards;
+    let specs = NO_SPECS;
 
-    // A caller's `guards` that is not an array is left for `createGuards` to
-    // refuse with its own message rather than failing inside a spread.
-    const specs =
-      builtin.length === 0
-        ? given
-        : given === undefined
-          ? builtin
-          : Array.isArray(given)
-            ? [...builtin, ...(given as readonly GuardSpec[])]
-            : given;
+    if (options !== undefined) {
+      // Read in the order the options were validated before they became
+      // guards, which is also why the budget is not in gate order. The list is
+      // sorted once its guards exist, and is usually in order already.
+      const made = [
+        ttlSpec(options),
+        budgetSpec(options),
+        environmentSpec(options),
+        destinationSpec(options),
+        releaseSpec(options),
+      ];
+      const given = requireSpecs(options.guards);
+      let list: GuardSpec[] | undefined;
+
+      for (const spec of made) {
+        if (spec !== undefined) {
+          (list ??= []).push(spec);
+        }
+      }
+
+      specs = list === undefined ? given : given.length === 0 ? list : [...list, ...given];
+    }
 
     const { kinds } = binding;
     const policy = binding.policyFor(klass);
@@ -836,10 +846,22 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * by a derivation that forgot it. A derivation that dropped the list would
    * hand back an unlimited copy of a value that was meant to be spent.
    */
-  #adopt(states: readonly SensitiveStringState[], guards?: readonly ResolvedGuard[]): void {
+  #adopt(states: readonly SensitiveStringState[], from?: Sensitive<SensitivityClass>): void {
     this.#states = states;
-    this.#guards = guards ?? orderGuards(states.map((state) => state.guards));
-    this.#slots = slotsOf(this.#guards);
+
+    // A derivative of one value reads exactly what that value reads.
+    if (from !== undefined) {
+      this.#guards = from.#guards;
+      this.#runs = from.#runs;
+      this.#slots = from.#slots;
+      return;
+    }
+
+    const guards =
+      states.length === 1 ? states[0]!.guards : orderGuards(states.map((state) => state.guards));
+    this.#guards = guards;
+    this.#runs = guards.length === 0 ? undefined : runsOf(guards);
+    this.#slots = slotsOf(guards);
   }
 
   /**
@@ -1002,6 +1024,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // store has no effect of its own, so no check sees a different answer.
     const effectiveCtx = ctx ?? getCurrentRevealContext();
     const guards = this.#guards;
+    const runs = this.#runs;
     const slots = this.#slots;
     const guardCtx = effectiveCtx ?? undefined;
 
@@ -1022,7 +1045,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     if (slots & SLOT_BIT.revoked) {
-      checkSlot(guards, 'revoked', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'revoked', access, guardCtx, this.label);
     }
 
     // Before authorization and before the audit hook: a denied read is not a
@@ -1030,7 +1053,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // slot, all of a value's deadlines at once: the earliest that has passed is
     // reported, and every expired source's `onExpire` fires.
     if (slots & SLOT_BIT.expired) {
-      checkSlot(guards, 'expired', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'expired', access, guardCtx, this.label);
     }
 
     // After the deadline and before the budget, which is the order the
@@ -1041,7 +1064,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // revocation and restrictions alike: a value that may not be read in this
     // region must not still be able to answer whether a guess matches it here.
     if (slots & SLOT_BIT.environment) {
-      checkSlot(guards, 'environment', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'environment', access, guardCtx, this.label);
     }
 
     // Beside the environment restrictions, because it is the other "where"
@@ -1052,7 +1075,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // other access hands plaintext out of the library, hashing and a worker
     // handoff included.
     if (slots & SLOT_BIT.destination) {
-      checkSlot(guards, 'destination', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'destination', access, guardCtx, this.label);
     }
 
     // After the destination, because it is the destination's own second
@@ -1060,11 +1083,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // been checked yet. The `releasedBy` guard, which refuses exposing reads
     // only, runs first in the slot.
     if (slots & SLOT_BIT.release) {
-      checkSlot(guards, 'release', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'release', access, guardCtx, this.label);
     }
 
     if (slots & SLOT_BIT.custom) {
-      checkSlot(guards, 'custom', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'custom', access, guardCtx, this.label);
     }
 
     // The same rule one step later, and the same reason the budget is decided
@@ -1074,7 +1097,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // by a spent budget either; it reads the value without disclosing it, and
     // it is the operation the library wants used in place of a reveal.
     if (slots & SLOT_BIT.budget) {
-      checkSlot(guards, 'budget', access, guardCtx, this.label);
+      checkSlot(guards, runs, 'budget', access, guardCtx, this.label);
     }
 
     // `access` is 'compare' or 'expose' by this function's signature: a `'safe'`
@@ -1188,7 +1211,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // what the derivative needs. `#states` is assigned once and never mutated,
     // and the state objects are shared between derivatives by design.
     if (only !== undefined) {
-      derived.#adopt(only.#states, only.#guards);
+      derived.#adopt(only.#states, only);
       return derived;
     }
 
@@ -1242,9 +1265,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
             (kind === 'budget' || kind === 'environment') && error.refused.includes(kind);
 
           if (named('budget')) {
-            names.push(
-              ...unshareableBudgetOptions(cellsOf(value.#guards.map(({ handle }) => handle)))
-            );
+            names.push(...unshareableBudgetOptions(cellsOf(value.#guards)));
           }
 
           if (named('environment')) {
@@ -1268,9 +1289,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     guardsOf = (value) => {
       const own = value.#own?.guards ?? [];
       return Object.freeze(
-        value.#guards.map(({ handle }) =>
-          Object.freeze({ guard: handle, owned: own.includes(handle) })
-        )
+        value.#guards.map((handle) => Object.freeze({ guard: handle, owned: own.includes(handle) }))
       );
     };
     policyOf = (value) => Object.freeze({ ...value.policy });
@@ -1290,7 +1309,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     const hooks = hooksFor(guard);
 
-    if (hooks === undefined || !this.#guards.some(({ handle }) => handle === guard)) {
+    if (hooks === undefined || !this.#guards.includes(guard)) {
       throw new TypeError(
         "renewGuard: the guard is not one of this value's guards; pass a handle from guardsOf(value)"
       );
@@ -1303,7 +1322,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     if (hooks.planRenewal === undefined) {
-      throw new TypeError(`renewGuard: a guard of kind '${guard.kind}' has nothing to renew`);
+      throw new TypeError(`renewGuard: a guard of kind '${guardKind(guard)}' has nothing to renew`);
     }
 
     const effectiveCtx = ctx ?? getCurrentRevealContext();
@@ -1335,7 +1354,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const effectiveCtx = ctx ?? getCurrentRevealContext();
     this.#checkRenewal(effectiveCtx ?? undefined);
 
-    const guard = own.guards.find((candidate) => candidate.kind === kind);
+    const guard = own.guards.find((candidate) => guardKind(candidate) === kind);
     const hooks = guard === undefined ? undefined : hooksFor(guard);
 
     if (guard === undefined || hooks?.planRenewal === undefined) {
@@ -1359,7 +1378,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
     if (typeof plan !== 'object' || plan === null || typeof plan.commit !== 'function') {
       throw new TypeError(
-        `renewGuard: the '${guard.kind}' guard's planRenewal() must return { details, commit }`
+        `renewGuard: the '${guardKind(guard)}' guard's planRenewal() must return { details, commit }`
       );
     }
 
@@ -1468,12 +1487,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // would not.
     const cleared = this.#clearedFlag() !== undefined ? ' CLEARED' : '';
     const revoked = observedRevocation(this.#states) !== undefined ? ' REVOKED' : '';
-    const expired = isPastDeadline(deadlinesOf(this.#guards.map(({ handle }) => handle)))
-      ? ' EXPIRED'
-      : '';
-    const exhausted = isBudgetExhausted(cellsOf(this.#guards.map(({ handle }) => handle)))
-      ? ' EXHAUSTED'
-      : '';
+    const expired = isPastDeadline(deadlinesOf(this.#guards)) ? ' EXPIRED' : '';
+    const exhausted = isBudgetExhausted(cellsOf(this.#guards)) ? ' EXHAUSTED' : '';
     return (
       `SensitiveString<${klassLabel}> ` +
       `{ ${this.#render('inspect')}${cleared}${revoked}${expired}${exhausted} }`
@@ -1768,10 +1783,11 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     const guards = this.#guards;
+    const runs = this.#runs;
 
     if (guards.length !== 0) {
-      checkSlot(guards, 'revoked', 'renew', ctx, this.label);
-      checkSlot(guards, 'expired', 'renew', ctx, this.label);
+      checkSlot(guards, runs, 'revoked', 'renew', ctx, this.label);
+      checkSlot(guards, runs, 'expired', 'renew', ctx, this.label);
     }
 
     // Every remaining slot, in order. A guard on reading passes a renewal, which
@@ -1781,7 +1797,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // and without it a process the value forbids could keep extending its life.
     if (guards.length !== 0) {
       for (const slot of RENEWAL_SLOTS) {
-        checkSlot(guards, slot, 'renew', ctx, this.label);
+        checkSlot(guards, runs, slot, 'renew', ctx, this.label);
       }
     }
   }
@@ -2724,12 +2740,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
 
   /** This value's guards on the wire, or a refusal; reads no value. */
   #encodeGuards(to: GuardWireTarget): Readonly<Record<string, unknown>> | undefined {
-    return encodeGuards(
-      this.#binding.kinds,
-      this.#guards.map(({ handle }) => handle),
-      to,
-      this.label
-    );
+    return encodeGuards(this.#binding.kinds, this.#guards, to, this.label);
   }
 
   /**

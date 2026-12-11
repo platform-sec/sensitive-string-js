@@ -2,6 +2,7 @@ import type { SensitiveStringOptions, SensitivityClass } from './types.js';
 import { GuardRefusal } from './errors.js';
 import {
   builtinHooksFor,
+  guardKind,
   defineBuiltinGuard,
   type Guard,
   type GuardHooks,
@@ -524,18 +525,18 @@ function guardFor(budget: RevealBudget): GuardSpec {
 }
 
 /**
- * The guard specs today's `maxReveals`, `revealWindow` and
- * `maxRevealsPerWindow` options stand for.
+ * The guard spec today's `maxReveals`, `revealWindow` and
+ * `maxRevealsPerWindow` options stand for, if any is set.
  *
  * @throws TypeError If a limit has the wrong type.
  * @throws RangeError If a limit is out of range.
  * @throws Error If only one half of the rate limit is given.
  */
-export function budgetSpecs(options: SensitiveStringOptions | undefined): readonly GuardSpec[] {
+export function budgetSpec(options: SensitiveStringOptions): GuardSpec | undefined {
   // Read once: a getter on the options must not be able to report one limit to
   // the check and another to the guard.
   const budget = planRevealBudget(options);
-  return budget === undefined ? [] : [guardFor(budget)];
+  return budget === undefined ? undefined : guardFor(budget);
 }
 
 /**
@@ -559,7 +560,7 @@ export function cellsOf(guards: readonly Guard[]): RevealConstrained[] {
 
   for (const guard of guards) {
     // Only the package's guards can be of this kind; `defineGuard()` refuses it.
-    if (guard.kind === 'budget') {
+    if (guardKind(guard) === 'budget') {
       const hooks = builtinHooksFor(guard) as BudgetHooks | undefined;
 
       if (hooks !== undefined) {
