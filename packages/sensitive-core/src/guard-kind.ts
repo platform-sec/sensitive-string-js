@@ -17,6 +17,7 @@
 import { SensitiveStringError } from './errors.js';
 import {
   BUILTIN_GUARD_KINDS,
+  copyList,
   guardKind,
   isGuardSpec,
   specKind,
@@ -370,6 +371,9 @@ export function requirePolicyFieldsClaimed(
   }
 }
 
+/** No spec, returned for an empty answer without a copy. */
+const NO_SPECS: readonly GuardSpec[] = Object.freeze([]);
+
 /**
  * A kind's answer, checked: an array of specs of that kind and no other, so a
  * kind cannot add a guard another kind answers for.
@@ -379,7 +383,15 @@ function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly 
     throw new TypeError(`kind '${kind}': ${hook}() must return an array of guard specs`);
   }
 
-  for (const spec of result as readonly unknown[]) {
+  if (result.length === 0) {
+    return NO_SPECS;
+  }
+
+  // Copied once and only the copy checked and used, for the reason
+  // `requireSpecs()` copies a caller's list.
+  const copy = copyList(result as readonly unknown[]);
+
+  for (const spec of copy) {
     if (!isGuardSpec(spec)) {
       throw new TypeError(`kind '${kind}': ${hook}() returned an entry that is not a guard spec`);
     }
@@ -391,7 +403,7 @@ function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly 
     }
   }
 
-  return result as readonly GuardSpec[];
+  return copy as readonly GuardSpec[];
 }
 
 /**

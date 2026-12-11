@@ -305,6 +305,21 @@ describe('a factory given kinds', () => {
       );
     });
 
+    it('reads each entry a shape() returns once, as it checked it', () => {
+      let reads = 0;
+      const answer: GuardSpec[] = [];
+      Object.defineProperty(answer, 0, {
+        enumerable: true,
+        get: () => (++reads === 1 ? fence('eu') : other()),
+      });
+      const Bound = createSensitive({ kinds: [{ ...geoKind().kind, shape: () => answer }] });
+
+      const value = new Bound(CANARY, 'sensitive', 'v', { guards: [fence('eu')] });
+
+      expect(reads).toBe(1);
+      expect(guardsOf(value).map(({ guard }) => guard.kind)).toEqual(['geo-fence']);
+    });
+
     it('refuses a shape() that returns a spec of another kind, or no array', () => {
       const stray: GuardKind = { ...geoKind().kind, shape: () => [other()] };
       const scalar: GuardKind = { ...geoKind().kind, shape: () => null as never };

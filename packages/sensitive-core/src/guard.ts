@@ -413,6 +413,27 @@ export function isGuardSpec(value: unknown): value is GuardSpec {
 }
 
 /**
+ * A list's entries in a plain array, each read once, `length` read once.
+ *
+ * A loop rather than `slice()`, which builds its result through the list's
+ * species constructor, so a subclass of `Array` could return an object whose
+ * entries still change; and rather than `Array.from()`, which costs a ttl
+ * construction about 100 ns.
+ *
+ * @internal
+ */
+export function copyList(list: readonly unknown[]): unknown[] {
+  const length = list.length;
+  const copy: unknown[] = new Array<unknown>(length);
+
+  for (let index = 0; index < length; index++) {
+    copy[index] = list[index];
+  }
+
+  return copy;
+}
+
+/**
  * Check the list a caller passed as `guards`: an array of specs, and no handle.
  * `undefined` is the empty list.
  */
@@ -425,7 +446,20 @@ export function requireSpecs(specs: unknown): readonly GuardSpec[] {
     throw new TypeError('SensitiveString: guards must be an array of guard specs');
   }
 
-  for (const spec of specs as readonly unknown[]) {
+  // Copied once, and only the copy is checked and used: the construction reads
+  // the list more than once (the revocation lead, each kind's shape(), the
+  // guards themselves), and an array whose elements are getters, or a Proxy,
+  // could show a spec to one read and another to the next. A revocation spec
+  // shown only to the lead's check would leave the value with no revocation
+  // guard, and a ttl spec shown only to a kind's first pass would escape the
+  // policy's expiry rules.
+  const copy = copyList(specs as readonly unknown[]);
+
+  if (copy.length === 0) {
+    return NO_GUARDS as unknown as readonly GuardSpec[];
+  }
+
+  for (const spec of copy) {
     if (!isGuardSpec(spec)) {
       throw new TypeError(
         isHandle(spec)
@@ -436,7 +470,7 @@ export function requireSpecs(specs: unknown): readonly GuardSpec[] {
     }
   }
 
-  return specs as readonly GuardSpec[];
+  return copy as readonly GuardSpec[];
 }
 
 /**

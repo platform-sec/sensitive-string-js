@@ -33,6 +33,7 @@ import {
   renewGuard,
   resetEnvironmentInfo,
   resetPolicies,
+  revocationKind,
   revokeByLabel,
   setEnvironmentInfo,
   toWorkerPayload,
@@ -245,6 +246,27 @@ describe('defineGuard', () => {
       expect(Reflect.ownKeys(holder)).toEqual([]);
     }
 
+    expect(() => value.reveal(undefined)).toThrow(RevokedSensitiveValueError);
+  });
+
+  // The construction reads the list for the revocation lead, for each kind's
+  // shape() and for the guards themselves. An element that answered each read
+  // differently could show a revocation spec to the lead's check alone and
+  // leave the value with no revocation guard at all.
+  it('reads each entry of guards once, so no entry is one spec to a check and another to use', () => {
+    const noop = defineGuard('custom', 'noop', () => ({ check() {} }));
+    const [revoked] = revocationKind.decode({ revoked: true });
+    let reads = 0;
+    const guards: GuardSpec[] = [];
+    Object.defineProperty(guards, 0, {
+      enumerable: true,
+      get: () => (++reads === 2 ? revoked! : noop),
+    });
+
+    const value = new SensitiveString(CANARY, 'sensitive', 'shifting', { guards });
+
+    expect(reads).toBe(1);
+    revokeByLabel('shifting', 'operator');
     expect(() => value.reveal(undefined)).toThrow(RevokedSensitiveValueError);
   });
 
