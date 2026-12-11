@@ -230,6 +230,51 @@ describe('only the package makes an observer', () => {
   });
 });
 
+describe("development mode's stacks", () => {
+  // A derivative is built about a dozen library frames below its caller, past
+  // Node's default limit of 10, which Vitest keeps.
+  it('reach the caller of a derivative within the process limit, and restore it', () => {
+    const limit = Error.stackTraceLimit;
+    const Bound = createSensitive({ observers: [devModeObserver] });
+
+    withDevMode({ enabled: true, captureCreationStack: true, captureStackTraces: true }, () => {
+      const facade = new SensitiveString(CANARY, 'sensitive', 'label');
+      const parts: Value[] = [
+        facade.substring(0, 4),
+        facade.trim().toUpperCase(),
+        strings.substring(new Bound(CANARY, 'sensitive', 'label'), 0, 4, undefined),
+      ];
+
+      for (const part of parts) {
+        const stack = devInfo(part)?.creationStack ?? '';
+
+        expect(stack.split('\n')[0]).toContain('observers.test.ts');
+        expect(stack.split('\n').length).toBeLessThanOrEqual(limit);
+        expect(stack).not.toContain(CANARY);
+      }
+
+      strings.substring(parts[0]!, 0, 2, undefined).reveal(undefined);
+      expect(devInfo(parts[0]!)?.lastRevealStack?.split('\n')[0]).toContain('observers.test.ts');
+    });
+
+    expect(Error.stackTraceLimit).toBe(limit);
+  });
+
+  it('keep no frame when the process keeps none', () => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 0;
+
+    try {
+      withDevMode({ enabled: true, captureCreationStack: true }, () => {
+        const stack = devInfo(new SensitiveString(CANARY, 'sensitive'))?.creationStack;
+        expect(stack).not.toMatch(/\bat\b/);
+      });
+    } finally {
+      Error.stackTraceLimit = limit;
+    }
+  });
+});
+
 describe('the base loads none of them', () => {
   const SRC = join(__dirname, '..');
 

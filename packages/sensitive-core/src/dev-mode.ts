@@ -434,7 +434,7 @@ registerLibraryFile();
  * filter, and the unfiltered frames are used instead: too much context beats
  * none.
  */
-function formatStack(stack: string | undefined): string {
+function formatStack(stack: string | undefined, keep: number): string {
   if (stack === undefined) {
     return NO_STACK;
   }
@@ -450,12 +450,43 @@ function formatStack(stack: string | undefined): string {
     start = 0;
   }
 
-  const kept = frames.slice(start).map((frame) => `    ${frame.trim()}`);
+  const kept = frames.slice(start, start + keep).map((frame) => `    ${frame.trim()}`);
   return kept.length > 0 ? kept.join('\n') : NO_STACK;
 }
 
+/**
+ * Frames captured beyond the process's `Error.stackTraceLimit`, for the
+ * library's own above the caller's. A derivative's construction runs about a
+ * dozen (the operation, the facade member, the derivation, the constructor,
+ * the observers and this module); with Node's default limit of 10 they used
+ * to be all a stack held, and the caller fell off the end.
+ */
+const LIBRARY_FRAME_ALLOWANCE = 32;
+
+/**
+ * The caller's frames, as many as `Error.stackTraceLimit` asks for, after the
+ * library's. The limit is raised for this one capture and restored, and left
+ * alone where it cannot be set.
+ */
 function captureStack(): string {
-  return formatStack(new Error().stack);
+  const limit = Error.stackTraceLimit;
+  const keep = typeof limit === 'number' ? limit : 0;
+  let raised = false;
+
+  try {
+    Error.stackTraceLimit = keep + LIBRARY_FRAME_ALLOWANCE;
+    raised = true;
+  } catch {
+    // A frozen `Error`: capture what the process allows.
+  }
+
+  try {
+    return formatStack(new Error().stack, raised ? keep : Infinity);
+  } finally {
+    if (raised) {
+      Error.stackTraceLimit = limit;
+    }
+  }
 }
 
 /**
