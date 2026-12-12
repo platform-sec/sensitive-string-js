@@ -276,7 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `?` and alternations counted) and refuses backreferences, and a label is a string of at most 256
   characters, at construction, in `deserialize()`, and before an operation composing one reads. The classification walks classified every
   leaf against its whole dot path, so a deep or long-keyed body cost the square of its size; they
-  now refuse a payload past 64 levels or a leaf path past 1024 characters.
+  now refuse a payload past 64 levels or a leaf path past 256 characters.
 
 ## First publication - 2026-09-04
 

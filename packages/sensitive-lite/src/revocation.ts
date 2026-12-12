@@ -117,6 +117,13 @@ interface RevocationHooks extends RevocationCell, GuardHooks {}
  * registry, it is mutable process-global state: it protects against a stale
  * secret and a misconfiguration, not against code already executing in the
  * process, which can revoke anything or prune anything.
+ *
+ * Core 0.6.1 holds the same key and the same shape, so a 0.6.1 copy loaded
+ * beside this one shares the lists, which is what keeps a revocation reaching
+ * across the two versions. Its `revokeByPattern()` checks only for nested
+ * quantifiers, though, and stores a pattern this copy would refuse for its
+ * backtracking, which this copy's values then run on every label. The
+ * pattern is the application's own, written through the older copy.
  */
 const processLists = getGlobalSingleton<RevocationLists>('revocations', emptyLists);
 

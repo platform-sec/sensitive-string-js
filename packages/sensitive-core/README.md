@@ -214,10 +214,16 @@ config never named is invisible to it. Use it in a test over a sample payload,
 or as a guard before the object is logged or sent.
 
 Both walks refuse, with a `TypeError`, a payload nested more than 64 levels
-deep or a string leaf whose dot path, indices included, is longer than 1024
+deep or a string leaf whose dot path, indices included, is longer than 256
 characters. Each leaf is classified against its whole path, so without the
 bound a request body could cost the square of its size; a payload refused here
 is one to wrap by path instead.
+
+A rule runs once per leaf against that path, and its own cost is yours: a rule
+with an unbounded quantifier between literals, such as `/secret.*key/i`, scans
+a path that repeats the first literal in the square of its length. With 100 000
+leaves under one such 248-character key, a 1.26 MB body took about 1 s, against
+0.2 s for a plain key. Anchor a rule or match a literal to keep it linear.
 
 ## Process-global state
 

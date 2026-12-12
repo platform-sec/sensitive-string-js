@@ -1175,7 +1175,13 @@ nothing. That allows two unbounded quantifiers, as in `/^svc-.*-prod-.*$/`, or o
 optional parts, and refuses `/^a.*-b.*-c.*$/`, which took up to 2 s against one 256-character
 label. Patterns at the budget took 4 to 100 ms against the worst label measured. A backreference is
 refused outright. The bound holds because a label is at most 256 characters. Patterns are copied
-out of the caller's RegExp with `g` and `y` dropped, which would otherwise make a stored pattern match every other time it was consulted.
+out of the caller's RegExp with `g` and `y` dropped, which would otherwise make a stored pattern
+match every other time it was consulted.
+
+Core 0.6.1 keeps its process-wide lists under the same key, so with both versions loaded a
+revocation through either reaches the values of both. Its `revokeByPattern()` has the
+nested-quantifier check alone, so a pattern written through the 0.6.1 copy skips the budget and
+still runs against every label here. Revoke through the newer copy where both are loaded.
 
 A revoked value is not transmittable: `serialize()` reads the value, so it throws. The wire format
 carries a `revoked` flag for the other direction, so a payload assembled elsewhere can tell the
@@ -2143,7 +2149,9 @@ checkClassifiedFieldsWrapped(obj: unknown, spec: ClassificationSpec):
   { allWrapped: boolean; unwrappedPaths: string[] };
 // Both classification walks throw a TypeError for a payload nested more than
 // 64 levels deep, or for a string leaf whose dot path (indices included) is
-// longer than 1024 characters: each leaf is classified against its whole path.
+// longer than 256 characters: each leaf is classified against its whole path.
+// A rule runs once per leaf, so a rule quadratic in its input (`/secret.*key/i`
+// against a path repeating `secret`) costs that per leaf; anchor rules.
 
 // The marker a walk substitutes for an object it could not read at all
 UNREADABLE: '[Unreadable]';

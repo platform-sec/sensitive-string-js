@@ -17,5 +17,8 @@ that was accepted before:
   took 1.1 to 2.0 s against one 256-character label. A backreference is refused.
 - `wrapSensitiveByClassification()` and `checkClassifiedFieldsWrapped()` throw a `TypeError` for a
   payload nested more than 64 levels deep, or for a string leaf whose dot path, indices included,
-  is longer than 1024 characters. A 478 KB body 60 levels deep under 4000-character keys took 6.1 s.
+  is longer than 256 characters. A 478 KB body 60 levels deep under 4000-character keys took 6.1 s.
+  A rule runs once per leaf against the path, so a rule quadratic in its input, as
+  `/secret.*key/i` is against a path repeating `secret`, costs that per leaf: a 1.26 MB body of
+  100 000 such leaves takes about 1 s. Anchor rules or match literals.
   A label function given to the wrap must return at most 256 characters.

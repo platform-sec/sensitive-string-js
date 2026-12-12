@@ -436,10 +436,16 @@ export const MAX_CLASSIFIED_DEPTH = 64;
  * classify a leaf. Each leaf is classified against its whole path, so a walk
  * costs the number of leaves times the path's length: a 478 KB body whose
  * 20000 leaves sat 60 levels below keys of 4000 characters took 6.1 s, a
- * request body that costs the square of its size. At this length a 1.5 MB
- * body of 150000 leaves costs under twice what it costs at 64.
+ * request body that costs the square of its size.
+ *
+ * A rule's own cost is the rule author's, and it is paid once per leaf: a
+ * rule with an unbounded quantifier between literals, `/secret.*key/i`,
+ * scans in the square of the path's length a path that repeats the first
+ * literal. Measured with 100 000 leaves under one such key, a 1.26 MB body
+ * took 17 to 19 s at a cap of 1024 and about 1 s at this one, where a plain
+ * key costs 0.2 s. Anchor a rule, or match a literal, to keep it linear.
  */
-export const MAX_CLASSIFIED_PATH_LENGTH = 1024;
+export const MAX_CLASSIFIED_PATH_LENGTH = 256;
 
 function refuseDeep(where: string): never {
   throw new TypeError(

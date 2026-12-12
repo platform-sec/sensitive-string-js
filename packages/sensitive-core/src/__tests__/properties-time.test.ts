@@ -122,7 +122,7 @@ describe('classification, work per byte of payload', () => {
     );
   });
 
-  it('refuses past 64 levels and past a 1024-character dot path, and not at either', () => {
+  it('refuses past 64 levels and past a 256-character dot path, and not at either', () => {
     const spec: ClassificationSpec = { fallback: 'credential' };
     const nested = (levels: number): object => {
       let node: object = { secret: CANARY };
@@ -141,13 +141,13 @@ describe('classification, work per byte of payload', () => {
       (payload: object) => checkClassifiedFieldsWrapped(payload, spec),
     ]) {
       expect(() => run(nested(64))).not.toThrow();
-      expect(() => run(pathOf(1024))).not.toThrow();
-      expect(() => run(indexed(1024))).not.toThrow();
+      expect(() => run(pathOf(256))).not.toThrow();
+      expect(() => run(indexed(256))).not.toThrow();
 
       for (const [payload, message] of [
         [nested(65), /more than 64 levels deep/],
-        [pathOf(1025), /dot path is 1025 characters/],
-        [indexed(1025), /dot path is 1025 characters/],
+        [pathOf(257), /dot path is 257 characters/],
+        [indexed(257), /dot path is 257 characters/],
       ] as const) {
         let error: unknown;
         try {
@@ -172,15 +172,15 @@ describe('classification, work per byte of payload', () => {
 
   it('refuses a long path in an array of strings, and before a rule scans it', () => {
     // A string element of an array is a leaf as an object's string is.
-    const listed = { ['k'.repeat(1030)]: [CANARY] };
+    const listed = { ['k'.repeat(260)]: [CANARY] };
     const pattern = new CountingRegExp('password', 'i');
     const spec: ClassificationSpec = {
       rules: [{ pattern, klass: 'credential' }],
       fallback: 'plain',
     };
 
-    expect(() => wrapSensitiveByClassification(listed, spec)).toThrow(/dot path is 1032/);
-    expect(() => checkClassifiedFieldsWrapped(listed, spec)).toThrow(/dot path is 1032/);
+    expect(() => wrapSensitiveByClassification(listed, spec)).toThrow(/dot path is 262/);
+    expect(() => checkClassifiedFieldsWrapped(listed, spec)).toThrow(/dot path is 262/);
     expect(pattern.scanned).toBe(0);
   });
 });
