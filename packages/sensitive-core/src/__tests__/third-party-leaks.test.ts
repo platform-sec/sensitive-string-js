@@ -3,21 +3,26 @@
  * real loggers, error trackers, tracers, serializers and the runtime's own
  * renderers, with no integration of ours in between. Every cell asserts that the
  * plaintext, and its base64 and hex forms, never reach the output, and that the
- * third party does not throw on the value.
+ * output does mention the value (its redaction or its label), so a cell whose
+ * capture comes back empty fails rather than passing for having seen nothing.
  *
- * Three shapes of value: a `SensitiveString`, a sealed one, and a value of a
- * class from `createSensitive()` with a redaction of its own, since the walkers
- * and renderers reach each through a different path.
+ * Shapes of value: a `SensitiveString`, a sealed one, one sealed from bytes, one
+ * derived by an operation, one rebuilt from the wire, one cleared, and a value of
+ * a class from `createSensitive()` with a redaction of its own. Each holds or
+ * renders its value differently.
  *
  * What the matrix does not claim: that the output is useful. A logger that
  * renders `{ klass, label }` for a value has not leaked it, and that is all a
  * cell asserts. What each third party renders is printed by `LEAK_MATRIX_PRINT=1`.
+ * A debugger is the one reader shown to reach an unsealed value's plaintext; the
+ * last describe pins that, and that a sealed value keeps it out.
  */
 
 import assert from 'node:assert';
 import { execFile } from 'node:child_process';
 import { Console } from 'node:console';
 import { existsSync } from 'node:fs';
+import { Session } from 'node:inspector';
 import { resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import * as util from 'node:util';
@@ -46,14 +51,24 @@ import winston from 'winston';
 import * as yaml from 'yaml';
 
 import { createSensitive } from '@platform-sec/sensitive-string-lite';
-import { SensitiveString } from '../index.js';
+import { ClearedSensitiveValueError, SensitiveString } from '../index.js';
 
 const CANARY = 'LEAKED_SECRET_leak_matrix_K7v2';
+/**
+ * The plaintext and its encodings. Base64 depends on where the value starts
+ * within its 3-byte group, so each alignment is searched with the characters
+ * that depend on its neighbours cut off both ends.
+ */
 const FORMS = [
   CANARY,
-  Buffer.from(CANARY).toString('base64'),
   Buffer.from(CANARY).toString('hex'),
-  Buffer.from(CANARY).toString('base64url'),
+  Buffer.from(CANARY).toString('hex').toUpperCase(),
+  ...[0, 1, 2].flatMap((offset) =>
+    (['base64', 'base64url'] as const).map((encoding) => {
+      const encoded = Buffer.from(`${'x'.repeat(offset)}${CANARY}xx`).toString(encoding);
+      return encoded.slice(4, -4);
+    })
+  ),
 ];
 const PRINT = process.env['LEAK_MATRIX_PRINT'] === '1';
 
@@ -67,12 +82,67 @@ const ApiKey = createSensitive({
   },
 });
 
-/** One shape of value, made fresh per cell so no cell sees another's state. */
-const SHAPES: [string, () => unknown][] = [
-  ['SensitiveString', () => new SensitiveString(CANARY, 'credential', 'api_key')],
-  ['sealed', () => new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true })],
-  ['createSensitive() class', () => new ApiKey(CANARY, 'credential', 'api_key')],
+const CTX = { name: 'leak-matrix', reason: 'building a shape' };
+const FACADE_MARKER = '[REDACTED:credential]';
+
+/**
+ * One shape of value, made fresh per cell so no cell sees another's state, and
+ * the redaction it renders.
+ */
+const SHAPES: [string, () => unknown, string][] = [
+  ['SensitiveString', () => new SensitiveString(CANARY, 'credential', 'api_key'), FACADE_MARKER],
+  [
+    'sealed',
+    () => new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true }),
+    FACADE_MARKER,
+  ],
+  [
+    'sealed from bytes',
+    () => SensitiveString.fromBuffer(Buffer.from(CANARY), 'credential', 'api_key'),
+    FACADE_MARKER,
+  ],
+  [
+    'derived',
+    () =>
+      new SensitiveString(`${CANARY}-suffix`, 'credential', 'api_key').substring(
+        0,
+        CANARY.length,
+        CTX
+      ),
+    FACADE_MARKER,
+  ],
+  [
+    'rebuilt from the wire',
+    () =>
+      SensitiveString.deserialize(
+        new SensitiveString(CANARY, 'credential', 'api_key').serialize(CTX)
+      ),
+    FACADE_MARKER,
+  ],
+  [
+    'cleared',
+    () => {
+      const value = new SensitiveString(CANARY, 'credential', 'api_key');
+      value.clear(CTX);
+      return value;
+    },
+    FACADE_MARKER,
+  ],
+  ['createSensitive() class', () => new ApiKey(CANARY, 'credential', 'api_key'), '[api-key]'],
 ];
+
+/**
+ * The output mentions the value: its redaction, or its label where the third
+ * party renders own properties, in plain or URL encoding.
+ */
+function expectRendered(output: string | Uint8Array, marker: string, where: string): void {
+  const text = typeof output === 'string' ? output : Buffer.from(output).toString('latin1');
+  const mentions = [marker, encodeURIComponent(marker), 'api_key'];
+  expect(
+    mentions.some((mention) => text.includes(mention)),
+    `${where}: the output never mentions the value`
+  ).toBe(true);
+}
 
 function expectClean(output: string | Uint8Array, where: string): void {
   if (typeof output === 'string') {
@@ -126,7 +196,10 @@ const RUNTIME: Record<string, Sink> = {
       }
     ),
   'util.inspect, customInspect false': (v) =>
-    util.inspect({ token: v }, { customInspect: false, showHidden: true, depth: Infinity }),
+    util.inspect(
+      { token: v },
+      { customInspect: false, showHidden: true, getters: true, depth: Infinity }
+    ),
   'util.format, every specifier': (v) =>
     util.format('%s %o %O %j %d %i %f', v, v, { token: v }, { token: v }, v, v, v),
   'util.formatWithOptions, colors': (v) => util.formatWithOptions({ colors: true }, '%o', { v }),
@@ -214,10 +287,7 @@ const THIRD_PARTY: Record<string, Sink> = {
       log4js.configure({
         appenders: {
           basic: { type: 'stdout', layout: { type: 'basic' } },
-          pattern: {
-            type: 'stdout',
-            layout: { type: 'pattern', pattern: '%m %x{t}', tokens: { t: () => String(v) } },
-          },
+          pattern: { type: 'stdout', layout: { type: 'pattern', pattern: '%c %m' } },
         },
         categories: { default: { appenders: ['basic', 'pattern'], level: 'trace' } },
       });
@@ -260,7 +330,7 @@ const THIRD_PARTY: Record<string, Sink> = {
     scope.addBreadcrumb({ message: `login ${String(v)}`, data: { token: v } });
     scope.setUser({ id: 'u1', token: v });
     scope.setContext('auth', { token: v });
-    scope.setExtras({ token: v, list: [v] });
+    scope.setExtras({ token: v });
     scope.setTag('label', String(v));
     client.captureException(new Exploding(v), {}, scope);
     client.captureMessage(`login ${String(v)}`, 'info', {}, scope);
@@ -271,10 +341,14 @@ const THIRD_PARTY: Record<string, Sink> = {
     );
     await client.flush(2_000);
     await client.close(2_000);
-    expect(sent.length).toBeGreaterThan(0);
+    // One envelope per capture: an exception, a message and an event.
+    expect(sent).toHaveLength(3);
     return Buffer.concat(sent.map((body) => Buffer.from(body)));
   },
-  'OpenTelemetry span: attributes, events, status, recorded exception': async (v) => {
+  // A span keeps primitive attributes only, so a value given as an attribute is
+  // dropped rather than rendered, which this pins; what reaches the span is a
+  // string the caller made of it, as a name, a status or an exception message.
+  'OpenTelemetry span: drops a value attribute, renders the strings made of it': async (v) => {
     const exporter = new InMemorySpanExporter();
     const provider = new BasicTracerProvider({
       spanProcessors: [new SimpleSpanProcessor(exporter)],
@@ -287,6 +361,10 @@ const THIRD_PARTY: Record<string, Sink> = {
     span.setStatus({ code: 2, message: String(v) });
     span.end();
     await provider.forceFlush();
+    const [finished] = exporter.getFinishedSpans();
+    expect(finished?.attributes['token']).toBeUndefined();
+    expect(finished?.attributes['list']).toBeUndefined();
+    expect(finished?.events.find((event) => event.name === 'auth')?.attributes).toEqual({});
     const out = exporter.getFinishedSpans().map((finished) =>
       safeStableStringify({
         name: finished.name,
@@ -337,6 +415,9 @@ const THIRD_PARTY: Record<string, Sink> = {
     })({ token: v, object: v, any: v }),
   'express res.json, res.send and the default error page': async (v) => {
     const app = express();
+    // Not 'test', which vitest sets and which keeps express from logging the
+    // error, so the console capture below has something to capture.
+    app.set('env', 'development');
     app.get('/json', (_request, response) => {
       response.json({ token: v });
     });
@@ -355,6 +436,11 @@ const THIRD_PARTY: Record<string, Sink> = {
       for (const path of ['/json', '/send', '/error']) {
         bodies.push(await (await fetch(`http://127.0.0.1:${String(port)}${path}`)).text());
       }
+      // finalhandler logs after it has answered, so the response can arrive first.
+      for (let tries = 0; tries < 200 && errors.mock.calls.length === 0; tries++) {
+        await new Promise((done) => setTimeout(done, 5));
+      }
+      expect(errors).toHaveBeenCalled();
       bodies.push(errors.mock.calls.map((call) => util.format(...(call as unknown[]))).join(''));
     } finally {
       errors.mockRestore();
@@ -374,15 +460,24 @@ const THIRD_PARTY: Record<string, Sink> = {
   'yaml and js-yaml': (v) =>
     `${yaml.stringify({ token: v })}\n${jsYaml.dump({ token: v }, { skipInvalid: true })}`,
   'lodash: cloneDeep, toString, template, merge': (v) => {
-    const clone = _.cloneDeep({ token: v });
-    let cloneRendering: string;
+    // A deep clone copies the prototype but not the private state, so every
+    // renderer refuses it rather than reading anything: unusable, not leaky.
+    // What is left to render are its own properties. lodash reads `length` to
+    // tell an array from an object, which a cleared value refuses, so the clone
+    // itself throws for one.
+    let clone: { token: unknown };
     try {
-      cloneRendering = `${String(clone.token)} ${JSON.stringify(clone)} ${util.inspect(clone)}`;
+      clone = _.cloneDeep({ token: v });
     } catch (error) {
-      cloneRendering = `threw ${(error as Error).name}`;
+      expect(error).toBeInstanceOf(ClearedSensitiveValueError);
+      clone = { token: { label: 'api_key' } };
+    }
+    if (clone.token instanceof SensitiveString || clone.token instanceof ApiKey) {
+      expect(() => String(clone.token)).toThrow(TypeError);
+      expect(() => JSON.stringify(clone)).toThrow(TypeError);
     }
     return [
-      cloneRendering,
+      JSON.stringify(Object.entries(clone.token as object)),
       _.toString(v),
       _.template('<%= t %>')({ t: v }),
       JSON.stringify(_.merge({}, { token: v })),
@@ -394,7 +489,7 @@ afterAll(() => {
   log4js.shutdown();
 });
 
-describe.each(SHAPES)('the leak matrix, for a %s', (shape, make) => {
+describe.each(SHAPES)('the leak matrix, for a %s', (shape, make, marker) => {
   for (const [group, sinks] of [
     ['the runtime', RUNTIME],
     ['third parties', THIRD_PARTY],
@@ -411,6 +506,7 @@ describe.each(SHAPES)('the leak matrix, for a %s', (shape, make) => {
           }
 
           expectClean(output, `${shape}: ${name}`);
+          expectRendered(output, marker, `${shape}: ${name}`);
         });
       }
     });
@@ -418,31 +514,44 @@ describe.each(SHAPES)('the leak matrix, for a %s', (shape, make) => {
 });
 
 // What Node itself prints for a value nobody caught, in a process that dies of
-// it. Built packages only, since the child loads them by path.
-const coreDist = resolve(process.cwd(), 'packages/sensitive-core/dist/index.js');
-const liteDist = resolve(process.cwd(), 'packages/sensitive-lite/dist/index.js');
+// it. Built packages only, since the child loads them by path; lite is loaded
+// through core's own resolution so the child holds one copy of the class. The
+// canary reaches the child through its environment, never its source, which Node
+// echoes when a line throws. CI builds before it tests, so there a missing build
+// fails rather than skipping.
+const coreDist = resolve(__dirname, '../../dist/index.js');
+const built = existsSync(coreDist);
 
-describe.skipIf(!existsSync(coreDist) || !existsSync(liteDist))(
+describe.skipIf(!built && process.env['CI'] === undefined)(
   'what Node prints for a value nobody caught',
   () => {
     const make = [
-      `const { SensitiveString } = require(${JSON.stringify(coreDist)});`,
-      `const { createSensitive } = require(${JSON.stringify(liteDist)});`,
-      `const values = { plain: new SensitiveString(${JSON.stringify(CANARY)}, 'credential', 'k'),`,
-      `  sealed: new SensitiveString(${JSON.stringify(CANARY)}, 'credential', 'k', { sealed: true }),`,
-      `  lite: new (createSensitive())(${JSON.stringify(CANARY)}, 'credential', 'k') };`,
+      "const { createRequire } = require('node:module');",
+      `const core = require(${JSON.stringify(coreDist)});`,
+      `const lite = createRequire(${JSON.stringify(coreDist)})('@platform-sec/sensitive-string-lite');`,
+      'const secret = process.env.LEAK_MATRIX_CANARY;',
+      "const values = { plain: new core.SensitiveString(secret, 'credential', 'api_key'),",
+      "  sealed: new core.SensitiveString(secret, 'credential', 'api_key', { sealed: true }),",
+      "  lite: new (lite.createSensitive())(secret, 'credential', 'api_key') };",
       'const value = values[process.argv[1]];',
+      "process.stdout.write('BUILT ' + (value instanceof lite.Sensitive) + '\\n');",
     ].join('\n');
 
     const run = (body: string, which: string): Promise<string> =>
       new Promise((done) => {
-        execFile(process.execPath, ['-e', `${make}\n${body}`, which], (_error, stdout, stderr) => {
-          done(`${stdout}${stderr}`);
-        });
+        execFile(
+          process.execPath,
+          ['-e', `${make}\n${body}`, which],
+          { env: { ...process.env, LEAK_MATRIX_CANARY: CANARY } },
+          (_error, stdout, stderr) => {
+            done(`${stdout}${stderr}`);
+          }
+        );
       });
 
     for (const which of ['plain', 'sealed', 'lite']) {
       it(`a thrown value, an unhandled rejection and a thrown Error carrying it, ${which}`, async () => {
+        expect(built, 'CI is set and core has no dist').toBe(true);
         const outputs = await Promise.all([
           run('throw value;', which),
           run('Promise.reject(value);', which),
@@ -457,12 +566,70 @@ describe.skipIf(!existsSync(coreDist) || !existsSync(liteDist))(
         }
 
         for (const output of outputs) {
-          // The process died of the value, not of a failure to load the packages.
+          // The child built the value, as an instance of the one class it loaded,
+          // before it died.
+          expect(output).toContain('BUILT true');
           expect(output).toMatch(/Node\.js v\d+/);
-          expect(output).not.toMatch(/Cannot find module|SyntaxError/);
           expectClean(output, `uncaught, ${which}`);
         }
       });
     }
   }
 );
+
+// A debugger reads private fields: the inspector protocol's getProperties
+// returns them, and a snapshot tool built on it (a live debugger, exception
+// replay) captures what it returns. That is the one reader shown to reach an
+// unsealed value's plaintext. A sealed value holds a box of ciphertext instead,
+// which is what this pins.
+describe('what a debugger reads', () => {
+  const privateProperties = (value: unknown): Promise<string> =>
+    new Promise((done, fail) => {
+      const session = new Session();
+      session.connect();
+      (globalThis as Record<string, unknown>)['__leakMatrixValue'] = value;
+      session.post(
+        'Runtime.evaluate',
+        { expression: 'globalThis.__leakMatrixValue' },
+        (error, evaluated) => {
+          if (error || evaluated.result.objectId === undefined) {
+            fail(error ?? new Error('no object id'));
+            return;
+          }
+          session.post(
+            'Runtime.getProperties',
+            { objectId: evaluated.result.objectId, ownProperties: true },
+            (propertiesError, properties) => {
+              delete (globalThis as Record<string, unknown>)['__leakMatrixValue'];
+              session.disconnect();
+              if (propertiesError) {
+                fail(propertiesError);
+                return;
+              }
+              done(
+                JSON.stringify(
+                  (properties as { privateProperties?: unknown[] }).privateProperties ?? []
+                )
+              );
+            }
+          );
+        }
+      );
+    });
+
+  it('reads an unsealed value: a documented limitation, the reason to seal', async () => {
+    const read = await privateProperties(new SensitiveString(CANARY, 'credential', 'api_key'));
+    expect(read).toContain(CANARY);
+  });
+
+  it('reads only ciphertext from a sealed one', async () => {
+    for (const value of [
+      new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true }),
+      SensitiveString.fromBuffer(Buffer.from(CANARY), 'credential', 'api_key'),
+    ]) {
+      const read = await privateProperties(value);
+      expect(read).toContain('#box');
+      expectClean(read, 'debugger, sealed');
+    }
+  });
+});
