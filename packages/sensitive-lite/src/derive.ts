@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto';
 
+import { ownOptions } from './own-property.js';
+
 /**
  * Keyed derivation of a stable token from a raw value.
  *
@@ -91,10 +93,14 @@ export interface KeyedDerivationOptions {
  * @throws RangeError If the key is shorter than {@link MIN_DERIVATION_KEY_BYTES},
  *         or `length` is not a whole number within the documented bounds.
  */
-export function deriveKeyedToken(value: string, options: KeyedDerivationOptions): string {
+export function deriveKeyedToken(value: string, given: KeyedDerivationOptions): string {
   if (typeof value !== 'string') {
     throw new TypeError('deriveKeyedToken: value must be a string');
   }
+
+  // An inherited `length` or `domain` would change every token derived in the
+  // process, so they are read from what the caller set.
+  const options = ownOptions(given);
 
   const key = normalizeKey(options.key);
   const length = normalizeLength(options.length);

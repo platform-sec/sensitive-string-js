@@ -1,3 +1,4 @@
+import { ownOptions } from './own-property.js';
 import type { SensitivityClass } from './types.js';
 
 /**
@@ -133,7 +134,12 @@ export function compileClassification(spec: ClassificationSpec): CompiledClassif
   return compiled;
 }
 
-function compileSpec(spec: ClassificationSpec): CompiledClassification {
+function compileSpec(given: ClassificationSpec): CompiledClassification {
+  // A spec usually leaves `rules` or `fallback` out, and a plain read of one
+  // takes a polluted `Object.prototype`'s as stated: an inherited `fields` or
+  // catch-all rule classed a credential `'plain'`, and an inherited `fallback`
+  // let a spec with none pass a caller's check.
+  const spec = ownOptions(given);
   const fields = new Map<string, FieldClass>();
 
   for (const [key, klass] of Object.entries(spec.fields ?? {})) {

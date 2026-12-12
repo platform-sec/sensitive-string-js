@@ -12,6 +12,7 @@ import {
 } from './sensitive-string.js';
 import { defaultCombineClasses } from './default-policies.js';
 import { registerLibraryFile } from './library-files.js';
+import { ownOptions } from './own-property.js';
 
 // These run between the caller and the class, so a stack development mode
 // captures drops their frames along with the class's.
@@ -304,13 +305,17 @@ export function templateFor(cls: BoundClass): TemplateFor {
       );
     }
 
-    if (!('ctx' in candidate)) {
+    // Read through a copy holding only what the caller set: an inherited `ctx`
+    // would reveal every interpolation under a context nobody passed, and an
+    // inherited `label` or `klass` would name or class the result.
+    const options = ownOptions(stringsOrOptions);
+
+    if (!('ctx' in options)) {
       throw new TypeError(
         'templateFor(cls): options need ctx, undefined to state that there is none'
       );
     }
 
-    const options = stringsOrOptions;
     return (strings, ...interpolations) => buildTemplate(bound, strings, interpolations, options);
   }
 

@@ -28,7 +28,11 @@ import {
   type TemplateValue,
 } from '@platform-sec/sensitive-string-lite/template';
 import type { ClassificationSpec } from '@platform-sec/sensitive-string-lite/classification';
-import { isSensitiveValue, SensitiveStringError } from '@platform-sec/sensitive-string-lite';
+import {
+  isSensitiveValue,
+  ownOptions,
+  SensitiveStringError,
+} from '@platform-sec/sensitive-string-lite';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-lite';
 import {
   toWorkerPayload as sendExplicit,
@@ -151,11 +155,17 @@ export const sensitiveTemplate = ((
   }
 
   // Anything but an options object is the tag's to refuse, with its message.
+  // `ctx` is looked for among the caller's own fields: `in` would find a
+  // polluted `Object.prototype.ctx`, and the tag, which copies what it is
+  // given, would then refuse options that only left `ctx` out.
   const candidate: unknown = stringsOrOptions;
+  if (candidate === null || typeof candidate !== 'object') {
+    return facadeTag(candidate as TemplateForOptions);
+  }
+
+  const options = ownOptions(candidate);
   return facadeTag(
-    (candidate !== null && typeof candidate === 'object' && !('ctx' in candidate)
-      ? { ...candidate, ctx: undefined }
-      : candidate) as TemplateForOptions
+    ('ctx' in options ? options : { ...options, ctx: undefined }) as TemplateForOptions
   );
 }) as SensitiveTemplate;
 

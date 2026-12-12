@@ -263,11 +263,9 @@ describe('rehydrate reads only what the caller set', () => {
     expect(rehydrate(`hi ${token}`, { map, label: 'reply' }).text.label).toBe('reply');
   });
 
-  // Pinned until core is fixed. This package reads `label` through its own
-  // copy and hands the template `{}`, but core's `sensitiveTemplate` spreads
-  // its options into a plain object and reads `label` off that, so a `label`
-  // on `Object.prototype` still names the result.
-  it.fails('labels the result with no inherited label', () => {
+  // This package reads `label` through its own copy and hands the template
+  // `{}`; the template reads its options through a copy too.
+  it('labels the result with no inherited label', () => {
     const { map, token } = handled();
 
     const text = polluted('label', 'evil-label', () => rehydrate(`hi ${token}`, { map }).text);

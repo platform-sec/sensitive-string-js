@@ -5,6 +5,7 @@ import type {
   RevealContext,
   RevealDetails,
 } from '@platform-sec/sensitive-string-lite';
+import { ownOptions } from '@platform-sec/sensitive-string-lite';
 import { getGlobalSingleton } from './global-state.js';
 
 /**
@@ -70,12 +71,20 @@ export function createChildContext(
     return overrides;
   }
 
+  // Both contexts are read through copies holding only what their callers set.
+  // A spread reads `tags` through the prototype when a context has none of its
+  // own, so under any ambient context without tags a polluted
+  // `Object.prototype.tags` became an own field of the child, and the gate took
+  // its `sink` or `host` as stated.
+  const parent = ownOptions(current);
+  const child = ownOptions(overrides);
+
   return {
-    ...current,
-    ...overrides,
+    ...parent,
+    ...child,
     tags: {
-      ...current.tags,
-      ...overrides.tags,
+      ...ownOptions(parent.tags),
+      ...ownOptions(child.tags),
     },
   };
 }

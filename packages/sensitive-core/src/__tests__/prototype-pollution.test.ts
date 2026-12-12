@@ -17,6 +17,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  createChildContext,
+  deriveKeyedToken,
   DestinationRestrictedError,
   EnvironmentRestrictedError,
   fromWorkerPayload,
@@ -30,8 +32,11 @@ import {
   SensitiveString,
   setEnvironmentInfo,
   setSealing,
+  sensitiveTemplate,
   toWorkerPayload,
   UnauditedWorkerError,
+  withRevealContext,
+  wrapSensitiveByClassification,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
@@ -87,6 +92,94 @@ describe('destination tags', () => {
 
     polluted('tags', { sink: 'postgres' }, () => {
       expect(() => value.reveal({ name: 'none' })).toThrow(DestinationRestrictedError);
+    });
+  });
+});
+
+describe('a child context', () => {
+  it('does not take inherited tags for its own under an ambient context with none', () => {
+    const value = credential({ destinations: { sinks: ['postgres'] } });
+
+    withRevealContext({ name: 'outer', tags: { sink: 'postgres' } }, () => {
+      expect(value.reveal(createChildContext({ name: 'child' }))).toBe(CANARY);
+    });
+
+    withRevealContext({ name: 'outer' }, () => {
+      polluted('tags', { sink: 'postgres' }, () => {
+        const child = createChildContext({ name: 'child' });
+
+        expect(Object.hasOwn(child.tags ?? {}, 'sink')).toBe(false);
+        expect(() => value.reveal(child)).toThrow(DestinationRestrictedError);
+      });
+    });
+  });
+});
+
+describe('the template tag', () => {
+  it('does not reveal its interpolations under an inherited ctx', () => {
+    const value = credential({ destinations: { sinks: ['postgres'] } });
+    const ctx = { name: 'own', tags: { sink: 'postgres' } };
+
+    expect(sensitiveTemplate({ ctx })`k=${value}`.reveal(ctx)).toBe(`k=${CANARY}`);
+
+    polluted('ctx', ctx, () => {
+      expect(() => sensitiveTemplate({})`k=${value}`).toThrow(DestinationRestrictedError);
+    });
+  });
+
+  it('does not label the result with an inherited label', () => {
+    const value = new SensitiveString(CANARY, 'sensitive');
+
+    expect(sensitiveTemplate({ label: 'own' })`k=${value}`.label).toBe('own');
+
+    polluted('label', 'attacker', () => {
+      expect(sensitiveTemplate`k=${value}`.label).toBeUndefined();
+      expect(sensitiveTemplate({})`k=${value}`.label).toBeUndefined();
+    });
+  });
+});
+
+describe('classification specs', () => {
+  it('does not read an inherited fields map as the spec classing a key plain', () => {
+    const own = wrapSensitiveByClassification(
+      { password: CANARY },
+      { fields: { password: 'plain' }, fallback: 'credential' }
+    );
+    expect(own.password).toBe(CANARY);
+
+    polluted('fields', { password: 'plain' }, () => {
+      const wrapped = wrapSensitiveByClassification(
+        { password: CANARY },
+        { fallback: 'credential' }
+      );
+
+      expect(wrapped.password).toBeInstanceOf(SensitiveString);
+      expect(JSON.stringify(wrapped)).not.toContain(CANARY);
+    });
+  });
+
+  it('does not read an inherited fallback as the spec stating one', () => {
+    polluted('fallback', 'credential', () => {
+      const wrapped = wrapSensitiveByClassification(
+        { other: 'x' },
+        { fields: { password: 'credential' } }
+      );
+
+      expect(wrapped.other).toBe('x');
+    });
+  });
+});
+
+describe('keyed derivation', () => {
+  it('does not read an inherited length or domain', () => {
+    const key = Buffer.alloc(32, 7);
+    const clean = deriveKeyedToken(CANARY, { key });
+
+    polluted('length', 32, () => {
+      expect(deriveKeyedToken(CANARY, { key })).toBe(clean);
+    });
+    polluted('domain', ['attacker'], () => {
+      expect(deriveKeyedToken(CANARY, { key })).toBe(clean);
     });
   });
 });
