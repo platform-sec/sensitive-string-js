@@ -8,12 +8,13 @@ import {
   isUnreadable,
   probeBuiltin,
   probeCall,
-  probeEntries,
+  probeKeys,
   probeMethod,
   probeProperty,
   probePrototype,
   probeString,
   probeTag,
+  probeValues,
 } from './probe.js';
 
 /**
@@ -51,18 +52,24 @@ function redactOwnProperties(
   seen: WeakSet<object>,
   omit?: string
 ): Record<string, unknown> | string {
-  const entries = probeEntries(obj);
+  const keys = probeKeys(obj);
 
-  if (entries === undefined) {
+  if (keys === undefined) {
     return UNREADABLE;
   }
 
+  // Read whole before the first is walked, the omitted one included, which is
+  // the order `probeEntries` reads in.
+  const values = probeValues(obj, keys);
   const result: Record<string, unknown> = {};
-  for (const [key, value] of entries) {
+
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index] as string;
+
     if (key === omit) {
       continue;
     }
-    assignOwn(result, key, redactWalk(value, seen));
+    assignOwn(result, key, redactWalk(values[index], seen));
   }
   return result;
 }
@@ -473,18 +480,26 @@ function containsWalk(obj: unknown, seen: WeakSet<object>): boolean {
   }
 
   if (isOrdinaryObject(obj)) {
-    const entries = probeEntries(obj);
+    const keys = probeKeys(obj);
 
     // An object that cannot be enumerated answers `true`, not `false`. This is
     // a leak detector, and the two wrong answers are not symmetric: reporting a
     // value it could not read as clean is how a caller ships a payload
     // believing it was checked. `sensitiveClassesIn` deliberately answers the
     // other way and says why.
-    if (entries === undefined) {
+    if (keys === undefined) {
       return true;
     }
 
-    return entries.some(([, value]) => containsWalk(value, seen));
+    const values = probeValues(obj, keys);
+
+    for (let index = 0; index < values.length; index++) {
+      if (containsWalk(values[index], seen)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   return false;
@@ -600,8 +615,14 @@ function classesWalk(
     // `containsSensitive` disagree, and the disagreement is the honest one:
     // `containsSensitive` can say "there may be something in here" without
     // knowing what, and this function cannot.
-    for (const [, value] of probeEntries(obj) ?? []) {
-      classesWalk(value, found, seen);
+    const keys = probeKeys(obj);
+
+    if (keys !== undefined) {
+      const values = probeValues(obj, keys);
+
+      for (let index = 0; index < values.length; index++) {
+        classesWalk(values[index], found, seen);
+      }
     }
   }
 

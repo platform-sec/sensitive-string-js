@@ -1,5 +1,12 @@
 import { Sensitive, renderStructureRedaction, isForeignCopy } from './sensitive-string.js';
-import { UNREADABLE, probeEntries, probePrototype, probeProperty } from './probe.js';
+import {
+  UNREADABLE,
+  probeEntries,
+  probeKeys,
+  probePrototype,
+  probeProperty,
+  probeValues,
+} from './probe.js';
 import { carriesSerializedMarker, redactSerialized } from './serialized.js';
 import { assignOwn } from './own-property.js';
 
@@ -174,11 +181,13 @@ function copyRedacted(value: unknown, copies: WeakMap<object, unknown>): unknown
   // of the right class would be worse than saying so: a serializer downstream
   // would emit it as a complete object with no fields. The marker is what
   // `redactInStructure` substitutes in the same situation.
-  const entries = probeEntries(value);
+  const keys = probeKeys(value);
 
-  if (entries === undefined) {
+  if (keys === undefined) {
     return UNREADABLE;
   }
+
+  const values = probeValues(value, keys);
 
   // Plain objects, null-prototype objects, and class instances alike, the
   // prototype carried over so a serializer downstream still sees the class.
@@ -186,8 +195,8 @@ function copyRedacted(value: unknown, copies: WeakMap<object, unknown>): unknown
 
   copies.set(value, copy);
 
-  for (const [key, child] of entries) {
-    assignOwn(copy, key, copyRedacted(child, copies));
+  for (let index = 0; index < keys.length; index++) {
+    assignOwn(copy, keys[index] as string, copyRedacted(values[index], copies));
   }
 
   return copy;

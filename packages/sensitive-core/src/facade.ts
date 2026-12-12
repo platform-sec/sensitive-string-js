@@ -31,41 +31,18 @@ import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/opti
 import { environmentKind } from '@platform-sec/sensitive-string-lite/environment';
 import { destinationKind } from '@platform-sec/sensitive-string-lite/destination';
 import { releaseKind } from '@platform-sec/sensitive-string-lite/release';
-import {
-  devInfo,
-  devModeObserver,
-  registerLibraryFile,
-  type DevInfo,
-} from '@platform-sec/sensitive-string-lite/dev-mode';
+import * as devModeEntry from '@platform-sec/sensitive-string-lite/dev-mode';
+import type { DevInfo } from '@platform-sec/sensitive-string-lite/dev-mode';
 import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
-import { isSealed, sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import * as sealingEntry from '@platform-sec/sensitive-string-lite/sealing';
 import { redactionObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
-import {
-  budgetKind,
-  isExhausted,
-  revealsRemaining,
-} from '@platform-sec/sensitive-string-lite/budget';
-import {
-  isRevoked,
-  processRevocations,
-  revocationKind,
-  revocationReason,
-  revoke,
-  revokedAt,
-} from '@platform-sec/sensitive-string-lite/revocation';
-import {
-  expiresAt,
-  isExpired,
-  isRenewable,
-  renew,
-  renewalCount,
-  ttlKind,
-  ttlRemaining,
-} from '@platform-sec/sensitive-string-lite/ttl';
-import * as hashing from '@platform-sec/sensitive-string-lite/hash';
-import * as masking from '@platform-sec/sensitive-string-lite/mask';
-import * as regex from '@platform-sec/sensitive-string-lite/regex';
-import * as strings from '@platform-sec/sensitive-string-lite/strings';
+import * as budgetEntry from '@platform-sec/sensitive-string-lite/budget';
+import * as revocationEntry from '@platform-sec/sensitive-string-lite/revocation';
+import * as ttlEntry from '@platform-sec/sensitive-string-lite/ttl';
+import * as hashEntry from '@platform-sec/sensitive-string-lite/hash';
+import * as maskEntry from '@platform-sec/sensitive-string-lite/mask';
+import * as regexEntry from '@platform-sec/sensitive-string-lite/regex';
+import * as stringsEntry from '@platform-sec/sensitive-string-lite/strings';
 import type {
   HashAlgorithm,
   HashOptions,
@@ -77,6 +54,29 @@ import type {
   SensitivityClass,
   SerializedSensitiveString,
 } from '@platform-sec/sensitive-string-lite';
+
+/**
+ * Every function a member below calls, read from its entry module once, here,
+ * rather than at each call.
+ *
+ * This package is built as CommonJS, where a name an entry module re-exports
+ * is a getter on that module's `exports`, and defining a getter over a name
+ * already assigned puts the object in dictionary mode. A member that called
+ * `strings.substring(...)` through the import paid a hash lookup and a getter
+ * call the engine does not inline, on every call: 10 to 30 ns a member, 15% of
+ * a `substring()`. An entry's functions are declarations, never reassigned, so
+ * a copy taken at load is what the getter would have answered.
+ */
+const { devInfo, devModeObserver, registerLibraryFile } = devModeEntry;
+const { isSealed, sealedStorage } = sealingEntry;
+const { budgetKind, isExhausted, revealsRemaining } = budgetEntry;
+const { isRevoked, processRevocations, revocationKind, revocationReason, revoke, revokedAt } =
+  revocationEntry;
+const { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlKind, ttlRemaining } = ttlEntry;
+const hashing = { ...hashEntry };
+const masking = { ...maskEntry };
+const regex = { ...regexEntry };
+const strings = { ...stringsEntry };
 
 // Every override here runs the base's member, so a stack development mode
 // captures would otherwise name this file instead of the caller.

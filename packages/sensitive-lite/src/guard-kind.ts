@@ -135,16 +135,55 @@ export function shapingKinds(kinds: ReadonlyMap<string, CompiledKind>): readonly
   return Object.freeze(shaping);
 }
 
+/** The names in {@link CORE_WIRE_FIELDS}, as a type. */
+type CoreWireField = '__sensitive' | 'value' | 'klass' | 'label';
+
+/**
+ * The same names as the keys of a record, which the compiler holds to the type
+ * in both directions: one missing or one too many does not compile.
+ */
+const CORE_WIRE_FIELD_NAMES: Record<CoreWireField, true> = {
+  __sensitive: true,
+  value: true,
+  klass: true,
+  label: true,
+};
+
 /**
  * The fields of the wire the class writes and reads itself. Every other field
  * belongs to a kind.
  */
-export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze([
-  '__sensitive',
-  'value',
-  'klass',
-  'label',
-]);
+export const CORE_WIRE_FIELDS: readonly string[] = Object.freeze(
+  Object.keys(CORE_WIRE_FIELD_NAMES)
+);
+
+/**
+ * Whether `field` is one of {@link CORE_WIRE_FIELDS}, compared with each name
+ * as a literal.
+ *
+ * `decodeGuards()` asks this of every field of every payload. Against a
+ * literal the engine compares two pointers; the lookup in the class's field
+ * set and the `includes()` this stands in front of cost about 15 ns a field,
+ * a fifth of a plain `deserialize()` over the four. The `switch` is over the
+ * type the list is made from, so a name added to one and not the other does
+ * not compile.
+ */
+function isCoreWireField(field: string): boolean {
+  const name = field as CoreWireField;
+
+  switch (name) {
+    case '__sensitive':
+    case 'value':
+    case 'klass':
+    case 'label':
+      return true;
+    default: {
+      const other: never = name;
+      void other;
+      return false;
+    }
+  }
+}
 
 /**
  * The fields of `SensitivityPolicy` the class reads itself. With the fields of
@@ -307,19 +346,26 @@ function compileKind(candidate: unknown): CompiledKind {
   const encodeHook = encode as GuardKind['encode'];
   const decodeHook = decode as GuardKind['decode'];
 
+  const builtin = builtinKinds.has(candidate);
+
   return Object.freeze({
     kind,
     fields,
     policyFields,
-    // A package kind's `shape()` reads no `this` and is called as it is, since
-    // it runs on every construction; a caller's is called on its own object.
-    shape: builtinKinds.has(candidate)
+    // A package kind's `shape()` and `encode()` read no `this` and are called
+    // as they are, since the one runs on every construction and the other on
+    // every serialization of a value with a guard, where the indirection was
+    // about 6% of serializing one with a deadline; a caller's are called on
+    // its own object.
+    shape: builtin
       ? shapeHook
       : (specs, policy, klass) => Reflect.apply(shapeHook, candidate, [specs, policy, klass]),
-    encode: (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
+    encode: builtin
+      ? encodeHook
+      : (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
     decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
-    passive: builtinKinds.has(candidate) && shapeHook === keepSpecs,
-    builtin: builtinKinds.has(candidate),
+    passive: builtin && shapeHook === keepSpecs,
+    builtin,
     lead: builtinKinds.get(candidate),
   } satisfies CompiledKind);
 }
@@ -606,8 +652,11 @@ export function encodeGuards(
   let unknown: string[] | undefined;
   let refused: string[] | undefined;
   let fields: Record<string, unknown> | undefined;
+  const { names, groups } = groupByKind(guards);
 
-  for (const [name, group] of groupByKind(guards)) {
+  for (let at = 0; at < names.length; at++) {
+    const name = names[at]!;
+    const group = groups[at]!;
     const kind = kinds.get(name);
 
     if (kind === undefined) {
@@ -635,13 +684,23 @@ export function encodeGuards(
       );
     }
 
-    for (const [field, value] of Object.entries(answer)) {
-      if (!kind.fields.includes(field)) {
-        throw new TypeError(
-          `kind '${name}': encode() wrote '${field}', which is not in its fields`
-        );
+    if (kind.builtin) {
+      // A package kind answers with a literal it made for this call, read by
+      // its keys: `Object.entries()` builds a pair per field, which was a
+      // quarter of serializing a value with a deadline.
+      const written = Object.keys(answer);
+
+      for (let index = 0; index < written.length; index++) {
+        const field = written[index]!;
+        requireOwnField(kind, field);
+        (fields ??= {})[field] = (answer as Record<string, unknown>)[field];
       }
 
+      continue;
+    }
+
+    for (const [field, value] of Object.entries(answer)) {
+      requireOwnField(kind, field);
       (fields ??= {})[field] = value;
     }
   }
@@ -658,12 +717,28 @@ export function encodeGuards(
   return fields;
 }
 
+/** Refuse a field a kind's `encode()` wrote that is not one of its own. */
+function requireOwnField(kind: CompiledKind, field: string): void {
+  if (!kind.fields.includes(field)) {
+    throw new TypeError(
+      `kind '${kind.kind}': encode() wrote '${field}', which is not in its fields`
+    );
+  }
+}
+
+/** A value's guards by kind: the kinds, and beside each its guards. */
+interface KindGroups {
+  readonly names: readonly string[];
+  readonly groups: readonly Guard[][];
+}
+
 /**
  * A value's guards by kind, in the order each kind first appears, each group a
- * fresh array a kind may keep. A value with guards of one kind, which is every
- * value of a class with only `revocationKind`'s lead, makes no map.
+ * fresh array a kind may keep. Two lists side by side rather than a map: a
+ * value has a handful of kinds, and making and walking a `Map` cost the
+ * serialization of a value with a deadline about 50 ns.
  */
-function groupByKind(guards: readonly Guard[]): Iterable<[string, Guard[]]> {
+function groupByKind(guards: readonly Guard[]): KindGroups {
   const first = guardKind(guards[0]!);
   let index = 1;
 
@@ -671,24 +746,29 @@ function groupByKind(guards: readonly Guard[]): Iterable<[string, Guard[]]> {
     index++;
   }
 
+  // Guards of one kind, which is every value of a class with only
+  // `revocationKind`'s lead.
   if (index === guards.length) {
-    return [[first, guards.slice()]];
+    return { names: [first], groups: [guards.slice()] };
   }
 
-  const groups = new Map<string, Guard[]>();
+  const names: string[] = [];
+  const groups: Guard[][] = [];
 
-  for (const guard of guards) {
+  for (let at = 0; at < guards.length; at++) {
+    const guard = guards[at]!;
     const kind = guardKind(guard);
-    const group = groups.get(kind);
+    const known = names.indexOf(kind);
 
-    if (group === undefined) {
-      groups.set(kind, [guard]);
+    if (known < 0) {
+      names.push(kind);
+      groups.push([guard]);
     } else {
-      group.push(guard);
+      groups[known]!.push(guard);
     }
   }
 
-  return groups;
+  return { names, groups };
 }
 
 /**
@@ -726,12 +806,16 @@ export function decodeGuards(
   let listed: string[] | undefined;
 
   for (const field in wire) {
-    if (!known.has(field)) {
-      if (refuseUnknownFields) {
-        (unknown ??= []).push(field);
-      }
-    } else if (!CORE_WIRE_FIELDS.includes(field)) {
+    // The class's own fields, which every payload has and no kind reads, are
+    // told apart before the set is asked.
+    if (isCoreWireField(field)) {
+      continue;
+    }
+
+    if (known.has(field)) {
       (listed ??= []).push(field);
+    } else if (refuseUnknownFields) {
+      (unknown ??= []).push(field);
     }
   }
 
@@ -765,9 +849,12 @@ export function decodeGuards(
     // through its prototype must not arrive without them. Each present field
     // is read once.
     let fields: Record<string, unknown> | undefined;
+    const own = kind.fields;
 
-    for (const field of kind.fields) {
-      if (walked ? listed!.includes(field) : field in wire) {
+    for (let index = 0; index < own.length; index++) {
+      const field = own[index]!;
+
+      if (walked ? lists(listed!, field) : field in wire) {
         (fields ??= {})[field] = (wire as Record<string, unknown>)[field];
       }
     }
@@ -776,12 +863,35 @@ export function decodeGuards(
       continue;
     }
 
-    (specs ??= []).push(
-      ...requireOwnSpecs(kind.decode(Object.freeze(fields)), kind.kind, 'decode')
-    );
+    // A package kind reads its fields and keeps nothing of them, and answers
+    // with specs it made, so its fields are not frozen and its answer is taken
+    // as it is, as `ownSpecs()` takes its `shape()`. A caller's kind gets
+    // fields it cannot change, and its answer is checked.
+    const made = kind.builtin
+      ? kind.decode(fields)
+      : requireOwnSpecs(kind.decode(Object.freeze(fields)), kind.kind, 'decode');
+
+    for (let index = 0; index < made.length; index++) {
+      (specs ??= []).push(made[index]!);
+    }
   }
 
   return specs ?? NO_SPECS;
+}
+
+/**
+ * Whether the walk listed `field`. A loop, because `includes()` is a call per
+ * kind field asked, and the five the package's kinds have cost a payload with
+ * a deadline about 150 ns.
+ */
+function lists(listed: readonly string[], field: string): boolean {
+  for (let index = 0; index < listed.length; index++) {
+    if (listed[index] === field) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**

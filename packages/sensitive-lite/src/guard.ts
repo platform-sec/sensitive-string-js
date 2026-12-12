@@ -632,16 +632,26 @@ function compareGuards(a: Guard, b: Guard): number {
  *
  * No deduplication here: a guard belongs to the one state it was created for,
  * and a derivative already holds each state once.
+ *
+ * Takes the states and reads each one's list, and copies by index: a list per
+ * state mapped out first and spread into `push()` cost a `concat()` of two
+ * values about 30 ns.
  */
-export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Guard[] {
-  if (groups.length === 1) {
-    return groups[0]!;
+export function orderGuards(
+  states: readonly { readonly guards: readonly Guard[] }[]
+): readonly Guard[] {
+  if (states.length === 1) {
+    return states[0]!.guards;
   }
 
   const all: Guard[] = [];
 
-  for (const group of groups) {
-    all.push(...group);
+  for (let at = 0; at < states.length; at++) {
+    const group = states[at]!.guards;
+
+    for (let index = 0; index < group.length; index++) {
+      all.push(group[index]!);
+    }
   }
 
   return all.length === 0 ? NO_GUARDS : sortGuards(all);
@@ -792,6 +802,38 @@ export function commitGuards(guards: readonly Guard[], access: GuardAccess, phas
  */
 export function builtinHooksFor(guard: Guard): GuardHooks | undefined {
   return isHandle(guard) && isBuiltin(guard) ? hooksOfHandle(guard) : undefined;
+}
+
+/**
+ * The hooks of the package's guards of `kind` among a value's, in their order,
+ * or only of the ones also in `among`: what a kind's module reads a value's
+ * state from. A fresh array, so the caller holds no list of the value's.
+ *
+ * @internal
+ */
+export function builtinHooksOfKind(
+  guards: readonly Guard[],
+  kind: string,
+  among?: readonly Guard[]
+): GuardHooks[] {
+  const found: GuardHooks[] = [];
+
+  for (let index = 0; index < guards.length; index++) {
+    const guard = guards[index]!;
+    const handle = handleOf(guard);
+
+    // Only the package's guards can be of a reserved kind; `defineGuard()`
+    // refuses one.
+    if (
+      handleKindOf(handle) === kind &&
+      isBuiltin(handle) &&
+      (among === undefined || among.includes(guard))
+    ) {
+      found.push(hooksOfHandle(handle));
+    }
+  }
+
+  return found;
 }
 
 /** The hooks of one guard, for `renewGuard()`. */

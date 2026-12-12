@@ -22,7 +22,7 @@ import {
 import { defineBuiltinKind, type GuardKind } from './guard-kind.js';
 // A cycle, read only at call time: the class imports this module for the
 // expiry's guard, and this module reads a value's guards through the class.
-import { guardsOf, renewOwned, type Sensitive } from './sensitive-string.js';
+import { builtinHooksOf, renewOwned, type Sensitive } from './sensitive-string.js';
 
 /**
  * The intrinsic `getTime`, so a deadline is read from a Date's internal slot.
@@ -776,16 +776,22 @@ export const ttlKind: GuardKind = defineBuiltinKind({
       );
     }
 
-    return [guardFor({ ...NO_REQUEST, absolute: time })];
+    // Every field named, where a spread of `NO_REQUEST` would do: spreading a
+    // frozen object cost a payload with a deadline about 150 ns.
+    return [
+      guardFor({
+        ttl: undefined,
+        absolute: time,
+        allowRenewal: undefined,
+        maxRenewals: undefined,
+        onExpire: undefined,
+      }),
+    ];
   },
 });
 
 function deadlinesOfValue(value: Sensitive<SensitivityClass>, ownOnly: boolean): ExpiryState[] {
-  return deadlinesOf(
-    guardsOf(value)
-      .filter(({ owned }) => owned || !ownOnly)
-      .map(({ guard }) => guard)
-  );
+  return builtinHooksOf(value, 'ttl', ownOnly) as ExpiryHooks[];
 }
 
 /**

@@ -1,11 +1,8 @@
 import { GuardRefusal } from './errors.js';
 import { getGlobalSingleton } from './global-state.js';
 import {
-  builtinHooksFor,
   defineBuiltinGuard,
-  guardKind,
   specKind,
-  type Guard,
   type GuardAccess,
   type GuardHooks,
   type GuardSpec,
@@ -29,7 +26,7 @@ import {
 // A cycle, read only at call time: the class imports this module for the
 // guard and the kind, and the member functions below read a value's guards
 // through the class.
-import { guardsOf, type Sensitive } from './sensitive-string.js';
+import { builtinHooksOf, type Sensitive } from './sensitive-string.js';
 import type {
   RevealContext,
   RevocationRegistry,
@@ -653,26 +650,8 @@ defineInspectMarker('revocation', (hooks) =>
   observedRevocation([hooks as RevocationHooks]) !== undefined ? ' REVOKED' : undefined
 );
 
-/** The cells of the revocation guards among these handles, in their order. */
-export function revocationCellsOf(guards: readonly Guard[]): RevocationCell[] {
-  const found: RevocationCell[] = [];
-
-  for (const guard of guards) {
-    // Only the package's guards can be of this kind; `defineGuard()` refuses it.
-    if (guardKind(guard) === 'revocation') {
-      const hooks = builtinHooksFor(guard) as RevocationHooks | undefined;
-
-      if (hooks !== undefined) {
-        found.push(hooks);
-      }
-    }
-  }
-
-  return found;
-}
-
 function cellsOfValue(value: Sensitive<SensitivityClass>): RevocationCell[] {
-  return revocationCellsOf(guardsOf(value).map(({ guard }) => guard));
+  return builtinHooksOf(value, 'revocation', false) as RevocationHooks[];
 }
 
 /**

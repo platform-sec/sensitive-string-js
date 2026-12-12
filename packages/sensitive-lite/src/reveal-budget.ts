@@ -15,7 +15,7 @@ import {
 import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
 // A cycle, read only at call time: the class imports this module for the
 // budget's guard, and this module reads a value's guards through the class.
-import { guardsOf, type Sensitive } from './sensitive-string.js';
+import { builtinHooksOf, type Sensitive } from './sensitive-string.js';
 
 /**
  * Describe a rejected option without disclosing it.
@@ -619,8 +619,8 @@ export function cellsOf(guards: readonly Guard[]): RevealConstrained[] {
   return found;
 }
 
-function guardsOfValue(value: Sensitive<SensitivityClass>): Guard[] {
-  return guardsOf(value).map(({ guard }) => guard);
+function cellsOfValue(value: Sensitive<SensitivityClass>): RevealConstrained[] {
+  return builtinHooksOf(value, 'budget', false) as BudgetHooks[];
 }
 
 /**
@@ -630,7 +630,7 @@ function guardsOfValue(value: Sensitive<SensitivityClass>): Guard[] {
  * first.
  */
 export function revealsRemaining(value: Sensitive<SensitivityClass>): number | undefined {
-  return fewestRemaining(cellsOf(guardsOfValue(value)));
+  return fewestRemaining(cellsOfValue(value));
 }
 
 /**
@@ -639,5 +639,5 @@ export function revealsRemaining(value: Sensitive<SensitivityClass>): number | u
  * make a value exhausted, because waiting clears it.
  */
 export function isExhausted(value: Sensitive<SensitivityClass>): boolean {
-  return isBudgetExhausted(cellsOf(guardsOfValue(value)));
+  return isBudgetExhausted(cellsOfValue(value));
 }

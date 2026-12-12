@@ -207,24 +207,38 @@ rounds (7 by default), and fails when the median of any operation is slower than
 more than its ceiling in `scripts/bench-release.mjs`. A wall clock describes the machine as much as
 the code, so CI does not run it. Run it on a quiet machine, and once more before believing a failure.
 
-The ceilings were set on 2026-12-11 for the release that splits out lite, at about 1.3 times what
-nine rounds measured then:
+The ceilings were set on 2026-12-11 for the release that splits out lite, after two performance
+passes, at about 1.3 times what nine rounds measured then. The one-minute load average was 0.96
+before the run and 1.74 after it, and a second run the same evening at a similar load agreed within
+about 10% on every row but the plain construction, which it put at 0.97:
 
 | Operation | 0.6.1 | 0.7.0 candidate | Ratio | Ceiling |
 | --- | --- | --- | --- | --- |
-| Construct, no options | 232 ns | 217 ns | 0.93 | 1.35 |
-| Construct, `ttl` and `maxReveals` | 285 ns | 1,441 ns | 5.06 | 6.5 |
-| `reveal()` | 46 ns | 40 ns | 0.88 | 1.25 |
-| `reveal()`, `ttl` and `maxReveals` | 132 ns | 169 ns | 1.29 | 2.0 |
-| `equals()`, credential | 6.3 us | 6.4 us | 1.01 | 1.25 |
-| `substring()` five deep | 456 ns | 832 ns | 1.82 | 2.25 |
-| `serialize()` | 57 ns | 72 ns | 1.25 | 1.5 |
-| `deserialize()` | 220 ns | 415 ns | 1.89 | 2.75 |
-| `wrapSensitiveByPath()`, 1,000 fields | 1.06 ms | 1.13 ms | 1.06 | 1.25 |
+| Construct, no options | 174 ns | 139 ns | 0.80 | 1.35 |
+| Construct, `ttl` and `maxReveals` | 193 ns | 495 ns | 2.56 | 3.35 |
+| `reveal()` | 36 ns | 29 ns | 0.79 | 1.25 |
+| `reveal()`, `ttl` and `maxReveals` | 99 ns | 152 ns | 1.54 | 2.0 |
+| `equals()`, credential | 5.6 us | 5.4 us | 0.98 | 1.25 |
+| `substring()` five deep | 400 ns | 543 ns | 1.36 | 1.75 |
+| `serialize()` | 56 ns | 59 ns | 1.06 | 1.5 |
+| `serialize()`, `ttl` | 128 ns | 324 ns | 2.52 | 3.5 |
+| `deserialize()` | 192 ns | 240 ns | 1.25 | 1.7 |
+| `deserialize()`, `ttl` | 537 ns | 1,100 ns | 2.05 | 2.75 |
+| `isExpired()`, `ttl` | 44 ns | 67 ns | 1.51 | 2.0 |
+| `concat()`, two values | 302 ns | 436 ns | 1.44 | 1.9 |
+| `st` tag, two values | 741 ns | 879 ns | 1.19 | 1.55 |
+| `redactInStructure()`, 10 rows | 11.3 us | 9.6 us | 0.84 | 1.25 |
+| `checkClassifiedFieldsWrapped()`, 10 rows | 49.7 us | 12.3 us | 0.25 | 0.5 |
+| Worker round trip, 3 values | 3.1 us | 3.4 us | 1.10 | 1.4 |
+| `wrapSensitiveByPath()`, 1,000 fields | 880 us | 855 us | 0.97 | 1.25 |
 
-The constrained construction is where the guards cost most: 0.6.1 kept the expiry and the budget as
-fields of the value, and the release builds each as a guard with its own state. A ceiling is raised
-only by a commit that says why the operation got slower.
+A value with a deadline is where guards as objects still cost most: 0.6.1 kept the expiry and the
+budget as fields of the value, and the release builds each as a guard with its own state, which
+construction, `serialize()` and `deserialize()` all pay for. A reveal with a deadline reads the
+clock, about 40 ns on the machine measured, as 0.6.1 did. The ceiling under 1 keeps a gain: the
+wrapped-payload check stopped classifying leaves that are not strings, and a run that finds it back
+at parity has lost that. A ceiling is raised only by a commit that says why the operation got
+slower.
 
 ## Publishing
 

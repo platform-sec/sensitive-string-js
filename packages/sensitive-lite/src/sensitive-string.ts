@@ -32,6 +32,7 @@ import {
   BEFORE_BUDGET,
   BUDGET_ONLY,
   NO_GUARDS,
+  builtinHooksOfKind,
   checkGuards,
   HAS_COMMIT,
   slotsOf,
@@ -209,6 +210,12 @@ interface SensitiveStringState {
 const NO_STATES: readonly SensitiveStringState[] = Object.freeze([]);
 
 /**
+ * How many states a derivation collects by searching its list before it makes
+ * a `Set` of them (`#distinctStates`).
+ */
+const SEARCHED_STATES = 8;
+
+/**
  * Passed in place of options by `#derived`, which supplies the state of the
  * values the derivative came from instead of planning its own.
  *
@@ -349,8 +356,26 @@ function classBinding(binding: PolicySource): ClassBinding {
   });
 }
 
+/**
+ * The class `resolveBinding()` last found bound itself, with its binding.
+ *
+ * A program builds nearly all of its values under one class, and the map
+ * lookup was about 5% of a `substring()`. Only a class that is bound itself is
+ * remembered: `bindClass()` binds a class once and nothing unbinds one, so its
+ * answer never changes. A subclass that is not bound takes the answer of the
+ * nearest bound class above it, which is a fact about its prototype chain as
+ * it stands at the call, so it is walked every time. Holds one class and its
+ * binding alive, where the map holds none.
+ */
+let lastBoundClass: object | undefined;
+let lastBound: Bound | undefined;
+
 /** The nearest bound class at or above `target`, and its binding. */
 export function resolveBinding(target: object): Bound {
+  if (target === lastBoundClass) {
+    return lastBound!;
+  }
+
   for (
     let current: object | null = target;
     current !== null;
@@ -359,6 +384,11 @@ export function resolveBinding(target: object): Bound {
     const bound = bindings.get(current);
 
     if (bound !== undefined) {
+      if (current === target) {
+        lastBoundClass = target;
+        lastBound = bound;
+      }
+
       return bound;
     }
   }
@@ -505,6 +535,24 @@ export let renewOwned: (
 
 /** A value's guards, in gate order, each marked with whether the value owns it. */
 export let guardsOf: (value: Sensitive<SensitivityClass>) => readonly GuardEntry[];
+
+/**
+ * Package-internal: the hooks of a value's guards of one of the package's
+ * kinds, in gate order, or with `owned` only of the guards the value owns: what
+ * `isExpired()`, `isRevoked`, `revealsRemaining` and the other state members
+ * read. `guardsOf()` answers the same for a caller, as a frozen list of frozen
+ * entries made per call, and reading a state through it cost 200 to 800 ns
+ * where 0.6.1 read a field. Refuses a value of another copy as `guardsOf()`
+ * does, and hands out the hooks a kind's module could already reach through
+ * `builtinHooksFor()`, never the value's own list.
+ *
+ * @internal
+ */
+export let builtinHooksOf: (
+  value: Sensitive<SensitivityClass>,
+  kind: string,
+  owned: boolean
+) => GuardHooks[];
 
 /** A frozen copy of the policy a value is read under. */
 export let policyOf: (value: Sensitive<SensitivityClass>) => Readonly<SensitivityPolicy>;
@@ -973,8 +1021,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       return;
     }
 
-    const guards =
-      states.length === 1 ? states[0]!.guards : orderGuards(states.map((state) => state.guards));
+    const guards = orderGuards(states);
     this.#guards = guards;
     this.#runs = guards.length === 0 ? undefined : runsOf(guards);
     this.#slots = slotsOf(guards);
@@ -1258,16 +1305,25 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       throw new TypeError('Sensitive: a derived value needs at least one source');
     }
 
+    // One source is the common case: every operation but `concat()`, `hmac()`
+    // with a protected key and the template tags. Its checks below are the
+    // general ones with nothing left to loop over.
+    const only = sources.length === 1 ? first : undefined;
+    const binding = first.#binding;
+
     // Checked again here, after the callers that check before reading, so a
-    // deriving method added later cannot skip it.
-    Sensitive.#requireOneBinding(sources, first.#binding);
+    // deriving method added later cannot skip it. A lone source has one
+    // binding, and the read above was its brand check.
+    if (only === undefined) {
+      Sensitive.#requireOneBinding(sources, binding);
+    }
 
     // A class the binding has no policy for, refused as the constructor
     // refuses it. A derivative skips the constructor's checks, and without this
     // it would be built and then fail every rendering, a log line included.
     // Only a new class needs asking: most derivations keep their source's.
     if (klass !== first.klass) {
-      first.#binding.policyFor(klass);
+      binding.policyFor(klass);
     }
 
     // Built with the base constructor alone, under the sources' bound class: a
@@ -1292,10 +1348,15 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     //
     // Placed here, in the one construction-side point every deriving method
     // routes through, so a method added later cannot forget it.
-    if (sources.some((source) => source.#box !== undefined)) {
+    const sealed =
+      only !== undefined
+        ? only.#box !== undefined
+        : sources.some((source) => source.#box !== undefined);
+
+    if (sealed) {
       // Every source has this binding, and a value is sealed only through its
       // binding's storage, so a sealed source means the storage is there.
-      const storage = first.#binding.storage;
+      const storage = binding.storage;
 
       if (storage === undefined) {
         throw new Error('internal: a sealed source of a class that cannot seal');
@@ -1307,28 +1368,53 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       derived.#seal(storage, value, true);
     }
 
-    const only = sources.length === 1 ? sources[0] : undefined;
-
-    // One source is the common case, and its state arrays are already exactly
-    // what the derivative needs. `#states` is assigned once and never mutated,
-    // and the state objects are shared between derivatives by design.
+    // A lone source's state arrays are already exactly what the derivative
+    // needs. `#states` is assigned once and never mutated, and the state
+    // objects are shared between derivatives by design.
     if (only !== undefined) {
       derived.#adopt(only.#states, only);
       return derived;
     }
 
-    // A Set, so a value derived from two values that already share a state
-    // charges that state once per read rather than twice.
-    const states = new Set<SensitiveStringState>();
+    derived.#adopt(Sensitive.#distinctStates(sources));
+    return derived;
+  }
+
+  /**
+   * Every state of the sources, each once, in the order first met: a value
+   * derived from two values that already share a state charges that state once
+   * per read rather than twice.
+   *
+   * A value has a state per value it was built from, so nearly every list is
+   * a handful long, and searching the list itself is cheaper than a `Set`,
+   * which cost a `concat()` of two values about 70 ns. The `Set` is made once
+   * the list is long, so joining a thousand values one by one stays linear in
+   * each step.
+   */
+  static #distinctStates(
+    sources: readonly Sensitive<SensitivityClass>[]
+  ): readonly SensitiveStringState[] {
+    const states: SensitiveStringState[] = [];
+    let seen: Set<SensitiveStringState> | undefined;
 
     for (const source of sources) {
       for (const state of source.#states) {
-        states.add(state);
+        if (seen !== undefined) {
+          if (!seen.has(state)) {
+            seen.add(state);
+            states.push(state);
+          }
+        } else if (!states.includes(state)) {
+          states.push(state);
+
+          if (states.length > SEARCHED_STATES) {
+            seen = new Set(states);
+          }
+        }
       }
     }
 
-    derived.#adopt(Array.from(states));
-    return derived;
+    return states;
   }
 
   /**
@@ -1384,6 +1470,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       const own = value.#own?.guards ?? [];
       return Object.freeze(
         value.#guards.map((handle) => Object.freeze({ guard: handle, owned: own.includes(handle) }))
+      );
+    };
+    builtinHooksOf = (value, kind, owned) => {
+      Sensitive.#refuseForeign(value, 'guardsOf');
+      return builtinHooksOfKind(
+        value.#guards,
+        kind,
+        owned ? (value.#own?.guards ?? NO_GUARDS) : undefined
       );
     };
     policyOf = (value) => {

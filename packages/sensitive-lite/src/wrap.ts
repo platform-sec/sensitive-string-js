@@ -84,7 +84,15 @@ function build(
 }
 
 function getByPath(obj: unknown, path: string): unknown {
-  const parts = path.split('.');
+  return getByParts(obj, path.split('.'));
+}
+
+/**
+ * `getByPath` over a path split already. The wrap and the unwrap read a path
+ * and then write it, and splitting it for each was about 5% of what a payload
+ * cost; they split once and pass the parts to both.
+ */
+function getByParts(obj: unknown, parts: readonly string[]): unknown {
   let current: unknown = obj;
 
   for (const part of parts) {
@@ -108,11 +116,10 @@ function getByPath(obj: unknown, path: string): unknown {
  * Creates intermediate objects if they don't exist.
  *
  * @param obj - The object to modify (mutates in place)
- * @param path - Dot-notation path
+ * @param parts - The path, split at its dots
  * @param value - The value to set
  */
-function setByPath(obj: Record<string, unknown>, path: string, value: unknown): void {
-  const parts = path.split('.');
+function setByParts(obj: Record<string, unknown>, parts: readonly string[], value: unknown): void {
   let current: Record<string, unknown> = obj;
 
   for (let i = 0; i < parts.length - 1; i++) {
@@ -193,14 +200,15 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
   const result = deepClone(obj, 'wrapSensitiveByPath') as Record<string, unknown>;
 
   for (const [path, fieldConfig] of Object.entries(config)) {
-    const value = getByPath(result, path);
+    const parts = path.split('.');
+    const value = getByParts(result, parts);
 
     const resolved: SensitiveFieldOptions =
       typeof fieldConfig === 'string' ? { klass: fieldConfig } : fieldConfig;
 
     if (typeof value === 'string') {
       const wrapped = build(cls, value, resolved.klass, resolved.label, resolved.options);
-      setByPath(result, path, wrapped);
+      setByParts(result, parts, wrapped);
     } else if (Array.isArray(value)) {
       // The clone's own array, so wrapping in place mutates nothing the caller
       // holds. Each element gets the class, the label and the options the path
@@ -318,6 +326,12 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
  * `path` carries array indices and `keyPath` does not, so a leaf inside an
  * array is classified under the array's own name as well as its own. `key` is
  * the nearest object key, which an index never replaces.
+ *
+ * A leaf that is not a string is passed over before it is classified. Neither
+ * caller acts on one, and in a payload already wrapped every protected leaf is
+ * an instance: classifying those, a map lookup and a pattern test per name,
+ * was three quarters of what `checkClassifiedFieldsWrapped()` cost to answer
+ * that nothing was left to wrap.
  */
 function walkLeaves(
   node: Record<string, unknown> | unknown[],
@@ -328,7 +342,7 @@ function walkLeaves(
   visit: (
     container: Record<string, unknown> | unknown[],
     entry: string,
-    value: unknown,
+    value: string,
     klass: FieldClass | undefined,
     path: string,
     key: string
@@ -340,6 +354,10 @@ function walkLeaves(
 
       if (isContainer(value)) {
         walkLeaves(value, spec, childPath, keyPath, key, visit);
+        return;
+      }
+
+      if (typeof value !== 'string') {
         return;
       }
 
@@ -371,6 +389,10 @@ function walkLeaves(
       continue;
     }
 
+    if (typeof value !== 'string') {
+      continue;
+    }
+
     visit(node, entry, value, classifyLeaf(spec, childPath, childKeyPath, entry), childPath, entry);
   }
 }
@@ -395,7 +417,7 @@ function wrapByClassification<T extends object>(
   const { label, options: construction } = options;
 
   walkLeaves(result, compiled, '', '', '', (container, entry, value, klass, path, key) => {
-    if (typeof value !== 'string' || klass === undefined || klass === 'plain') {
+    if (klass === undefined || klass === 'plain') {
       return;
     }
 
@@ -452,8 +474,8 @@ export function checkClassifiedFieldsWrapped(
       '',
       '',
       '',
-      (_container, _entry, value, klass, path) => {
-        if (typeof value === 'string' && klass !== undefined && klass !== 'plain') {
+      (_container, _entry, _value, klass, path) => {
+        if (klass !== undefined && klass !== 'plain') {
           unwrappedPaths.push(path);
         }
       }
@@ -485,11 +507,12 @@ export function unwrapSensitiveByPath<T extends object>(
   const result = deepClone(obj, 'unwrapSensitiveByPath') as Record<string, unknown>;
 
   for (const path of Object.keys(config)) {
-    const value = getByPath(result, path);
+    const parts = path.split('.');
+    const value = getByParts(result, parts);
 
     if (isSensitiveValue(value, 'unwrapSensitiveByPath')) {
       const raw = readExposed(value, ctx);
-      setByPath(result, path, raw);
+      setByParts(result, parts, raw);
     } else if (Array.isArray(value)) {
       // The wrap side's counterpart: every instance in the clone's array is
       // revealed under the same context, and a plain element stays as it is.

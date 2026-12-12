@@ -22,6 +22,9 @@ import {
   wrapFor,
 } from '@platform-sec/sensitive-string-lite/wrap';
 import { isSealed } from '@platform-sec/sensitive-string-lite/sealing';
+import { isExpired } from '@platform-sec/sensitive-string-lite/ttl';
+import { isRevoked } from '@platform-sec/sensitive-string-lite/revocation';
+import { revealsRemaining } from '@platform-sec/sensitive-string-lite/budget';
 import {
   containsSensitive,
   redactCopy,
@@ -142,6 +145,11 @@ describe('at use, a value of another evaluation is refused, naming it', () => {
     ['isSealed', (value) => isSealed(value)],
     ['policyOf', (value) => lite.policyOf(value)],
     ['guardsOf', (value) => lite.guardsOf(value)],
+    // The state readers read a value's guards as `guardsOf()` does, and refuse
+    // under its name.
+    ['guardsOf', (value) => isExpired(value)],
+    ['guardsOf', (value) => isRevoked(value)],
+    ['guardsOf', (value) => revealsRemaining(value)],
     ['substring', (value) => substring(value, 0, 3, ctx)],
     ['hmac', (value) => hmac(value, 'sha256', KEY, {}, ctx)],
   ])('%s', async (operation, use) => {

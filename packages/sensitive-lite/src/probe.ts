@@ -168,15 +168,42 @@ export function probeBuiltin<T>(operation: () => T): T | undefined {
  * first throw. A getter that throws is the common case, not the exotic one.
  */
 export function probeEntries(value: object): [string, unknown][] | undefined {
-  let keys: string[];
+  const keys = probeKeys(value);
 
+  return keys?.map((key) => [key, probeProperty(value, key)]);
+}
+
+/**
+ * The names of the object's own enumerable properties, or `undefined` when it
+ * refuses to list them: the first of the two failures {@link probeEntries}
+ * separates.
+ */
+export function probeKeys(value: object): string[] | undefined {
   try {
-    keys = Object.keys(value);
+    return Object.keys(value);
   } catch {
     return undefined;
   }
+}
 
-  return keys.map((key) => [key, probeProperty(value, key)]);
+/**
+ * The value of each property {@link probeKeys} listed, in the same order, with
+ * a property that refuses the read as `undefined`.
+ *
+ * Together the two are `probeEntries` as a pair of lists instead of a list of
+ * pairs. A walk over a log payload asks this of every object in it, and the
+ * pair per property was a quarter of what `redactInStructure()` cost. Every
+ * value is read before the caller walks into the first, as it is there, so a
+ * getter still runs before any sibling is descended into.
+ */
+export function probeValues(value: object, keys: readonly string[]): unknown[] {
+  const values = new Array<unknown>(keys.length);
+
+  for (let index = 0; index < keys.length; index++) {
+    values[index] = probeProperty(value, keys[index] as string);
+  }
+
+  return values;
 }
 
 /**

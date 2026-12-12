@@ -38,22 +38,36 @@ const CURRENT = path.join(ROOT, 'packages/sensitive-core');
 /**
  * How many times slower than the baseline each operation may be, as a median
  * over the rounds. Set on 2026-12-11 against 0.6.1, at about 1.3 times what
- * nine rounds measured on one laptop (RELEASING.md has the figures), so a run
- * fails on a regression and not on noise. An operation the split left where
- * it was has 1.25 or 1.35. The constrained construction and reveal, the
- * substring chain and `deserialize()` have the cost of guards as objects,
- * which 0.6.1 kept inline as fields of the value.
+ * nine rounds measured on one laptop after two performance passes, one over
+ * the guards and one over the derivations, the wire, the state readers, the
+ * walkers and the bulk wrappers (RELEASING.md has the figures), so a run fails
+ * on a regression and not on noise. An operation at or under 0.6.1's cost has
+ * 1.25 or 1.35. The constrained construction, reveal and wire have the cost
+ * of guards as objects, which 0.6.1 kept inline as fields of the value.
+ *
+ * `checkClassifiedFieldsWrapped` is the one ceiling under 1: the check stopped
+ * classifying leaves that are not strings, which made it about four times as
+ * fast as 0.6.1 over a wrapped payload, and a run that finds it back at parity
+ * has lost that.
  */
 export const CEILINGS = {
   'construct, no options': 1.35,
-  'construct, ttl and budget': 6.5,
+  'construct, ttl and budget': 3.35,
   reveal: 1.25,
   'reveal, ttl and budget': 2.0,
   'equals, credential': 1.25,
-  'substring x5': 2.25,
+  'substring x5': 1.75,
   serialize: 1.5,
-  deserialize: 2.75,
+  deserialize: 1.7,
   'wrapSensitiveByPath, 1,000 fields': 1.25,
+  'concat, two values': 1.9,
+  'template tag, two values': 1.55,
+  'serialize, ttl': 3.5,
+  'deserialize, ttl': 2.75,
+  'isExpired, ttl': 2.0,
+  'redactInStructure, 10 rows': 1.25,
+  'checkClassifiedFieldsWrapped, 10 rows': 0.5,
+  'worker round trip, 3 values': 1.4,
 };
 
 const TOKEN = 'tok_' + 'a1B2c3D4e5F6g7H8'.repeat(4);
@@ -145,7 +159,102 @@ const OPERATIONS = {
       return () => wrapSensitiveByPath(payload, fields);
     },
   },
+  'concat, two values': {
+    iterations: 1_000_000,
+    setup: ({ SensitiveString }) => {
+      const user = new SensitiveString('user', 'sensitive', 'user');
+      const password = new SensitiveString(TOKEN, 'credential', 'password');
+      return () => user.concat(password, CTX).klass;
+    },
+  },
+  'template tag, two values': {
+    iterations: 500_000,
+    setup: ({ SensitiveString, st }) => {
+      const user = new SensitiveString('user', 'sensitive', 'user');
+      const password = new SensitiveString(TOKEN, 'credential', 'password');
+      return () => st`postgres://${user}:${password}@db:5432/app`.klass;
+    },
+  },
+  'serialize, ttl': {
+    iterations: 1_000_000,
+    setup: ({ SensitiveString }) => {
+      const value = new SensitiveString(TOKEN, 'sensitive', 'token', { ttl: 3_600_000 });
+      return () => value.serialize(CTX);
+    },
+  },
+  'deserialize, ttl': {
+    iterations: 300_000,
+    setup: ({ SensitiveString }) => {
+      const value = new SensitiveString(TOKEN, 'sensitive', 'token', { ttl: 3_600_000 });
+      // Through JSON, as a payload arrives: the deadline is a string to parse.
+      const payload = JSON.parse(JSON.stringify(value.serialize(CTX)));
+      return () => SensitiveString.deserialize(payload).klass;
+    },
+  },
+  'isExpired, ttl': {
+    iterations: 3_000_000,
+    setup: ({ SensitiveString }) => {
+      const value = new SensitiveString(TOKEN, 'sensitive', 'token', { ttl: 3_600_000 });
+      return () => (value.isExpired() ? 1 : 2);
+    },
+  },
+  'redactInStructure, 10 rows': {
+    iterations: 50_000,
+    setup: ({ SensitiveString, redactInStructure }) => {
+      const payload = rows(
+        (index) => new SensitiveString(`user${index}@example.com`, 'sensitive', 'email'),
+        (index) => new SensitiveString(TOKEN + index, 'credential', 'token')
+      );
+      return () => redactInStructure(payload);
+    },
+  },
+  'checkClassifiedFieldsWrapped, 10 rows': {
+    iterations: 20_000,
+    setup: ({ wrapSensitiveByClassification, checkClassifiedFieldsWrapped }) => {
+      const spec = {
+        fields: { requestId: 'plain' },
+        rules: [{ pattern: /token|email/, klass: 'credential' }],
+        fallback: 'sensitive',
+      };
+      const payload = wrapSensitiveByClassification(
+        rows(
+          (index) => `user${index}@example.com`,
+          (index) => TOKEN + index
+        ),
+        spec
+      );
+      return () => checkClassifiedFieldsWrapped(payload, spec).allWrapped;
+    },
+  },
+  'worker round trip, 3 values': {
+    iterations: 100_000,
+    setup: ({ SensitiveString, toWorkerPayload, fromWorkerPayload }) => {
+      const values = {
+        token: new SensitiveString(TOKEN, 'credential', 'token'),
+        user: new SensitiveString('user', 'sensitive', 'user'),
+        note: new SensitiveString('note', 'sensitive'),
+      };
+      return () => fromWorkerPayload(toWorkerPayload(values, { context: CTX })).values.token.klass;
+    },
+  },
 };
+
+/** A response-shaped payload: ten rows, two protected leaves in each. */
+function rows(email, token) {
+  const list = [];
+
+  for (let index = 0; index < 10; index++) {
+    list.push({
+      id: index,
+      name: `user_${index}`,
+      active: true,
+      email: email(index),
+      profile: { city: 'Berlin', tags: ['a', 'b', 'c'], token: token(index) },
+    });
+  }
+
+  return { requestId: 'req_123', count: 10, rows: list, meta: { page: 1 } };
+}
 
 /** Run one operation in this process and print nanoseconds per call. */
 function measure(packageDir, name) {
