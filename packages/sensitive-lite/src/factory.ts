@@ -106,9 +106,16 @@ export interface BindSensitiveOptions {
  * compile time, though the class takes them. Write `satisfies
  * CreateSensitiveOptions`, or annotate a config with the reader as
  * `CreateSensitiveWithOptions`.
+ *
+ * Neither name, used bare, admits an `extend`: an annotation would type the
+ * class as the base, with the base's constructor, and a subclass whose own
+ * constructor drops the options would then compile `{ ttl }` and lose it. A
+ * config with an `extend` is written in the call, or with `satisfies
+ * CreateSensitiveOptions<BoundClass>` (`CreateSensitiveWithOptions<BoundClass>`
+ * with the reader), which keeps the subclass's own type.
  */
 export interface CreateSensitiveOptions<
-  R extends BoundClass = typeof Sensitive,
+  R extends BoundClass = never,
   B extends BoundClass = typeof Sensitive,
 > extends BindSensitiveOptions {
   /**
@@ -127,8 +134,10 @@ export interface CreateSensitiveOptions<
  * options, `options: sensitiveStringOptions`: the type to annotate such a
  * config with, so the call still returns a `SensitiveWithOptions`.
  */
-export type CreateSensitiveWithOptions<R extends BoundClass = SensitiveWithOptions> =
-  CreateSensitiveOptions<R, SensitiveWithOptions> & { readonly options: OptionReader };
+export type CreateSensitiveWithOptions<R extends BoundClass = never> = CreateSensitiveOptions<
+  R,
+  SensitiveWithOptions
+> & { readonly options: OptionReader };
 
 /**
  * A class given `options: sensitiveStringOptions`, whose constructor also takes

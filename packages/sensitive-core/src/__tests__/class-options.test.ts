@@ -26,6 +26,7 @@ import {
   bindSensitive,
   createSensitive,
   guardsOf,
+  type BoundClass,
   type CreateSensitiveOptions,
   type CreateSensitiveWithOptions,
   type SensitiveWithOptions,
@@ -493,6 +494,73 @@ describe('the option types', () => {
     expect(String(new Plain(CANARY, 'sensitive'))).not.toContain(CANARY);
     // @ts-expect-error an options reader left undefined is no reader
     expect(() => new Plain(CANARY, 'sensitive', 'l', { ttl: 1 })).toThrow(/'ttl'/);
+
+    class Bound<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
+      static {
+        bindSensitive(this, {
+          policies: undefined,
+          kinds: undefined,
+          observers: undefined,
+          storage: undefined,
+          options: undefined,
+          revocations: undefined,
+        });
+      }
+    }
+    expect(String(new Bound(CANARY, 'sensitive'))).not.toContain(CANARY);
+  });
+
+  it('keep the type an extend gives its class, and never type it as the base', () => {
+    // A subclass whose constructor fixes the label, and drops anything after it.
+    const fixed = (base: SensitiveWithOptions) =>
+      class Token<C extends SensitivityClass = 'credential'> extends base<C> {
+        constructor(value: string, klass: C) {
+          super(value, klass, 'token');
+        }
+      };
+
+    const annotated: CreateSensitiveWithOptions = {
+      options: sensitiveStringOptions,
+      // @ts-expect-error a bare annotation would type the class as the base, ttl and all
+      extend: fixed,
+    };
+    const annotatedPlain: CreateSensitiveOptions = {
+      // @ts-expect-error nor would one without the reader, guards and all
+      extend: (base: typeof Sensitive) =>
+        class Token<C extends SensitivityClass = 'credential'> extends base<C> {
+          constructor(value: string, klass: C) {
+            super(value, klass, 'token');
+          }
+        },
+    };
+    void [annotated, annotatedPlain];
+
+    const satisfied = {
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+      extend: fixed,
+    } satisfies CreateSensitiveWithOptions<BoundClass>;
+    const Fixed = createSensitive(satisfied);
+    // @ts-expect-error the subclass's constructor takes two arguments, and the type says so
+    const dropped = new Fixed(CANARY, 'credential', 'label', { ttl: 60_000 });
+    expect(guardsOf(dropped)).toEqual([]);
+    expect(dropped.label).toBe('token');
+
+    const open = {
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+      extend: (base) => class Token<C extends SensitivityClass = 'credential'> extends base<C> {},
+    } satisfies CreateSensitiveWithOptions<BoundClass>;
+    const Open = createSensitive(open);
+    const kept = new Open(CANARY, 'credential', 'label', { ttl: 60_000 });
+    expect(guardsOf(kept).map(({ guard }) => guard.kind)).toEqual(['ttl']);
+
+    const plain = {
+      extend: (base) => class Token<C extends SensitivityClass = 'credential'> extends base<C> {},
+    } satisfies CreateSensitiveOptions<BoundClass>;
+    const Plain = createSensitive(plain);
+    // @ts-expect-error without the reader the subclass is typed without the options
+    expect(() => new Plain(CANARY, 'credential', 'label', { ttl: 1 })).toThrow(/'ttl'/);
   });
 
   it('admit them in a declared class bound with the reader and extending the base under its type', () => {

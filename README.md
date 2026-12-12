@@ -2777,7 +2777,11 @@ does a variable written with `satisfies CreateSensitiveOptions` or annotated
 `CreateSensitiveWithOptions`. A variable annotated `CreateSensitiveOptions` may or may not have it, so
 its class is typed as one without, and refuses `ttl` at compile time that it takes at runtime. An
 `extend` beside the reader receives the class as `SensitiveWithOptions`, so its subclass takes the
-options too. A declared class is typed by its declaration, which `bindSensitive()` in its static
+options too. Neither config type, used bare, admits an `extend`: annotated, the class would be typed
+as the base, so a subclass whose own constructor drops the options would compile `{ ttl }` and lose
+it. A config with an `extend` goes in the call, or is written with `satisfies
+CreateSensitiveOptions<BoundClass>` (`CreateSensitiveWithOptions<BoundClass>` with the reader),
+which keeps the subclass's own constructor type. A declared class is typed by its declaration, which `bindSensitive()` in its static
 block cannot change, so a class bound with the reader extends the base under the reader's type:
 
 ```typescript
