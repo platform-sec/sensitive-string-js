@@ -1,4 +1,4 @@
-import { hasPolicy, isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
+import { hasPolicy, isSensitiveStringValue, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { PrismaUnwrappedValueError } from './errors.js';
@@ -129,10 +129,14 @@ export function findUnwrapped(
  */
 export function assertNoUnwrapped(
   args: unknown,
-  context: { model?: string | undefined; operation: string }
+  input: { model?: string | undefined; operation: string }
 ): void {
   const found = findUnwrapped(args);
   if (found === undefined) return;
+
+  // `model` is absent for a raw query, and an inherited one named a model the
+  // refusal was not about.
+  const context = ownOptions(input);
 
   throw new PrismaUnwrappedValueError(
     context.model,

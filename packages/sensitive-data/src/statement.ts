@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 /**
  * Deciding whether a statement's parameters might carry a classified value.
  *
@@ -93,7 +95,10 @@ export interface TouchOptions {
  * for an unrelated table whose column happens to share a classified name.
  */
 export function touchesClassifiedColumn(statement: string, options: TouchOptions = {}): boolean {
-  const { paths, columns, classify } = options;
+  // A caller sets one or two of the three. An inherited `columns` or
+  // `classify` is not callable and made every logged statement throw, and an
+  // inherited `paths` answered for a caller that set none.
+  const { paths, columns, classify } = ownOptions(options);
   if (paths === undefined && columns === undefined && classify === undefined) return false;
 
   const identifiers = identifiersIn(statement);

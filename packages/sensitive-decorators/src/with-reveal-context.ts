@@ -1,5 +1,6 @@
 import {
   createChildContext,
+  ownOptions,
   withRevealContext,
   type RevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -45,7 +46,12 @@ function checkContext(value: unknown, source: string, method: string): RevealCon
     );
   }
 
-  const candidate = value as Partial<RevealContext>;
+  // Read through a copy of what the caller set. `copyContext` makes every
+  // field it reads an own field of the context the method runs under, so an
+  // inherited `tags: { sink: 'postgres' }` from a polluted Object.prototype
+  // became a stated destination that core's binding accepts, and an inherited
+  // `name` let a context with none past the check below.
+  const candidate = ownOptions(value) as Partial<RevealContext>;
 
   if (typeof candidate.name !== 'string' || candidate.name.length === 0) {
     throw new TypeError(
@@ -81,7 +87,10 @@ function checkContext(value: unknown, source: string, method: string): RevealCon
  * that writes `withRevealContext({ ... })` by hand gets a fresh object each
  * time, and so does this.
  */
-function copyContext(context: RevealContext): RevealContext {
+function copyContext(input: RevealContext): RevealContext {
+  // The fixed path copies a copy, and a copy is a plain object, so its absent
+  // fields read Object.prototype as much as the caller's do.
+  const context = ownOptions(input);
   const copy: RevealContext = { name: context.name };
 
   if (context.reason !== undefined) {

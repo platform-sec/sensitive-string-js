@@ -4,6 +4,7 @@ import {
   redactParameters as redactBag,
   truncateStatement,
 } from '@platform-sec/sensitive-string-data';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { classifiedColumnNames } from './column.js';
 import { DrizzleParameterRefusedError } from './errors.js';
 import type { LoggerLike, SensitiveLoggerOptions } from './types.js';
@@ -122,7 +123,12 @@ export function redactParameters(params: unknown, touched: boolean, redactAll: b
  * });
  * ```
  */
-export function sensitiveLogger(options: SensitiveLoggerOptions = {}): LoggerLike {
+export function sensitiveLogger(input: SensitiveLoggerOptions = {}): LoggerLike {
+  // `refuse` defaults to true and is read with `??`, so a caller who leaves it
+  // out reads a polluted `Object.prototype` field instead, and an inherited
+  // `false` turned the guard off for every query. Read through a copy that
+  // holds only what was set.
+  const options = ownOptions(input);
   const refuse = options.refuse ?? true;
   const redactAll = options.redactAllParameters ?? false;
   const inner = options.inner;

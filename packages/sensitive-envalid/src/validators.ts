@@ -1,4 +1,4 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { ownOptions, SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { probeProperty } from '@platform-sec/sensitive-string-env';
 import { makeValidator } from 'envalid';
@@ -151,10 +151,15 @@ const REFUSALS: ReadonlyArray<readonly [string, string]> = [
 export function makeSensitiveValidator<C extends SensitivityClass>(
   klass: C
 ): SensitiveValidator<C> {
-  return (spec: SensitiveSpec = {}): RequiredValidatorSpec<SensitiveString<C>> => {
-    if (spec === null || typeof spec !== 'object') {
+  return (input: SensitiveSpec = {}): RequiredValidatorSpec<SensitiveString<C>> => {
+    if (input === null || typeof input !== 'object') {
       throw new TypeError(`A ${klass} validator takes an options object or nothing.`);
     }
+
+    // Every member is optional, and read from a polluted `Object.prototype` an
+    // inherited `sensitiveDefault` filled a missing credential with a value
+    // whoever polluted it knows, and an inherited `label` relabelled it.
+    const spec = ownOptions(input);
 
     for (const [option, replacement] of REFUSALS) {
       if (Object.hasOwn(spec, option)) {
@@ -187,7 +192,11 @@ export function makeSensitiveValidator<C extends SensitivityClass>(
       ...(spec.requiredWhen === undefined ? {} : { requiredWhen: spec.requiredWhen }),
     });
 
+    // A null prototype, as `cleanEnvSafe` gives what it hands envalid, so that
+    // envalid's `'default' in spec` reads only a default this spec has, even
+    // when the validator goes to envalid's own `cleanEnv`.
     const withMeta = {
+      __proto__: null,
       ...base,
       // The raw string goes down as envalid's own `default` so the variable is
       // not reported missing, and `cleanEnvSafe` wraps it afterwards for
@@ -248,7 +257,9 @@ export function sensitiveMeta(spec: unknown): SensitiveMeta | undefined {
     return undefined;
   }
 
-  const meta = probeProperty(spec, SENSITIVE_META);
+  // Own only. An inherited marker made every validator in the object, `str()`
+  // included, look sensitive, and the rebinding then threw on it.
+  const meta = ownMarker(spec);
 
   if (meta === null || typeof meta !== 'object') {
     return undefined;
@@ -264,3 +275,27 @@ export const credential: SensitiveValidator<'credential'> = makeSensitiveValidat
 
 /** A `sensitive` validator, for PII and anything else that must not be logged. */
 export const sensitive: SensitiveValidator<'sensitive'> = makeSensitiveValidator('sensitive');
+
+/**
+ * The marker a spec carries itself, or on a prototype below `Object.prototype`.
+ *
+ * Read guarded, as {@link probeProperty} reads, because a spec is whatever the
+ * caller passed and a proxy's trap may throw.
+ */
+function ownMarker(spec: object): unknown {
+  try {
+    for (
+      let level: object | null = spec;
+      level !== null && level !== Object.prototype;
+      level = Object.getPrototypeOf(level) as object | null
+    ) {
+      if (Object.hasOwn(level, SENSITIVE_META)) {
+        return probeProperty(spec, SENSITIVE_META);
+      }
+    }
+  } catch {
+    // Nothing that refuses to answer is a sensitive spec.
+  }
+
+  return undefined;
+}

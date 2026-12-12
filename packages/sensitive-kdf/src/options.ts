@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 import type {
   Argon2Options,
   BcryptOptions,
@@ -237,19 +239,26 @@ export function planStorageHash(options: StorageHashOptions): StoragePlan {
     );
   }
 
-  switch (options.algorithm) {
+  // Every parameter has a default, so a caller usually leaves most of them out,
+  // and read from the caller's object each one left out would come from
+  // Object.prototype: a polluted `rounds: 10` or `timeCost: 2` hashes below the
+  // default without the caller asking, and `needsRehash` stops reporting a
+  // store hashed that way. The floors bound how far, not whether.
+  const own = ownOptions(options);
+
+  switch (own.algorithm) {
     case 'argon2id':
     case 'argon2i':
     case 'argon2d':
-      return planArgon2(options);
+      return planArgon2(own);
     case 'bcrypt':
-      return planBcrypt(options);
+      return planBcrypt(own);
     case 'scrypt':
-      return planScrypt(options);
+      return planScrypt(own);
     default:
       throw new TypeError(
         `hashForStorage: unknown algorithm ${JSON.stringify(
-          (options as { algorithm?: unknown }).algorithm
+          (own as { algorithm?: unknown }).algorithm
         )}; use one of ${ALGORITHMS.join(', ')}`
       );
   }

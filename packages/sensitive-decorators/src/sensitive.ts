@@ -3,6 +3,7 @@ import {
   SensitiveString,
   defaultCombineClasses,
   isSensitiveStringValue,
+  ownOptions,
   type SensitivityClass,
   type SensitiveStringOptions,
 } from '@platform-sec/sensitive-string-core';
@@ -140,8 +141,11 @@ export function Sensitive<C extends SensitivityClass>(
   }
 
   // Copied so a caller that keeps and later mutates the object it passed does
-  // not change the constraints of values wrapped after the mutation.
-  const wrapOptions = options === undefined ? undefined : { ...options };
+  // not change the constraints of values wrapped after the mutation. The copy
+  // holds only what the caller set: a spread copy still inherits from
+  // Object.prototype, so a polluted `maxReveals` or `ttl` would bind every
+  // value this field wraps to a constraint nobody wrote.
+  const wrapOptions = options === undefined ? undefined : ownOptions(options);
 
   return function <This, Value extends SensitiveAccessorValue<C>>(
     target: AcceptsWrappedValue<C, Value, ClassAccessorDecoratorTarget<This, Value>>,

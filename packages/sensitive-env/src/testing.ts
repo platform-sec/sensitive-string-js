@@ -1,4 +1,6 @@
-import { compileEnvSpec } from './classify.js';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
+import { compileEnvSpec, ownSpec } from './classify.js';
 import type { EnvSpec } from './types.js';
 
 /**
@@ -51,8 +53,9 @@ import type { EnvSpec } from './types.js';
  */
 export function findCrossContamination(
   source: Readonly<Record<string, string>>,
-  spec: EnvSpec
+  input: EnvSpec
 ): string[] {
+  const spec = ownSpec(input);
   const compiled = compileEnvSpec(spec);
   const classified: [string, string][] = [];
   const plain: [string, string][] = [];
@@ -269,7 +272,10 @@ export async function sweep(canary: string, cases: readonly SweepCase[]): Promis
     try {
       const value = await testCase.run();
 
-      if (testCase.rawResult !== true) {
+      // A case that leaves `rawResult` out is scanned. Read from a polluted
+      // `Object.prototype`, an inherited `true` skipped the scan of every
+      // result, and a sweep that should have failed on a leak passed.
+      if (ownOptions(testCase).rawResult !== true) {
         assertNoCanary(canary, value, `the result of ${testCase.name}`);
       }
 
@@ -299,7 +305,9 @@ export function assertEveryExportSwept(
   moduleExports: Readonly<Record<string, unknown>>,
   cases: readonly SweepCase[]
 ): void {
-  const swept = new Set(cases.flatMap((sweepCase) => sweepCase.covers ?? []));
+  // Own `covers` only: an inherited list named exports as swept by every case
+  // that covers nothing, and the check passed with them unswept.
+  const swept = new Set(cases.flatMap((sweepCase) => ownOptions(sweepCase).covers ?? []));
 
   const missing = Object.entries(moduleExports)
     .filter(([, value]) => typeof value === 'function' && !isErrorClass(value))

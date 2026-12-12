@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { classificationOf } from './column.js';
 import { DrizzleConfigError } from './errors.js';
 import type { ColumnLike, HydrateRawOptions } from './types.js';
@@ -54,9 +55,13 @@ function columnsOf(table: unknown): Record<string, ColumnLike> {
 export function hydrateRawRows<T extends Record<string, unknown>>(
   rows: readonly T[],
   table: unknown,
-  options: HydrateRawOptions = {}
+  input: HydrateRawOptions = {}
 ): Record<string, unknown>[] {
   const columns = columnsOf(table);
+  // A caller usually leaves `keys` out, and a plain read takes a polluted
+  // `Object.prototype` field instead: an inherited `{ email: 'name' }` sent the
+  // email key to an unclassified column and returned it as a plain string.
+  const options = ownOptions(input);
   const allowUnknown = options.allowUnknownKeys ?? true;
   const remap = options.keys ?? {};
 
@@ -78,7 +83,11 @@ export function hydrateRawRows<T extends Record<string, unknown>>(
     }
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(row)) {
-      const columnKey = remap[key] ?? key;
+      // Own entries only. The key comes from the row, so `remap[key]` on the
+      // caller's map reads `Object.prototype` for every key the map does not
+      // name, and a polluted entry under a classified column's name moved it
+      // onto a plain one.
+      const columnKey = (Object.hasOwn(remap, key) ? remap[key] : undefined) ?? key;
       const column = byName.get(columnKey);
       if (column === undefined) {
         if (!allowUnknown) {

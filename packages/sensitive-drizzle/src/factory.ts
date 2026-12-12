@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { DrizzleConfigError } from './errors.js';
 import type { SensitiveColumnOptions, SensitiveVarcharOptions } from './types.js';
@@ -38,7 +39,9 @@ export function splitArgs<C extends SensitivityClass, O extends SensitiveColumnO
  * lives in the TypeScript schema and leaves no trace in the database.
  */
 export function varcharType(options: SensitiveVarcharOptions): string {
-  const { length } = options;
+  // A copy holding only what was set, so a polluted `Object.prototype` field
+  // does not choose the column's SQL type.
+  const { length } = ownOptions(options);
   if (length === undefined) return 'varchar';
   if (!Number.isInteger(length) || length <= 0) {
     throw new DrizzleConfigError(

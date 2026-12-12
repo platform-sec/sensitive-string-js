@@ -1,4 +1,4 @@
-import { compileClassification } from '@platform-sec/sensitive-string-core';
+import { compileClassification, ownOptions } from '@platform-sec/sensitive-string-core';
 import type {
   ClassificationRule,
   ClassificationSpec,
@@ -99,10 +99,12 @@ export const commonSecretNameRules: readonly ClassificationRule[] = Object.freez
  *   control. The caller declares the fallback, and for the environment the
  *   answer is nearly always `'plain'`.
  */
-export function compileEnvSpec(spec: EnvSpec): CompiledClassification {
-  if (spec === null || typeof spec !== 'object') {
+export function compileEnvSpec(input: EnvSpec): CompiledClassification {
+  if (input === null || typeof input !== 'object') {
     throw new Error('loadEnv requires an EnvSpec object.');
   }
+
+  const spec = ownSpec(input);
 
   if (spec.fallback === undefined) {
     throw new Error(
@@ -112,9 +114,12 @@ export function compileEnvSpec(spec: EnvSpec): CompiledClassification {
     );
   }
 
+  // Both lists are always stated. Core's compiler reads a member the
+  // classification leaves out, so an omitted `fields` there took a polluted
+  // `Object.prototype.fields` as well, however this spec was read.
   const classification: ClassificationSpec = {
-    ...(spec.fields === undefined ? {} : { fields: spec.fields }),
-    ...(spec.rules === undefined ? {} : { rules: spec.rules }),
+    fields: spec.fields ?? {},
+    rules: spec.rules ?? [],
     fallback: spec.fallback,
   };
 
@@ -128,7 +133,26 @@ export function compileEnvSpec(spec: EnvSpec): CompiledClassification {
  * did not name the variable would make an audit record useless.
  */
 export function envLabel(spec: EnvSpec, name: string): string {
+  return labelFor(ownSpec(spec), name);
+}
+
+/** {@link envLabel} for a spec already read through {@link ownSpec}. */
+export function labelFor(spec: EnvSpec, name: string): string {
   return spec.label === undefined ? name : spec.label(name);
+}
+
+/**
+ * A spec holding only the members its caller set.
+ *
+ * `fields`, `rules` and `label` are optional, and a plain read of one the
+ * caller left out takes a polluted `Object.prototype` field instead. An
+ * inherited `fields` of `{ "DB_PASSWORD": "plain" }` left that credential in
+ * the plain half of the record, and an inherited `fallback` let a spec that
+ * names none load. Anything that is not an object comes back as it is, so the
+ * caller's own check still refuses it.
+ */
+export function ownSpec(spec: EnvSpec): EnvSpec {
+  return spec === null || typeof spec !== 'object' ? spec : ownOptions(spec);
 }
 
 /** An empty tally, so a report always has a number for every class. */

@@ -41,6 +41,7 @@
  */
 
 import { z } from 'zod';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 
 /**
  * Stand-in written over any value stripped from an issue.
@@ -135,7 +136,12 @@ export function installSensitiveErrorMap(): void {
 function withSensitiveParseOptions(
   params: SensitiveParseOptions | undefined
 ): SensitiveParseOptions {
-  return { ...params, error: params?.error ?? sensitiveErrorMap, reportInput: false };
+  // The error map is read from a copy of what the caller set: an `error` it
+  // left out, read from its object, would come from Object.prototype and
+  // replace the map that keeps keys out of the message.
+  const error = ownOptions(params).error;
+
+  return { ...params, error: error ?? sensitiveErrorMap, reportInput: false };
 }
 
 /**

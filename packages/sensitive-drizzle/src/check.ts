@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { classificationOf } from './column.js';
 import { DrizzleCacheRefusedError, DrizzleDriftError, DrizzleGuardMissingError } from './errors.js';
 import type { DriftFinding } from './errors.js';
@@ -126,8 +127,13 @@ export interface CheckResult {
 export function checkSchema(
   db: DatabaseLike,
   tables: Readonly<Record<string, unknown>>,
-  options: CheckOptions = {}
+  input: CheckOptions = {}
 ): CheckResult {
+  // Every option here is a waiver a caller usually leaves out, so a plain read
+  // of one takes a polluted `Object.prototype` field instead, and an inherited
+  // `allowUnguarded` or `allowCachedPlaintext` passed a deployment the check
+  // exists to refuse. Read through a copy that holds only what was set.
+  const options = ownOptions(input);
   const classified: ClassifiedColumn[] = [];
   const skipped: string[] = [];
   const findings: DriftFinding[] = [];

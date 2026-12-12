@@ -1,4 +1,4 @@
-import { hasPolicy } from '@platform-sec/sensitive-string-core';
+import { hasPolicy, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { PrismaConfigError } from './errors.js';
 
@@ -126,7 +126,10 @@ export function normalizeField(location: string, field: string, spec: unknown): 
     );
   }
 
-  const { klass, label, nullable, list, ...rest } = spec;
+  // Read through a copy of what the entry set. `label`, `nullable` and `list`
+  // are optional, and an inherited `label` from a polluted `Object.prototype`
+  // relabelled every column that left it out.
+  const { klass, label, nullable, list, ...rest } = ownOptions(spec);
 
   // An unknown key is almost always a misspelling of one of the four that
   // matter, and silently ignoring it means the field ships without the
@@ -213,12 +216,17 @@ function assertKnownClass(location: string, klass: string): asserts klass is Sen
  *
  * @throws PrismaConfigError If the shape is wrong or a class is unregistered.
  */
-export function normalizeConfig(config: SensitiveExtensionConfig): NormalizedConfig {
-  if (!isPlainObject(config)) {
+export function normalizeConfig(input: SensitiveExtensionConfig): NormalizedConfig {
+  if (!isPlainObject(input)) {
     throw new PrismaConfigError(
-      `sensitiveExtension() expects a configuration object; received ${describe(config)}.`
+      `sensitiveExtension() expects a configuration object; received ${describe(input)}.`
     );
   }
+
+  // `writeContext` and `detectUnwrapped` are usually left out, and read from a
+  // polluted `Object.prototype` an inherited `detectUnwrapped: false` turned
+  // the unwrapped-value guard off for every operation.
+  const config = ownOptions(input);
   if (!isPlainObject(config.models)) {
     throw new PrismaConfigError(
       `sensitiveExtension() expects 'models' to be an object of model names; received ${describe(
@@ -253,14 +261,15 @@ export function normalizeConfig(config: SensitiveExtensionConfig): NormalizedCon
     models.set(key, normalizeModelFields(model, fields));
   }
 
-  const writeContext = config.writeContext;
-  if (writeContext !== undefined && !isPlainObject(writeContext)) {
+  const statedContext = config.writeContext;
+  if (statedContext !== undefined && !isPlainObject(statedContext)) {
     throw new PrismaConfigError(
       `'writeContext' must be an object with optional 'name' and 'reason'; received ${describe(
-        writeContext
+        statedContext
       )}.`
     );
   }
+  const writeContext = statedContext === undefined ? undefined : ownOptions(statedContext);
   if (writeContext?.name !== undefined && typeof writeContext.name !== 'string') {
     throw new PrismaConfigError(
       `'writeContext.name' must be a string; received ${describe(writeContext.name)}.`

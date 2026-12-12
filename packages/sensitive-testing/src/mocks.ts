@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type {
   AuditContext,
   ISensitiveString,
@@ -102,13 +103,17 @@ export function mockRevealContext(
   name: string,
   options: MockRevealContextOptions = {}
 ): MockRevealContext {
+  // Read from a copy of what the caller set. An absent `tags` read from the
+  // caller's object would come from Object.prototype and become the context's
+  // own, a stated sink or host that core's destination binding accepts.
+  const own = ownOptions(options);
   const calls: AuditCall[] = [];
 
   const record: AuditRevealFn = (value, details, context) => {
     calls.push({ timestamp: new Date(), value, details, context: snapshot(context, name) });
   };
 
-  const auditReveal = options.fn ? options.fn(record) : record;
+  const auditReveal = own.fn ? own.fn(record) : record;
 
   const context: MockRevealContext = {
     name,
@@ -120,12 +125,12 @@ export function mockRevealContext(
     },
   };
 
-  if (options.reason !== undefined) {
-    context.reason = options.reason;
+  if (own.reason !== undefined) {
+    context.reason = own.reason;
   }
 
-  if (options.tags !== undefined) {
-    context.tags = options.tags;
+  if (own.tags !== undefined) {
+    context.tags = own.tags;
   }
 
   return context;

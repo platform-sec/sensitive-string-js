@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 /**
  * Taking the revealed parameters back out of a query error.
  *
@@ -240,8 +242,14 @@ function redactedCopy(error: object, replacements: ReadonlyMap<string, unknown>)
  * It has to be called. A `catch` block, or a framework's error filter, is where
  * it goes.
  */
-export function sanitizeQueryError(error: unknown, shape: SanitizeShape): unknown {
+export function sanitizeQueryError(error: unknown, input: SanitizeShape): unknown {
   if (typeof error !== 'object' || error === null) return error;
+
+  // The optional members of a shape are read as stated only when the consumer
+  // stated them. An inherited `sanitizeMessage` that is not a function threw
+  // inside the walk and replaced every error of a clean-message ORM with the
+  // fallback, and an inherited `identifyBy` matched errors of other kinds.
+  const shape = ownOptions(input);
 
   try {
     if (!looksLike(error, shape)) return error;

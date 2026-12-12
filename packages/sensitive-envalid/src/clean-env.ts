@@ -1,4 +1,4 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { ownOptions, SensitiveString } from '@platform-sec/sensitive-string-core';
 import {
   accessorMiddleware,
   customCleanEnv,
@@ -70,8 +70,9 @@ export interface CleanEnvSafeOptions {
 export function cleanEnvSafe<S>(
   source: unknown,
   validators: S,
-  options: CleanEnvSafeOptions = {}
+  settings: CleanEnvSafeOptions = {}
 ): CleanedEnv<S> {
+  const options = ownOptions(settings);
   const bound = bindValidatorNames(validators);
 
   const reporter = (report: ReporterOptions<S>): void => {
@@ -82,10 +83,10 @@ export function cleanEnvSafe<S>(
     }
   };
 
-  const proxyOptions =
-    options.extraInspectables === undefined
-      ? undefined
-      : { extraInspectables: [...options.extraInspectables] };
+  // Always stated, as envalid's own default of none. Left out, envalid reads it
+  // from an options object of its own, and a polluted `Object.prototype` then
+  // names variables the strict proxy answers for instead of refusing.
+  const proxyOptions = { extraInspectables: [...(options.extraInspectables ?? [])] };
 
   return customCleanEnv(
     source,
@@ -117,8 +118,14 @@ function bindValidatorNames<S>(validators: S): S {
   for (const [name, spec] of Object.entries(validators)) {
     const meta = sensitiveMeta(spec);
 
+    // A sensitive spec goes to envalid with a null prototype. envalid fills a
+    // missing variable from `'default' in spec`, so on a plain object a
+    // polluted `Object.prototype.default` became every missing credential's
+    // value, a value whoever polluted it knows.
     bound[name] =
-      meta === undefined ? spec : { ...(spec as Record<string, unknown>), _parse: meta.bind(name) };
+      meta === undefined
+        ? spec
+        : Object.assign(Object.create(null) as object, spec, { _parse: meta.bind(name) });
   }
 
   return bound as S;

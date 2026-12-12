@@ -1,5 +1,6 @@
 import {
   SensitiveString,
+  ownOptions,
   validateSensitiveFieldConfig,
   wrapSensitiveByPath,
 } from '@platform-sec/sensitive-string-core';
@@ -10,7 +11,7 @@ import type {
   SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
 
-import { compileEnvSpec, emptyCounts, envLabel } from './classify.js';
+import { compileEnvSpec, emptyCounts, labelFor, ownSpec } from './classify.js';
 import { probeKeys, probeProperty } from './probe.js';
 import type { EnvSpec } from './types.js';
 
@@ -44,8 +45,9 @@ export interface FlatWrapResult {
  */
 export function wrapFlat(
   source: Readonly<Record<string, string | undefined>>,
-  spec: EnvSpec
+  input: EnvSpec
 ): FlatWrapResult {
+  const spec = ownSpec(input);
   return wrapFlatCompiled(source, spec, compileEnvSpec(spec));
 }
 
@@ -53,7 +55,8 @@ export function wrapFlat(
  * The same walk with the spec already compiled.
  *
  * `loadEnv` merges several sources and must not recompile a rule list per
- * source, let alone per name.
+ * source, let alone per name. The spec is one already read through
+ * `ownSpec`.
  *
  * @internal
  */
@@ -87,7 +90,7 @@ export function wrapFlatCompiled(
     if (klass === 'plain') {
       plain.set(name, value);
     } else {
-      fields.set(name, new SensitiveString(value, klass, envLabel(spec, name)));
+      fields.set(name, new SensitiveString(value, klass, labelFor(spec, name)));
     }
   }
 
@@ -132,8 +135,11 @@ export interface WrapTreeOptions {
 export function wrapTree<T extends object>(
   tree: T,
   config: SensitiveFieldConfig,
-  options: WrapTreeOptions = {}
+  settings: WrapTreeOptions = {}
 ): T {
+  // An inherited `requireAllPaths: false` turned the check off for a caller
+  // that never asked, and a misspelled path then wrapped nothing, silently.
+  const options = ownOptions(settings);
   if (options.requireAllPaths !== false) {
     const validation = validateSensitiveFieldConfig(tree, config);
     if (!validation.valid) {

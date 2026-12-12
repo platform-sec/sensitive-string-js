@@ -11,7 +11,11 @@
  */
 
 import { z } from 'zod';
-import type { SensitiveString, SensitivityClass } from '@platform-sec/sensitive-string-core';
+import {
+  ownOptions,
+  type SensitiveString,
+  type SensitivityClass,
+} from '@platform-sec/sensitive-string-core';
 import { zSensitiveString } from './base.js';
 
 /**
@@ -116,11 +120,13 @@ export function zConditionalSensitive<
 >(
   config: ConditionalSensitiveConfig<D, V, M>
 ): z.ZodType<ConditionalSensitiveOutput<D, V, M>, ConditionalSensitiveInput<D, V, M>> {
+  const own = ownOptions(config);
+
   // Compared as plain strings: inside the function `D` and `V` are unresolved
   // type parameters, and tsc reads a direct comparison of two of those as
   // having no overlap.
-  const discriminator: string = config.discriminator;
-  const valueField: string = config.valueField;
+  const discriminator: string = own.discriminator;
+  const valueField: string = own.valueField;
 
   if (discriminator === valueField) {
     // The two names become keys of the same object literal, so the second
@@ -132,18 +138,23 @@ export function zConditionalSensitive<
     );
   }
 
-  const entries = Object.entries(config.conditions);
+  const entries = Object.entries(own.conditions);
   if (entries.length === 0) {
     throw new TypeError('zConditionalSensitive requires at least one condition');
   }
 
-  const options = entries.map(([discriminatorValue, sensitivity]) =>
-    z.object({
-      [config.discriminator]: z.literal(discriminatorValue),
-      [config.valueField]:
-        sensitivity == null ? z.string() : zSensitiveString(sensitivity.klass, sensitivity.label),
-    })
-  );
+  const options = entries.map(([discriminatorValue, entry]) => {
+    // A case usually leaves `label` out, and read from the caller's object an
+    // absent label would come from Object.prototype, filing every value of
+    // the case under a label nobody wrote.
+    const sensitivity = entry == null ? null : ownOptions(entry);
+
+    return z.object({
+      [own.discriminator]: z.literal(discriminatorValue),
+      [own.valueField]:
+        sensitivity === null ? z.string() : zSensitiveString(sensitivity.klass, sensitivity.label),
+    });
+  });
 
   // The branches are built from a runtime map, so their literal types are not
   // recoverable by inference. The declared return type states the union those
@@ -155,7 +166,7 @@ export function zConditionalSensitive<
   // infers the union's output from its option tuple, so an erased tuple infers
   // `unknown` and the result has to be re-stated.
   const union = z.discriminatedUnion(
-    config.discriminator,
+    own.discriminator,
     options as unknown as [z.core.$ZodTypeDiscriminable, ...z.core.$ZodTypeDiscriminable[]]
   );
 

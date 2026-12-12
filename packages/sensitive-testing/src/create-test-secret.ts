@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass, SensitiveStringOptions } from '@platform-sec/sensitive-string-core';
 import { rememberCanary } from './canary.js';
 
@@ -62,13 +62,22 @@ export function createTestSecret<C extends SensitivityClass = 'sensitive'>(
   label?: string,
   options: TestSecretOptions = {}
 ): SensitiveString<C> {
-  const { prefix = '__CANARY_', suffix = '__', value, ...sensitiveStringOptions } = options;
+  // Read from a copy of what the caller set. An absent `value` read from the
+  // caller's object would come from Object.prototype, and a polluted
+  // `value: ''` made every canary empty, which every leak scan here reads as
+  // nothing to find. The rest is copied again because a rest object inherits.
+  const {
+    prefix = '__CANARY_',
+    suffix = '__',
+    value,
+    ...sensitiveStringOptions
+  } = ownOptions(options);
   const raw = value ?? generateCanary(prefix, suffix);
   const secret = new SensitiveString(
     raw,
     (klass ?? 'sensitive') as C,
     label,
-    sensitiveStringOptions
+    ownOptions(sensitiveStringOptions)
   );
 
   rememberCanary(secret, raw);

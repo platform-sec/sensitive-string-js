@@ -14,7 +14,7 @@ import { PrismaUnknownFieldError, PrismaUnknownModelError } from './errors.js';
 export function readSchemaModels(client: unknown): Map<string, SchemaModel> | undefined {
   if (typeof client !== 'object' || client === null) return undefined;
 
-  const runtime = (client as { _runtimeDataModel?: unknown })._runtimeDataModel;
+  const runtime = clientMember(client, '_runtimeDataModel');
   if (typeof runtime !== 'object' || runtime === null) return undefined;
 
   const models = (runtime as { models?: unknown }).models;
@@ -49,6 +49,23 @@ export function readSchemaModels(client: unknown): Map<string, SchemaModel> | un
 }
 
 /** One model of the schema, as this package needs it. */
+/**
+ * A member of the client, or `undefined` when only `Object.prototype` has it.
+ *
+ * The client is a class instance, and its model delegates may sit anywhere on
+ * its chain, so the read goes through `in` and the getter as before. What is
+ * left out is a field a polluted `Object.prototype` holds: an inherited
+ * `users: {}` used to satisfy the check for a model the client does not have,
+ * so a configuration naming it classified nothing and reported no problem.
+ */
+function clientMember(client: object, key: string): unknown {
+  if (!(key in client)) return undefined;
+
+  const value = (client as Record<string, unknown>)[key];
+  const shared = Object.prototype as unknown as Record<string, unknown>;
+  return Object.hasOwn(shared, key) && value === shared[key] ? undefined : value;
+}
+
 export interface SchemaModel {
   /** The model name as the schema spells it. */
   readonly name: string;
@@ -89,7 +106,7 @@ export function assertConfigMatchesSchema(client: unknown, config: NormalizedCon
   const clientObject = client as Record<string, unknown>;
 
   for (const [key, model] of config.models) {
-    if (!(key in clientObject) || typeof clientObject[key] !== 'object') {
+    if (typeof clientMember(client, key) !== 'object') {
       throw new PrismaUnknownModelError(
         model.name,
         key,

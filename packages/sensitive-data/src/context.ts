@@ -1,4 +1,8 @@
-import { createChildContext, getCurrentRevealContext } from '@platform-sec/sensitive-string-core';
+import {
+  createChildContext,
+  getCurrentRevealContext,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 /**
@@ -52,14 +56,20 @@ export interface WriteAttribution {
  * ones would. What does not depend on this at all is the marker refusal, which
  * is what actually prevents corruption.
  */
-export function buildWriteContext(attribution: WriteAttribution): RevealContext {
+export function buildWriteContext(input: WriteAttribution): RevealContext {
+  // Read through copies that hold only what was set. A consumer leaves `table`,
+  // `tags` or `reason` out, and an ambient context often has no `reason`, so a
+  // plain read of either takes a polluted `Object.prototype` field instead: an
+  // inherited `tags` landed its `sink` on every write context and let a value
+  // bound to another sink be revealed toward the column.
+  const attribution = ownOptions(input);
   const { sink, table, column, operation, klass } = attribution;
   const path = table === undefined ? (column ?? sink) : `${table}.${column ?? '?'}`;
-  const ambient = getCurrentRevealContext();
+  const ambient = ownOptions(getCurrentRevealContext());
 
   return createChildContext({
-    name: ambient?.name ?? attribution.name ?? `${sink}:${path}`,
-    reason: ambient?.reason ?? attribution.reason ?? describeOperation(operation),
+    name: ambient.name ?? attribution.name ?? `${sink}:${path}`,
+    reason: ambient.reason ?? attribution.reason ?? describeOperation(operation),
     tags: {
       sink,
       operation,

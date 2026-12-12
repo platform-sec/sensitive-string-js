@@ -1,4 +1,8 @@
-import { SensitiveString, containsRedactionMarker } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  containsRedactionMarker,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { TypeOrmMarkerReadError } from './errors.js';
 import type { HydrateRawOptions } from './types.js';
@@ -28,8 +32,12 @@ export function hydrateRawRows<Row extends Record<string, unknown>>(
   schema: ClassifyingSchema,
   table: string,
   rows: readonly Row[],
-  options: HydrateRawOptions = {}
+  input: HydrateRawOptions = {}
 ): Record<string, unknown>[] {
+  // A caller usually leaves `aliasPrefix` out, and a plain read takes a polluted
+  // `Object.prototype` field instead, which strips a prefix the caller never
+  // named and can move a classified key onto a plain column.
+  const options = ownOptions(input);
   const prefix = options.aliasPrefix === undefined ? undefined : `${options.aliasPrefix}_`;
 
   return rows.map((row) => {

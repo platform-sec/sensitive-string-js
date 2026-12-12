@@ -1,4 +1,4 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { describeType } from './describe-type.js';
 
@@ -131,7 +131,12 @@ export function createSensitiveSerializer(
   // Resolved once, at registration, so a bad format is a loud failure in a
   // setup file rather than a failure inside the first snapshot that happens to
   // hold a sensitive value.
-  const format = resolveFormat(options);
+  //
+  // Read from a copy of what the caller set: an absent `format` or
+  // `showLength` read from the caller's object would come from
+  // Object.prototype, and a polluted one rewrote every snapshot, dropping the
+  // class and label a snapshot test pins or adding the length of every value.
+  const format = resolveFormat(ownOptions(options));
 
   return {
     test(value: unknown): boolean {

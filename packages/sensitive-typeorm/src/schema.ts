@@ -1,4 +1,4 @@
-import { compileClassification, hasPolicy } from '@platform-sec/sensitive-string-core';
+import { compileClassification, hasPolicy, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { CompiledClassification, FieldClass } from '@platform-sec/sensitive-string-core';
 import { TypeOrmCacheRefusedError, TypeOrmConfigError, TypeOrmDriftError } from './errors.js';
 import type { DriftFinding } from './errors.js';
@@ -108,6 +108,23 @@ function splitPath(path: string): { table: string | undefined; column: string } 
   return { table: path.slice(0, at), column: path.slice(at + 1) };
 }
 
+/**
+ * The specification with only the fields its caller set.
+ *
+ * `fields` and `rules` are optional and core reads each with `??`, so a spec
+ * that leaves one out takes a polluted `Object.prototype` field instead: an
+ * inherited `fields` entry declared a classified column `'plain'` and every
+ * read of it came back unwrapped, and an inherited `fallback` let a spec that
+ * names none through the check that requires it. Both are set here, so core
+ * never reads past the copy.
+ */
+function ownSpec(spec: DataSchemaSpec): DataSchemaSpec {
+  // Not an object: handed back for assertSpec to refuse with its own message.
+  if (typeof spec !== 'object' || spec === null) return spec;
+  const own = ownOptions(spec);
+  return Object.assign(own, { fields: own.fields ?? {}, rules: own.rules ?? [] });
+}
+
 function assertSpec(spec: DataSchemaSpec): void {
   if (typeof spec !== 'object' || spec === null) {
     throw new TypeOrmConfigError(
@@ -166,9 +183,11 @@ function assertSpec(spec: DataSchemaSpec): void {
  * ```
  */
 export function defineSchema(
-  spec: DataSchemaSpec,
-  defaults: Omit<SensitiveColumnOptions, 'table' | 'column' | 'label'> = {}
+  input: DataSchemaSpec,
+  defaultsInput: Omit<SensitiveColumnOptions, 'table' | 'column' | 'label'> = {}
 ): DataSchema {
+  const spec = ownSpec(input);
+  const defaults = ownOptions(defaultsInput);
   assertSpec(spec);
   const classification = compileClassification(spec);
 
@@ -184,7 +203,8 @@ export function defineSchema(
     spec,
     classify,
 
-    column(path: string, options: SensitiveColumnOptions = {}): SensitiveTransformer {
+    column(path: string, columnOptions: SensitiveColumnOptions = {}): SensitiveTransformer {
+      const options = ownOptions(columnOptions);
       const klass = classify(path);
       if (klass === 'plain') {
         throw new TypeOrmConfigError(
@@ -203,7 +223,12 @@ export function defineSchema(
       });
     },
 
-    check(dataSource: DataSourceLike, options: CheckOptions = {}): void {
+    check(dataSource: DataSourceLike, checkOptions: CheckOptions = {}): void {
+      // Both options are waivers a caller usually leaves out, so a plain read
+      // takes a polluted `Object.prototype` field instead, and an inherited
+      // `allowCachedPlaintext` or `allowUnmatchedFields` passed a deployment the
+      // check exists to refuse.
+      const options = ownOptions(checkOptions);
       const findings: DriftFinding[] = [];
       const classified: string[] = [];
       const usedFields = new Set<string>();

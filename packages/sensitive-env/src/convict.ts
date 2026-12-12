@@ -48,7 +48,7 @@ export function assertSensitiveFlags(schema: unknown, config: SensitiveFieldConf
       continue;
     }
 
-    if (probeProperty(node, 'sensitive') !== true) {
+    if (ownFlag(node, 'sensitive') !== true) {
       missingFlag.push(path);
     }
   }
@@ -69,6 +69,33 @@ export function assertSensitiveFlags(schema: unknown, config: SensitiveFieldConf
 }
 
 /** The schema node at a dot path, or `undefined`, without trusting the object. */
+/**
+ * A schema node's own flag, read as absent when only `Object.prototype` has it.
+ *
+ * A node that leaves `sensitive` out is exactly what this check looks for, and
+ * a plain read of it took a polluted `Object.prototype.sensitive` instead, so
+ * every node passed. A prototype below `Object.prototype` still counts, as it
+ * would for convict, and a getter that throws reads as absent, as
+ * {@link probeProperty} reads it.
+ */
+function ownFlag(node: object, key: string): unknown {
+  try {
+    for (
+      let level: object | null = node;
+      level !== null && level !== Object.prototype;
+      level = Object.getPrototypeOf(level) as object | null
+    ) {
+      if (Object.hasOwn(level, key)) {
+        return probeProperty(node, key);
+      }
+    }
+  } catch {
+    // A proxy whose trap throws answers nothing, as a throwing getter does.
+  }
+
+  return undefined;
+}
+
 function resolveSchemaNode(schema: unknown, path: string): object | undefined {
   let current: unknown = schema;
 

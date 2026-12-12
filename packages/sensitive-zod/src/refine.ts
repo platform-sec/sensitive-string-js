@@ -11,7 +11,11 @@
  */
 
 import { z } from 'zod';
-import type { SensitiveString, SensitivityClass } from '@platform-sec/sensitive-string-core';
+import {
+  ownOptions,
+  type SensitiveString,
+  type SensitivityClass,
+} from '@platform-sec/sensitive-string-core';
 import type {
   RefineSensitiveParams,
   SensitiveCheck,
@@ -100,20 +104,25 @@ export function refineSensitive<C extends SensitivityClass, Input>(
   check: SensitiveCheck,
   params?: RefineSensitiveParams
 ): SensitiveSchema<C, Input> {
+  // Read from a copy of what the caller set. The fields are read on every
+  // parse, and an absent `context` read from the caller's object would come
+  // from Object.prototype: the reveal would then run under that context
+  // instead of the ambient one, and the ambient audit hook would not hear it.
+  const own = params === undefined ? undefined : ownOptions(params);
   const refined = schema.superRefine((value, ctx) => {
-    const rawValue = value.reveal(params?.context);
+    const rawValue = value.reveal(own?.context);
     const outcome = check(rawValue);
 
     if (outcome instanceof Promise) {
       return outcome.then((passed) => {
         if (!passed) {
-          ctx.addIssue(refinementIssue(params));
+          ctx.addIssue(refinementIssue(own));
         }
       });
     }
 
     if (!outcome) {
-      ctx.addIssue(refinementIssue(params));
+      ctx.addIssue(refinementIssue(own));
     }
     return;
   });

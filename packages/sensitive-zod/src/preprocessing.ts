@@ -14,7 +14,7 @@
  */
 
 import { z } from 'zod';
-import { SensitiveString, SensitivityClass } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, SensitivityClass, ownOptions } from '@platform-sec/sensitive-string-core';
 import { withSensitiveMethods } from './refine.js';
 import type { SensitiveSchema } from './types.js';
 
@@ -66,7 +66,11 @@ function compileSpec(spec: PreprocessSpec): (value: string) => string {
     return (value) => steps.reduce((acc, step) => step(acc), value);
   }
 
-  const options = spec as PreprocessOptions;
+  // Copied, and read at parse time from the copy. A step the caller did not
+  // set read from the caller's object would come from Object.prototype on
+  // every parse, so a polluted `lowercase` or `stripWhitespace` would change
+  // the secret the schema stores.
+  const options = ownOptions(spec as PreprocessOptions);
   if (options.lowercase === true && options.uppercase === true) {
     throw new TypeError('Preprocess options cannot set both lowercase and uppercase');
   }

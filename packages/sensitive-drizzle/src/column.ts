@@ -5,6 +5,7 @@ import {
   getCurrentRevealContext,
   getDevModeConfig,
   hasPolicy,
+  ownOptions,
 } from '@platform-sec/sensitive-string-core';
 import { buildWriteContext } from '@platform-sec/sensitive-string-data';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
@@ -152,8 +153,13 @@ export function sensitiveMapping<C extends SensitivityClass>(
   klass: C,
   sqlType: string,
   column: string,
-  options: SensitiveColumnOptions = {}
+  input: SensitiveColumnOptions = {}
 ): SensitiveMapping<C> {
+  // Every option is one a column usually leaves out, so a plain read takes a
+  // polluted `Object.prototype` field instead: an inherited `label` relabelled
+  // every value the column read, and an inherited `name` or `reason` went into
+  // every write's audit record. Read through a copy that holds only what was set.
+  const options = ownOptions(input);
   if (typeof klass !== 'string' || !hasPolicy(klass)) {
     throw new DrizzleConfigError(
       `A sensitive column was declared with sensitivity class '${String(klass)}', which is not ` +

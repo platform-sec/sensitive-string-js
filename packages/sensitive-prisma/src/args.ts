@@ -1,4 +1,8 @@
-import { createChildContext, getCurrentRevealContext } from '@platform-sec/sensitive-string-core';
+import {
+  createChildContext,
+  getCurrentRevealContext,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type {
   RevealContext,
   SensitiveString,
@@ -69,13 +73,18 @@ function isSqlLike(value: unknown): value is SqlLike {
  * knows. What is shared is the precedence rule above and the `sink` tag, so an
  * audit sink can still tell which package produced a record.
  */
-export function buildRevealContext(attribution: RevealAttribution): RevealContext {
+export function buildRevealContext(input: RevealAttribution): RevealContext {
+  // Every member of an attribution is optional, and an ambient context often
+  // states no `reason`. Read plainly, each took a polluted `Object.prototype`
+  // field instead, and the audit record named a model, an operation or a
+  // reason nobody wrote.
+  const attribution = ownOptions(input);
   const { model, operation } = attribution;
-  const ambient = getCurrentRevealContext();
+  const ambient = ownOptions(getCurrentRevealContext());
 
-  const name = ambient?.name ?? attribution.name ?? 'prisma';
+  const name = ambient.name ?? attribution.name ?? 'prisma';
   const reason =
-    ambient?.reason ??
+    ambient.reason ??
     attribution.reason ??
     describeOperation(model, operation) ??
     'database argument';
@@ -248,7 +257,8 @@ export function revealArgs(args: unknown, attribution: RevealAttribution = {}): 
  * `SensitiveString`. That argument is interpolated rather than bound, so
  * revealing it would write the value into SQL.
  */
-export function revealRawArgs(args: unknown, attribution: RevealAttribution): unknown {
+export function revealRawArgs(args: unknown, input: RevealAttribution): unknown {
+  const attribution = ownOptions(input);
   if (Array.isArray(args) && isSensitiveString(args[0])) {
     throw new PrismaUnsafeStatementError(attribution.operation ?? 'A raw query');
   }

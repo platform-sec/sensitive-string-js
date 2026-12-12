@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass, SensitiveString } from '@platform-sec/sensitive-string-core';
 import { LEAK_CHECK_CONTEXT, REDACTION_CHECK_CONTEXT, rawValueOf } from './canary.js';
 import { collectFragments, findRawValue, findRawValueIn, joinFragments } from './leak-scan.js';
@@ -126,7 +127,10 @@ export function expectRedacted(
   }
 
   const text = joinFragments(fragments);
-  const expected = options.customPattern ?? redactionOf(secret);
+  // An absent pattern read from the caller's object would come from
+  // Object.prototype, and a polluted `customPattern: ''` matches any output,
+  // so the assertion passed with no redaction in it.
+  const expected = ownOptions(options).customPattern ?? redactionOf(secret);
 
   if (matches(text, expected)) {
     return;

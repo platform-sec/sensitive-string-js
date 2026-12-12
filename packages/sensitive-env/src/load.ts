@@ -1,4 +1,6 @@
-import { compileEnvSpec, emptyCounts } from './classify.js';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
+import { compileEnvSpec, emptyCounts, ownSpec } from './classify.js';
 import { readEnvFile } from './parse.js';
 import { kernelCopyNames, removeFromProcessEnv } from './remove.js';
 import { probeKeys, probeProperty } from './probe.js';
@@ -101,7 +103,13 @@ function mergeSources(options: LoadEnvOptions): MergedSource {
  * compatibility" switch would be a supported path for putting a raw secret back
  * after removing it, and `toChildEnv` already covers the legitimate need.
  */
-export function loadEnv(spec: EnvSpec, options: LoadEnvOptions = {}): EnvRecord {
+export function loadEnv(input: EnvSpec, settings: LoadEnvOptions = {}): EnvRecord {
+  // Every option is one a caller usually leaves out, and read from a polluted
+  // `Object.prototype` each one acts: an inherited `source` replaced
+  // `process.env`, an inherited `files` loaded a file nobody named, and an
+  // inherited `removeFromProcessEnv` deleted variables.
+  const spec = ownSpec(input);
+  const options = ownOptions(settings);
   const compiled = compileEnvSpec(spec);
   const merged = mergeSources(options);
   const wrapped = wrapFlatCompiled(merged.values, spec, compiled);
@@ -154,7 +162,10 @@ export function loadEnv(spec: EnvSpec, options: LoadEnvOptions = {}): EnvRecord 
  * });
  * ```
  */
-export function explainEnv(spec: EnvSpec, options: LoadEnvOptions = {}): EnvExplanation {
+export function explainEnv(input: EnvSpec, settings: LoadEnvOptions = {}): EnvExplanation {
+  // Read as `loadEnv` reads them, so the explanation describes the same load.
+  const spec = ownSpec(input);
+  const options = ownOptions(settings);
   const compiled = compileEnvSpec(spec);
   const merged = mergeSources(options);
 
