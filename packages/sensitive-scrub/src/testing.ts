@@ -147,7 +147,10 @@ export function expectNoCanary(value: unknown, canary: string, subject = 'payloa
     return;
   }
 
-  const detail = sightings.map((s) => `  ${s.path === '' ? '<root>' : s.path}: ${s.context}`);
+  // A key that holds the canary is part of the path, so the path is masked too.
+  const detail = sightings.map(
+    (s) => `  ${s.path === '' ? '<root>' : maskForms(s.path, canary)}: ${s.context}`
+  );
 
   throw new Error(
     `canary leaked into ${subject} at ${sightings.length} position(s):\n${detail.join('\n')}`
@@ -279,8 +282,39 @@ function read(value: object, key: string): unknown {
  */
 function elide(text: string, canary: string): string {
   const at = text.indexOf(canary);
-  const before = text.slice(Math.max(0, at - 24), at);
-  const after = text.slice(at + canary.length, at + canary.length + 24);
+  // Masked over a margin of a canary's length past each edge before the window
+  // is cut, so a second copy the edge would cut in half is replaced whole
+  // rather than printed as a prefix or a suffix.
+  const margin = canary.length + 24;
+  const from = Math.max(0, at - margin);
+  const masked = maskForms(text.slice(from, at), canary);
+  const rest = maskForms(text.slice(at + canary.length, at + canary.length + margin), canary);
 
-  return `...${before}<CANARY>${after}...`;
+  return `...${masked.slice(-24)}<CANARY>${rest.slice(0, 24)}...`;
+}
+
+/**
+ * Replace the canary and its common encodings in a string.
+ *
+ * The search looks for the raw canary only, but a payload often carries it
+ * encoded beside the raw copy too (a URL, a Basic header, a hex dump), and a
+ * window printed around a raw sighting would print those.
+ */
+function maskForms(text: string, canary: string): string {
+  const bytes = Buffer.from(canary, 'utf8');
+  const forms: [string, string][] = [
+    [canary, '<CANARY>'],
+    [encodeURIComponent(canary), '<CANARY as percent>'],
+    [bytes.toString('base64').replace(/=+$/, ''), '<CANARY as base64>'],
+    [bytes.toString('base64url'), '<CANARY as base64url>'],
+    [bytes.toString('hex'), '<CANARY as hex>'],
+    [bytes.toString('hex').toUpperCase(), '<CANARY as hex>'],
+  ];
+
+  let out = text;
+  for (const [form, placeholder] of forms) {
+    if (form !== '') out = out.split(form).join(placeholder);
+  }
+
+  return out;
 }
