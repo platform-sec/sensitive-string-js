@@ -176,15 +176,15 @@ const GATED: Record<string, { readonly facade: Call; readonly lite: Call }> = {
   },
   test: {
     facade: (v, c) => (v as SensitiveString).test(/SECRET/, c),
-    lite: (v, c) => regex.test(v, /SECRET/, c),
+    lite: (v, c) => regex.testPattern(v, /SECRET/, c),
   },
   search: {
     facade: (v, c) => (v as SensitiveString).search(/SECRET/, c),
-    lite: (v, c) => regex.search(v, /SECRET/, c),
+    lite: (v, c) => regex.searchPattern(v, /SECRET/, c),
   },
   match: {
     facade: (v, c) => (v as SensitiveString).match(/SECRET/, c),
-    lite: (v, c) => regex.match(v, /SECRET/, c),
+    lite: (v, c) => regex.matchPattern(v, /SECRET/, c),
   },
   matchGroups: {
     facade: (v, c) => (v as SensitiveString).matchGroups(/(?<word>SECRET)/, c),

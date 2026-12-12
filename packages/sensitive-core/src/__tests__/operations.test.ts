@@ -157,15 +157,15 @@ const OPERATIONS: Record<string, { readonly fn: Call; readonly member: Call }> =
     member: (v, c) => (v as SensitiveString).replaceAll('_', '-', c),
   },
   test: {
-    fn: (v, c) => regex.test(v, /ops_\d/, c),
+    fn: (v, c) => regex.testPattern(v, /ops_\d/, c),
     member: (v, c) => (v as SensitiveString).test(/ops_\d/, c),
   },
   search: {
-    fn: (v, c) => regex.search(v, /\d/, c),
+    fn: (v, c) => regex.searchPattern(v, /\d/, c),
     member: (v, c) => (v as SensitiveString).search(/\d/, c),
   },
   match: {
-    fn: (v, c) => regex.match(v, /(SECRET)_(x)?(ops)/, c),
+    fn: (v, c) => regex.matchPattern(v, /(SECRET)_(x)?(ops)/, c),
     member: (v, c) => (v as SensitiveString).match(/(SECRET)_(x)?(ops)/, c),
   },
   matchGroups: {
@@ -346,7 +346,9 @@ describe('each function answers and audits as its member does', () => {
     expect(() => strings.startsWith(value, 'L', undefined, undefined)).toThrow(
       "Partial queries are not allowed for sensitivity class 'credential'"
     );
-    expect(() => regex.test(value, /L/, undefined)).toThrow(/Partial queries are not allowed/);
+    expect(() => regex.testPattern(value, /L/, undefined)).toThrow(
+      /Partial queries are not allowed/
+    );
     expect(() => masking.mask(value, {}, undefined)).toThrow(
       "Masking is not allowed for sensitivity class 'credential' (key)"
     );
@@ -357,7 +359,7 @@ describe('each function answers and audits as its member does', () => {
     const notAValue = { klass: 'sensitive', label: 'fake' } as unknown as Value;
 
     expect(() => strings.substring(notAValue, 0, 1, undefined)).toThrow(TypeError);
-    expect(() => regex.match(notAValue, /x/, undefined)).toThrow(TypeError);
+    expect(() => regex.matchPattern(notAValue, /x/, undefined)).toThrow(TypeError);
     expect(() => hashing.hash(notAValue, 'sha256', {}, undefined)).toThrow(TypeError);
   });
 });
@@ -385,7 +387,7 @@ describe('development mode names the caller, not an operation module', () => {
       'a function on a class from createSensitive()',
       (v: Value) => strings.substring(v, 0, 3, undefined),
     ],
-    ['a regex function', (v: Value) => regex.match(v, /S/, undefined)],
+    ['a regex function', (v: Value) => regex.matchPattern(v, /S/, undefined)],
     ['a facade member', (v: Value) => (v as SensitiveString).hash('sha256')],
   ])('%s', (_name, operate) => {
     withDevMode({ enabled: true, captureStackTraces: true }, () => {
@@ -509,7 +511,7 @@ describe('a refusal names the function or member called, not SensitiveString', (
     ['split', () => strings.split(value(), bad(7), undefined, undefined), /^split requires/],
     ['replaceAll', () => strings.replaceAll(value(), /x/, '', undefined), /^replaceAll requires/],
     ['matchAll', () => regex.matchAll(value(), /x/, undefined), /^matchAll requires/],
-    ['test', () => regex.test(value(), bad('x'), undefined), /^test requires/],
+    ['test', () => regex.testPattern(value(), bad('x'), undefined), /^test requires/],
     ['revoke', () => revoke(value(), bad(7), undefined), /^revoke: reason/],
     ['renew', () => renew(value(), -1, {}, undefined), /^renew: additionalTtl/],
     [
@@ -669,7 +671,15 @@ describe("the facade's members name their function", () => {
       unknown
     >;
 
-    expect(fn).toBe(name === '__devInfo' ? 'devInfo' : name);
+    // A function form differs in name only where the member's name would draw a
+    // wrong import: `__devInfo`, and the regex queries beside a test runner's `test`.
+    const renamed: Readonly<Record<string, string>> = {
+      __devInfo: 'devInfo',
+      test: 'testPattern',
+      search: 'searchPattern',
+      match: 'matchPattern',
+    };
+    expect(fn).toBe(renamed[name] ?? name);
     expect(typeof entry[fn!]).toBe('function');
   });
 });

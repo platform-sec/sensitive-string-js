@@ -2757,8 +2757,12 @@ and `clear()`. The operations are members of `SensitiveString` alone: `mask()`, 
 with the same arguments after it, the context required: `substring(value, start, end, ctx)`. Those
 functions go through the same gate, audit under the same operation names and return values of the
 value's own class. They are exported from lite's `/strings`, `/regex`, `/hash` and `/mask` and from no
-package root, because names such as `test`, `map` and `trim` at a package root draw wrong
-auto-imports.
+package root, because names such as `map` and `trim` at a package root draw wrong auto-imports. For
+the same reason the regex queries are `testPattern()`, `searchPattern()` and `matchPattern()` as
+functions, so an import never meets a test runner's global `test`; they audit under `test`, `search`
+and `match` as the members do. A namespace import keeps the rest apart from what they share a name
+with: `import * as strings from '@platform-sec/sensitive-string-lite/strings'`, then
+`strings.trim(value, ctx)`.
 
 Every member of `SensitiveString` that the base does not have, and where its function form is. Each
 function takes the value first and, where the member reads the value, the context last and
@@ -2769,7 +2773,8 @@ required. The members' own doc comments name the function on their first line.
 | `mask(options, ctx?)` | `mask(value, options, ctx)` | `/mask` |
 | `hash(algorithm, options, ctx?)`, `hmac(algorithm, key, options, ctx?)` | `hash(value, algorithm, options, ctx)`, `hmac(value, algorithm, key, options, ctx)` | `/hash` |
 | `substring()`, `slice()`, `trim()`, `trimStart()`, `trimEnd()`, `toLowerCase()`, `toUpperCase()`, `padStart()`, `padEnd()`, `charAt()`, `at()`, `startsWith()`, `endsWith()`, `includes()`, `indexOf()`, `lastIndexOf()`, `split()`, `replace()`, `replaceAll()`, `concat()`, `map()`, `reclassify()` | The same name, `substring(value, start, end, ctx)` | `/strings` |
-| `test()`, `search()`, `match()`, `matchGroups()`, `matchAll()` | The same name, `test(value, pattern, ctx)` | `/regex` |
+| `test()`, `search()`, `match()` | `testPattern(value, pattern, ctx)`, `searchPattern()`, `matchPattern()` | `/regex` |
+| `matchGroups()`, `matchAll()` | The same name, `matchGroups(value, pattern, ctx)` | `/regex` |
 | `expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount` | `expiresAt(value)` and so on | `/ttl` |
 | `renew(additionalTtl, options, ctx?)` | `renew(value, additionalTtl, options, ctx)` | `/ttl` |
 | `revoke(reason, ctx?)` | `revoke(value, reason, ctx)` | `/revocation` |

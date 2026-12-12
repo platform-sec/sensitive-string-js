@@ -12,6 +12,11 @@
  * partial queries, refused for `credential` by default, because a pattern the
  * caller chooses is a content oracle. Native match metadata such as `input` is
  * never returned: it holds the complete raw value.
+ *
+ * `testPattern`, `searchPattern` and `matchPattern` are `test`, `search` and
+ * `match` as `SensitiveString` members, renamed so an import never meets the
+ * test runner's global `test`. They audit and refuse under the operation's
+ * name, `test`, `search` and `match`, as the members do.
  */
 
 import { registerLibraryFile } from './library-files.js';
@@ -34,7 +39,7 @@ registerLibraryFile();
  * @param pattern - Regular expression to test.
  * @param ctx - Reveal context for authorization and auditing.
  */
-export function test(
+export function testPattern(
   value: Sensitive<SensitivityClass>,
   pattern: RegExp,
   ctx: RevealContext | undefined
@@ -52,7 +57,7 @@ export function test(
  * @param pattern - Regular expression to search for.
  * @param ctx - Reveal context for authorization and auditing.
  */
-export function search(
+export function searchPattern(
   value: Sensitive<SensitivityClass>,
   pattern: RegExp,
   ctx: RevealContext | undefined
@@ -70,7 +75,7 @@ export function search(
  * @param pattern - Regular expression to match.
  * @param ctx - Reveal context for authorization and auditing.
  */
-export function match<C extends SensitivityClass>(
+export function matchPattern<C extends SensitivityClass>(
   value: Sensitive<C>,
   pattern: RegExp,
   ctx: RevealContext | undefined

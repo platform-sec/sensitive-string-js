@@ -808,7 +808,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `test(value, pattern, ctx)`, from lite's `/regex`.
+   * Function form, for a class from `createSensitive()`: `testPattern(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Test whether a regular expression matches the value.
    *
@@ -819,11 +819,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
    */
   test(pattern: RegExp, ctx?: RevealContext): boolean {
-    return regex.test(this, pattern, orAmbient(ctx));
+    return regex.testPattern(this, pattern, orAmbient(ctx));
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `search(value, pattern, ctx)`, from lite's `/regex`.
+   * Function form, for a class from `createSensitive()`: `searchPattern(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Find the index of the first regular-expression match.
    *
@@ -833,11 +833,11 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
    */
   search(pattern: RegExp, ctx?: RevealContext): number {
-    return regex.search(this, pattern, orAmbient(ctx));
+    return regex.searchPattern(this, pattern, orAmbient(ctx));
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `match(value, pattern, ctx)`, from lite's `/regex`.
+   * Function form, for a class from `createSensitive()`: `matchPattern(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Return regular-expression matches as protected values.
    *
@@ -848,7 +848,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
    */
   match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null {
-    return regex.match(this, pattern, orAmbient(ctx)) as SensitiveString<C>[] | null;
+    return regex.matchPattern(this, pattern, orAmbient(ctx)) as SensitiveString<C>[] | null;
   }
 
   /**

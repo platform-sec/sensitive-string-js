@@ -3,4 +3,4 @@
  * the context required.
  */
 
-export { test, search, match, matchGroups, matchAll } from '../regex.js';
+export { testPattern, searchPattern, matchPattern, matchGroups, matchAll } from '../regex.js';
