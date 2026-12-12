@@ -15,6 +15,7 @@ import {
 } from '../../sensitive-lite/src/derive.js';
 import { getPolicy, registerPolicy, resetPolicies } from '../../sensitive-lite/src/policy.js';
 import { SensitiveString } from './facade.js';
+import { createSensitive } from '../../sensitive-lite/src/factory.js';
 import { safeStringify } from '../../sensitive-lite/src/redact.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
@@ -513,19 +514,36 @@ describe('the registered policy', () => {
   });
 
   /**
-   * The property that makes the tag usable in an incident: a `serialize()`
-   * payload that reaches a log line is redacted through the same class policy,
-   * so it carries the same tag as the instance it came from rather than a
-   * second identity for one subject.
+   * A `serialize()` payload that reaches a log line carries no tag. The wire
+   * does not say which class serialized it, so the walk could only render it
+   * under the registry's policy for the class name, and a class of
+   * `createSensitive()` whose own policy gives no tag would get the
+   * registry's. The class marker is all a payload gets.
    */
-  it('gives a serialize() payload caught in a log the same tag as its instance', () => {
+  it('renders a serialize() payload caught in a log as the class marker, untagged', () => {
     registerPolicy(deterministicRedaction('sensitive', { key: KEY }), { overwrite: true });
 
     const value = new SensitiveString(CANARY, 'sensitive');
     const logged = safeStringify({ wire: value.serialize() });
 
-    expect(logged).toContain(tagOf(redacted(CANARY)));
+    expect(logged).toContain('[REDACTED:sensitive]');
+    expect(logged).not.toContain(tagOf(redacted(CANARY)));
     expect(logged).not.toContain(CANARY);
+  });
+
+  it('gives a factory class payload no tag its own policy withholds', () => {
+    registerPolicy(deterministicRedaction('sensitive', { key: KEY }), { overwrite: true });
+    const Constant = createSensitive({
+      policies: { sensitive: { name: 'sensitive', redact: () => '[email]' } },
+    });
+
+    const one = safeStringify({ wire: new Constant(CANARY, 'sensitive').serialize({ name: 't' }) });
+    const two = safeStringify({
+      wire: new Constant(`${CANARY}2`, 'sensitive').serialize({ name: 't' }),
+    });
+
+    expect(one).toBe(two);
+    expect(one).not.toContain(CANARY);
   });
 
   it('tags a mask that could not meet its floor, which falls back to redaction', () => {

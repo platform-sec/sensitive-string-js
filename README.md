@@ -2005,9 +2005,11 @@ every deadline rule survive. Writing the policy out by hand is how a class quiet
 those.
 
 Everything the rendering reaches is covered by one registration: `toString()`, `toJSON()`,
-`inspect()`, `redactInStructure`, `redactCopy`, `safeStringify`, a `mask()` that could not meet its
-floor, and a `serialize()` payload caught by a redaction walk, which renders the same tag as the
-instance it came from.
+`inspect()`, `redactInStructure`, `redactCopy`, `safeStringify`, and a `mask()` that could not meet
+its floor. A `serialize()` payload caught by a redaction walk is the exception: it renders
+`[REDACTED:<class>]` without a tag. The wire does not record which class serialized it, so the walk
+could only render it under the registry's policy for the class name, and a class of
+`createSensitive()` whose own policy gives no tag would then get the registry's.
 
 That reach includes output bound for somewhere else. The error tracking and APM integrations scrub
 through `redactCopy`, so an instance in a Sentry event, a Bugsnag report, a Rollbar item or a

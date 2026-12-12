@@ -1,7 +1,7 @@
 import { getPolicy, hasPolicy } from './policy.js';
 import { probeProperty } from './probe.js';
 import { notifyRedaction, redactionObservers } from './redaction-observer.js';
-import type { SensitivityClass } from './types.js';
+import type { SensitivityClass, SensitivityPolicy } from './types.js';
 
 /**
  * Recognition and redaction of a `serialize()` result, shared by every walk
@@ -38,11 +38,36 @@ export function serializedClass(value: object): SensitivityClass | undefined {
     : undefined;
 }
 
+const PROBE_A = 'sensitive-string-serialized-probe-a';
+const PROBE_B = 'sensitive-string-serialized-probe-b';
+
 /**
- * The redaction the named class would produce for the raw value, so a custom
- * policy's marker is honoured here as it is by `toString()`. A class that is
- * not registered gets a generic marker: echoing the unknown name would put
- * input the library did not produce into the output.
+ * Whether a policy's rendering depends on the value it renders, as
+ * deterministic redaction's tag does. A redactor that throws is left to throw
+ * where it is called, as before.
+ */
+function renderingReadsValue(policy: SensitivityPolicy): boolean {
+  try {
+    return policy.redact(PROBE_A) !== policy.redact(PROBE_B);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The redaction the named class would produce, so a custom policy's marker is
+ * honoured here as it is by `toString()`. A class that is not registered gets
+ * a generic marker: echoing the unknown name would put input the library did
+ * not produce into the output.
+ *
+ * The policy is the registry's for the class the payload names, because the
+ * wire does not say which class serialized it. A payload from a class of
+ * `createSensitive()` with its own policy for that name is rendered under the
+ * registry's. That is harmless for a constant marker. A policy that renders
+ * from the value is not called with it: its tag would correlate the values of
+ * a class whose own policy may withhold one, so the walkers render the class
+ * marker instead, and a `SensitiveString` payload under deterministic
+ * redaction loses its tag in a log line.
  */
 export function redactSerialized(value: object): string {
   const klass = serializedClass(value);
@@ -51,8 +76,11 @@ export function redactSerialized(value: object): string {
     return '[REDACTED]';
   }
 
+  const policy = getPolicy(klass);
   const raw = probeProperty(value, 'value');
-  const rendering = getPolicy(klass).redact(typeof raw === 'string' ? raw : '');
+  const rendering = renderingReadsValue(policy)
+    ? `[REDACTED:${klass}]`
+    : policy.redact(typeof raw === 'string' ? raw : '');
 
   // Only the walkers call this, so the surface is always 'structure'. The
   // class is the registered one the shape named, which the early return above
