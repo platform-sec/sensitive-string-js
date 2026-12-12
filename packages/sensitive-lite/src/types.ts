@@ -22,13 +22,84 @@ export const SENSITIVITY_PRECEDENCE: readonly SensitivityClass[] = [
 ] as const;
 
 /**
- * Options shared by every SensitiveString feature.
+ * The options every class reads: the base `Sensitive` and every class from
+ * `createSensitive()` or `bindSensitive()`. A constraint is a guard here, given
+ * in `guards`; the options that build one for you (`ttl`, `maxReveals` and the
+ * rest of {@link SensitiveStringOptions}) are `SensitiveString`'s alone, and any
+ * other class refuses them at runtime.
+ */
+export interface SensitiveOptions {
+  /**
+   * Hold the value as AES-256-GCM ciphertext in a `Buffer` rather than as a
+   * JavaScript string.
+   *
+   * This is not encryption at rest. The key is in this process, so it defends
+   * against a heap snapshot taken while no reveal is in flight and against an
+   * accidental disclosure of the stored bytes. It does not defend against a
+   * core dump, and it does not defend against code running in this process.
+   *
+   * Two costs, and the second is the one that decides whether a value should be
+   * sealed at all:
+   *
+   * - Every operation that runs a cipher gets slower, and the ones that do not
+   *   are unchanged. Reading, constructing and deriving are one to two orders
+   *   of magnitude slower than the same operation on an unsealed value, and
+   *   deriving is the worst of the three because it decrypts and then seals the
+   *   result. Comparing is much the mildest, a small single-digit multiple,
+   *   because the constant-time path already hashes both operands. Redaction,
+   *   `length` and `isEmpty()` show no measurable difference at all: they
+   *   answer from what was captured at construction and never decrypt. No
+   *   sharper figure is given here on purpose. Repeated runs of
+   *   `__benchmarks__/sealing.bench.ts` on an idle machine moved these ratios
+   *   by a factor of three, so run `pnpm bench` on your own hardware and read
+   *   the gap between a group's members rather than any single number. Each
+   *   value also costs a couple of hundred extra bytes, most of it the box,
+   *   which lives outside the V8 heap.
+   * - **Every string-returning reveal leaves one copy of the plaintext in
+   *   process memory that garbage collection does not remove.** Measured across
+   *   two processes: a thousand `reveal()` calls leave about 940 copies, where
+   *   a thousand on an unsealed value leave two, because that returns the same
+   *   string object each time. `revealBytes()` and `equals()` leave none, so a
+   *   value read repeatedly should use those.
+   *
+   * Worth sealing: a credential loaded once at startup and held for the life of
+   * the process. Not worth sealing: a value wrapped per request, whose
+   * plaintext the caller's own parsed body still holds anyway.
+   *
+   * Two behaviours differ from an unsealed value, both deliberate. A sealed
+   * value's redacted rendering is captured at construction, so a policy
+   * registered afterwards does not change it. And rewriting `klass` or `label`
+   * at runtime makes the value unreadable rather than reclassified, because
+   * both are bound into the GCM additional data.
+   *
+   * Defaults to the process setting from `setSealing()`, which is off. A class
+   * not given `sealedStorage` refuses `true`.
+   */
+  sealed?: boolean;
+
+  /**
+   * Constraints from outside the built-in options, as specs from
+   * `defineGuard()`. The value creates a fresh guard from each spec, so one spec
+   * shared by many values gives each its own state. A derivative shares its
+   * sources' guards and can only be tighter than they are.
+   *
+   * A guard crosses `serialize()` and the worker handoff only through a guard
+   * kind its class was given; a value carrying any other refuses both, since a
+   * guard that vanished on the wire would leave the receiver holding an
+   * unconstrained value.
+   */
+  guards?: readonly GuardSpec[];
+}
+
+/**
+ * Options shared by every SensitiveString feature: those every class reads,
+ * and the ones that build `SensitiveString`'s built-in guards.
  *
  * There is one options object rather than a fourth constructor argument per
  * feature, so features compose instead of competing. As an interface, it can
  * also be extended through declaration merging by integration packages.
  */
-export interface SensitiveStringOptions {
+export interface SensitiveStringOptions extends SensitiveOptions {
   /**
    * Lifetime in milliseconds, measured from construction.
    *
@@ -146,65 +217,6 @@ export interface SensitiveStringOptions {
    * released one has nothing left to carry.
    */
   releasedBy?: PromiseLike<boolean>;
-
-  /**
-   * Hold the value as AES-256-GCM ciphertext in a `Buffer` rather than as a
-   * JavaScript string.
-   *
-   * This is not encryption at rest. The key is in this process, so it defends
-   * against a heap snapshot taken while no reveal is in flight and against an
-   * accidental disclosure of the stored bytes. It does not defend against a
-   * core dump, and it does not defend against code running in this process.
-   *
-   * Two costs, and the second is the one that decides whether a value should be
-   * sealed at all:
-   *
-   * - Every operation that runs a cipher gets slower, and the ones that do not
-   *   are unchanged. Reading, constructing and deriving are one to two orders
-   *   of magnitude slower than the same operation on an unsealed value, and
-   *   deriving is the worst of the three because it decrypts and then seals the
-   *   result. Comparing is much the mildest, a small single-digit multiple,
-   *   because the constant-time path already hashes both operands. Redaction,
-   *   `length` and `isEmpty()` show no measurable difference at all: they
-   *   answer from what was captured at construction and never decrypt. No
-   *   sharper figure is given here on purpose. Repeated runs of
-   *   `__benchmarks__/sealing.bench.ts` on an idle machine moved these ratios
-   *   by a factor of three, so run `pnpm bench` on your own hardware and read
-   *   the gap between a group's members rather than any single number. Each
-   *   value also costs a couple of hundred extra bytes, most of it the box,
-   *   which lives outside the V8 heap.
-   * - **Every string-returning reveal leaves one copy of the plaintext in
-   *   process memory that garbage collection does not remove.** Measured across
-   *   two processes: a thousand `reveal()` calls leave about 940 copies, where
-   *   a thousand on an unsealed value leave two, because that returns the same
-   *   string object each time. `revealBytes()` and `equals()` leave none, so a
-   *   value read repeatedly should use those.
-   *
-   * Worth sealing: a credential loaded once at startup and held for the life of
-   * the process. Not worth sealing: a value wrapped per request, whose
-   * plaintext the caller's own parsed body still holds anyway.
-   *
-   * Two behaviours differ from an unsealed value, both deliberate. A sealed
-   * value's redacted rendering is captured at construction, so a policy
-   * registered afterwards does not change it. And rewriting `klass` or `label`
-   * at runtime makes the value unreadable rather than reclassified, because
-   * both are bound into the GCM additional data.
-   *
-   * Defaults to the process setting from `setSealing()`, which is off.
-   */
-  sealed?: boolean;
-
-  /**
-   * Constraints from outside the built-in options, as specs from
-   * `defineGuard()`. The value creates a fresh guard from each spec, so one spec
-   * shared by many values gives each its own state. A derivative shares its
-   * sources' guards and can only be tighter than they are.
-   *
-   * A value carrying a guard refuses `serialize()` and the worker handoff: a
-   * guard has no wire form yet, and one that vanished on the wire would leave
-   * the receiver holding an unconstrained value.
-   */
-  guards?: readonly GuardSpec[];
 }
 
 /**

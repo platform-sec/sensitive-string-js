@@ -36,6 +36,7 @@ export type {
   SensitivityClass,
   SensitivityPolicy,
   SensitivityAdvisory,
+  SensitiveOptions,
   SensitiveStringOptions,
   SerializedSensitiveString,
   MaskOptions,
@@ -73,7 +74,11 @@ export { SENSITIVITY_PRECEDENCE } from './types.js';
 export { Sensitive, guardsOf, policyOf, renewGuard } from './sensitive-string.js';
 export type { BoundClass } from './sensitive-string.js';
 export { bindSensitive, createSensitive } from './factory.js';
-export type { BindSensitiveOptions, CreateSensitiveOptions } from './factory.js';
+export type {
+  BindSensitiveOptions,
+  CreateSensitiveOptions,
+  SensitiveWithOptions,
+} from './factory.js';
 export type { LivePolicies, OptionReader } from './class-policies.js';
 export type { ValueObserver } from './observer.js';
 export type { ValueStorage } from './storage.js';

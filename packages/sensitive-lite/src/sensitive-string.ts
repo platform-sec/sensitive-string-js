@@ -1,6 +1,7 @@
 import type {
   SensitivityClass,
   SensitivityPolicy,
+  SensitiveOptions,
   SensitiveStringOptions,
   SerializedSensitiveString,
   RevealContext,
@@ -808,7 +809,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @throws TypeError If `value` is not a string, or an option has the wrong type.
    * @throws RangeError If `ttl` is negative, `expiresAt` is an invalid Date, a reveal limit is out of range, or a restriction list is empty or holds a pattern that is neither a literal name nor a prefix.
    */
-  constructor(value: string, klass: C, label?: string, options?: SensitiveStringOptions) {
+  constructor(value: string, klass: C, label?: string, options?: SensitiveOptions) {
     // Anything but a string would still redact, and then fail far from here:
     // a number breaks `equals()` inside Buffer.from, and an instance wrapped
     // again reveals the inner instance instead of its value. Refusing at
@@ -2280,7 +2281,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     bytes: Buffer,
     klass: C,
     label?: string,
-    options?: SensitiveStringOptions
+    options?: SensitiveOptions
   ): Sensitive<C> {
     if (!Buffer.isBuffer(bytes)) {
       throw new TypeError(`fromBuffer expects a Buffer; received ${describeNonString(bytes)}`);
@@ -2351,7 +2352,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     value: string | null | undefined,
     klass: C,
     label?: string,
-    options?: SensitiveStringOptions
+    options?: SensitiveOptions
   ): Sensitive<C> | null {
     if (value == null || value === '') {
       return null;

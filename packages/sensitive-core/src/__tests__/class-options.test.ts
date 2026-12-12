@@ -297,6 +297,8 @@ describe('bindSensitive()', () => {
     expect(String(token)).toBe('[TOKEN]');
     expect(Object.getPrototypeOf(derived)).toBe(Token.prototype);
     expect(token.serialize(undefined)).toHaveProperty('expiresAt');
+    // The type refuses it too: a class not given sensitiveStringOptions takes `guards`.
+    // @ts-expect-error ttl is SensitiveString's option
     expect(() => new Token(CANARY, 'credential', 't', { ttl: 1_000 })).toThrow(/'ttl'/);
   });
 

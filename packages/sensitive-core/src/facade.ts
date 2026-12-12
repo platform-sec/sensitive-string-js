@@ -112,6 +112,19 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
   }
 
   /**
+   * Create a SensitiveString. It takes every option `Sensitive` takes and the
+   * ones that build its built-in guards (`ttl`, `maxReveals`, `restrictions`,
+   * `destinations`, `releasedBy`, `revocationRegistry` and the rest), which
+   * any other class refuses; see `SensitiveStringOptions`.
+   *
+   * Declared here rather than inherited so its type admits those options: the
+   * base's admits only `guards` and `sealed`. It adds nothing at runtime.
+   */
+  constructor(value: string, klass: C, label?: string, options?: SensitiveStringOptions) {
+    super(value, klass, label, options);
+  }
+
+  /**
    * Function form, for a class from `createSensitive()` given `devModeObserver`:
    * `devInfo(value)`, from lite's `/dev-mode`.
    *

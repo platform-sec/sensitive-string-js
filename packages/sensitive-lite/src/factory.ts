@@ -34,7 +34,7 @@ import {
   type BoundClass,
   type PolicySource,
 } from './sensitive-string.js';
-import type { SensitivityClass, SensitivityPolicy } from './types.js';
+import type { SensitiveStringOptions, SensitivityClass, SensitivityPolicy } from './types.js';
 
 // The bound class's constructor is this file's, so it sits between development
 // mode's creation stack and the caller.
@@ -108,6 +108,20 @@ export interface CreateSensitiveOptions<
 }
 
 /**
+ * A class given `options: sensitiveStringOptions`, whose constructor also takes
+ * `SensitiveString`'s options (`ttl`, `maxReveals` and the rest), since it reads
+ * them as the package's guards. Every other class's constructor takes
+ * `SensitiveOptions` alone and refuses those at runtime.
+ */
+export type SensitiveWithOptions = typeof Sensitive &
+  (new <C extends SensitivityClass>(
+    value: string,
+    klass: C,
+    label?: string,
+    options?: SensitiveStringOptions
+  ) => Sensitive<C>);
+
+/**
  * Make a class of sensitive values bound to the given policies.
  *
  * @throws TypeError For a policy keyed under a class it does not name, an
@@ -117,6 +131,9 @@ export interface CreateSensitiveOptions<
  *   `extend` that does not return a subclass of its argument.
  * @throws Error For a `redact` that returns the value it was given.
  */
+export function createSensitive(
+  options: CreateSensitiveOptions & { readonly options: OptionReader; readonly extend?: undefined }
+): SensitiveWithOptions;
 export function createSensitive(options?: CreateSensitiveOptions): typeof Sensitive;
 export function createSensitive<R extends BoundClass>(
   options: CreateSensitiveOptions<R> & { readonly extend: (base: typeof Sensitive) => R }
