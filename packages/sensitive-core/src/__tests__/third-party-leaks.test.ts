@@ -56,19 +56,20 @@ import { ClearedSensitiveValueError, SensitiveString } from '../index.js';
 const CANARY = 'LEAKED_SECRET_leak_matrix_K7v2';
 /**
  * The plaintext and its encodings. Base64 depends on where the value starts
- * within its 3-byte group, so each alignment is searched with the characters
- * that depend on its neighbours cut off both ends.
+ * within its 3-byte group, so each alignment is searched with the encoding of
+ * the canary's whole groups at that alignment alone: the bytes before its first
+ * group boundary and after its last are dropped, so no character of a needle
+ * depends on what surrounds the value.
  */
 const FORMS = [
   CANARY,
   Buffer.from(CANARY).toString('hex'),
   Buffer.from(CANARY).toString('hex').toUpperCase(),
-  ...[0, 1, 2].flatMap((offset) =>
-    (['base64', 'base64url'] as const).map((encoding) => {
-      const encoded = Buffer.from(`${'x'.repeat(offset)}${CANARY}xx`).toString(encoding);
-      return encoded.slice(4, -4);
-    })
-  ),
+  ...[0, 1, 2].flatMap((offset) => {
+    const interior = Buffer.from(CANARY).subarray((3 - offset) % 3);
+    const groups = interior.subarray(0, interior.length - (interior.length % 3));
+    return [groups.toString('base64'), groups.toString('base64url')];
+  }),
 ];
 const PRINT = process.env['LEAK_MATRIX_PRINT'] === '1';
 
@@ -179,12 +180,15 @@ class Exploding extends Error {
 
 /**
  * Each sink takes a value and returns what the third party wrote. A sink that
- * returns bytes is searched as bytes in three encodings.
+ * returns bytes is searched as bytes in three encodings. A sink that returns a
+ * list has each part checked on its own, so one part that renders cannot cover
+ * for another that rendered nothing.
  */
-type Sink = (value: unknown) => string | Uint8Array | Promise<string | Uint8Array>;
+type Output = string | Uint8Array;
+type Sink = (value: unknown) => Output | Output[] | Promise<Output | Output[]>;
 
 const RUNTIME: Record<string, Sink> = {
-  'String(), template, concatenation': (v) => `${String(v)} ${v as string} ${(v as string) + ''}`,
+  'String(), template, concatenation': (v) => [String(v), `${v as string}`, (v as string) + ''],
   'util.inspect, default': (v) => util.inspect({ token: v }),
   'util.inspect, depth Infinity, showHidden, getters': (v) =>
     util.inspect(
@@ -217,7 +221,7 @@ const RUNTIME: Record<string, Sink> = {
     JSON.stringify({ token: v, list: [v] }, (_key, value: unknown) => value, 2),
   'structuredClone, then every renderer': (v) => {
     const clone: unknown = structuredClone({ token: v });
-    return `${JSON.stringify(clone)} ${util.inspect(clone, { showHidden: true })}`;
+    return [JSON.stringify(clone), util.inspect(clone, { showHidden: true })];
   },
   'v8.serialize': (v) => v8.serialize({ token: v }),
   'MessageChannel postMessage': (v) =>
@@ -226,7 +230,7 @@ const RUNTIME: Record<string, Sink> = {
       port2.once('message', (message: unknown) => {
         port1.close();
         port2.close();
-        done(`${JSON.stringify(message)} ${util.inspect(message, { showHidden: true })}`);
+        done([JSON.stringify(message), util.inspect(message, { showHidden: true })]);
       });
       port1.postMessage({ token: v });
     }),
@@ -237,7 +241,7 @@ const RUNTIME: Record<string, Sink> = {
       assert.deepStrictEqual({ token: v }, { token: 'other' });
       return '';
     } catch (error) {
-      return `${(error as Error).message} ${util.inspect(error)}`;
+      return [(error as Error).message, util.inspect(error)];
     }
   },
   URLSearchParams: (v) => new URLSearchParams({ token: v as string }).toString(),
@@ -255,7 +259,7 @@ const THIRD_PARTY: Record<string, Sink> = {
     logger.error(new Exploding(v));
     logger.error({ err: new Exploding(v) }, 'failed');
     logger.child({ token: v }).warn('child');
-    return lines.join('');
+    return lines;
   },
   'winston json, simple and prettyPrint, no format of ours': (v) => {
     const out: string[] = [];
@@ -273,9 +277,11 @@ const THIRD_PARTY: Record<string, Sink> = {
       logger.info('login', { token: v });
       logger.info(v as object);
       logger.error(new Exploding(v));
-      out.push(...lines);
+      // One part per format: the json format writes an Error as its name alone,
+      // so a single record cannot be held to mentioning the value.
+      out.push(lines.join(''));
     }
-    return out.join('');
+    return out;
   },
   'log4js basic and pattern layouts': async (v) => {
     const lines: string[] = [];
@@ -306,7 +312,7 @@ const THIRD_PARTY: Record<string, Sink> = {
     log.enabled = true;
     log.log = (...args: unknown[]) => lines.push(util.format(...args));
     log('%o %O %s %j', { token: v }, { token: v }, v, { token: v });
-    return lines.join('');
+    return lines;
   },
   // The client `@sentry/node` extends, without its OpenTelemetry stack: the
   // event pipeline and its normalization are this client's.
@@ -402,11 +408,18 @@ const THIRD_PARTY: Record<string, Sink> = {
       throw new Exploding(v);
     });
     const bodies: string[] = [];
-    for (const url of ['/plain', '/raw', '/schema', '/error']) {
-      bodies.push((await app.inject({ method: 'GET', url })).body);
+    for (const [url, status] of [
+      ['/plain', 200],
+      ['/raw', 200],
+      ['/schema', 200],
+      ['/error', 500],
+    ] as const) {
+      const response = await app.inject({ method: 'GET', url });
+      expect(response.statusCode, url).toBe(status);
+      bodies.push(response.body);
     }
     await app.close();
-    return bodies.join('\n');
+    return bodies;
   },
   'fast-json-stringify, string, object and untyped': (v) =>
     fastJsonStringify({
@@ -433,8 +446,14 @@ const THIRD_PARTY: Record<string, Sink> = {
     const bodies: string[] = [];
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      for (const path of ['/json', '/send', '/error']) {
-        bodies.push(await (await fetch(`http://127.0.0.1:${String(port)}${path}`)).text());
+      for (const [path, status] of [
+        ['/json', 200],
+        ['/send', 200],
+        ['/error', 500],
+      ] as const) {
+        const response = await fetch(`http://127.0.0.1:${String(port)}${path}`);
+        expect(response.status, path).toBe(status);
+        bodies.push(await response.text());
       }
       // finalhandler logs after it has answered, so the response can arrive first.
       for (let tries = 0; tries < 200 && errors.mock.calls.length === 0; tries++) {
@@ -446,42 +465,45 @@ const THIRD_PARTY: Record<string, Sink> = {
       errors.mockRestore();
       await new Promise((done) => server.close(done));
     }
-    return bodies.join('\n');
+    return bodies;
   },
   'safe-stable-stringify, fast-safe-stringify, flatted': (v) => {
     const circular: Record<string, unknown> = { token: v };
     circular['self'] = circular;
     return [
-      safeStableStringify(circular),
+      safeStableStringify(circular) ?? '',
       fastSafeStringify(circular),
       flattedStringify(circular),
-    ].join('\n');
+    ];
   },
-  'yaml and js-yaml': (v) =>
-    `${yaml.stringify({ token: v })}\n${jsYaml.dump({ token: v }, { skipInvalid: true })}`,
+  'yaml and js-yaml': (v) => [
+    yaml.stringify({ token: v }),
+    jsYaml.dump({ token: v }, { skipInvalid: true }),
+  ],
   'lodash: cloneDeep, toString, template, merge': (v) => {
     // A deep clone copies the prototype but not the private state, so every
     // renderer refuses it rather than reading anything: unusable, not leaky.
     // What is left to render are its own properties. lodash reads `length` to
     // tell an array from an object, which a cleared value refuses, so the clone
     // itself throws for one.
+    const rendered = [
+      _.toString(v),
+      _.template('<%= t %>')({ t: v }),
+      JSON.stringify(_.merge({}, { token: v })),
+    ];
     let clone: { token: unknown };
     try {
       clone = _.cloneDeep({ token: v });
     } catch (error) {
+      // No clone, so nothing of one to render.
       expect(error).toBeInstanceOf(ClearedSensitiveValueError);
-      clone = { token: { label: 'api_key' } };
+      return rendered;
     }
     if (clone.token instanceof SensitiveString || clone.token instanceof ApiKey) {
       expect(() => String(clone.token)).toThrow(TypeError);
       expect(() => JSON.stringify(clone)).toThrow(TypeError);
     }
-    return [
-      JSON.stringify(Object.entries(clone.token as object)),
-      _.toString(v),
-      _.template('<%= t %>')({ t: v }),
-      JSON.stringify(_.merge({}, { token: v })),
-    ].join('\n');
+    return [JSON.stringify(Object.entries(clone.token as object)), ...rendered];
   },
 };
 
@@ -497,16 +519,19 @@ describe.each(SHAPES)('the leak matrix, for a %s', (shape, make, marker) => {
     describe(group, () => {
       for (const [name, sink] of Object.entries(sinks)) {
         it(name, async () => {
-          const output = await sink(make());
+          const returned = await sink(make());
+          const outputs = Array.isArray(returned) ? returned : [returned];
 
-          if (PRINT) {
-            const text =
-              typeof output === 'string' ? output : Buffer.from(output).toString('latin1');
-            process.stderr.write(`\n[${shape}] ${name}\n${text.slice(0, 1_500)}\n`);
-          }
-
-          expectClean(output, `${shape}: ${name}`);
-          expectRendered(output, marker, `${shape}: ${name}`);
+          outputs.forEach((output, index) => {
+            const where = `${shape}: ${name}${outputs.length > 1 ? ` [${String(index)}]` : ''}`;
+            if (PRINT) {
+              const text =
+                typeof output === 'string' ? output : Buffer.from(output).toString('latin1');
+              process.stderr.write(`\n[${where}]\n${text.slice(0, 1_500)}\n`);
+            }
+            expectClean(output, where);
+            expectRendered(output, marker, where);
+          });
         });
       }
     });
@@ -578,58 +603,120 @@ describe.skipIf(!built && process.env['CI'] === undefined)(
 );
 
 // A debugger reads private fields: the inspector protocol's getProperties
-// returns them, and a snapshot tool built on it (a live debugger, exception
-// replay) captures what it returns. That is the one reader shown to reach an
-// unsealed value's plaintext. A sealed value holds a box of ciphertext instead,
-// which is what this pins.
+// returns them, and a snapshot tool built on it (a live debugger, Datadog's
+// Failed Test Replay) captures what it returns, several levels down. That is the
+// one reader shown to reach an unsealed value's plaintext. A sealed value holds a
+// box of ciphertext instead, which is what this pins, as deep as such a tool
+// reads.
 describe('what a debugger reads', () => {
-  const privateProperties = (value: unknown): Promise<string> =>
-    new Promise((done, fail) => {
-      const session = new Session();
-      session.connect();
-      (globalThis as Record<string, unknown>)['__leakMatrixValue'] = value;
-      session.post(
-        'Runtime.evaluate',
-        { expression: 'globalThis.__leakMatrixValue' },
-        (error, evaluated) => {
-          if (error || evaluated.result.objectId === undefined) {
-            fail(error ?? new Error('no object id'));
-            return;
+  /** dd-trace's default snapshot depth is 3; one more level for margin. */
+  const DEPTH = 4;
+
+  interface Mirror {
+    name: string;
+    value?: {
+      type: string;
+      value?: unknown;
+      objectId?: string;
+      className?: string;
+      subtype?: string;
+    };
+  }
+  interface Read {
+    /** The value's own private fields, as the protocol names them. */
+    top: Mirror[];
+    /** Every string found, to DEPTH levels, through own, internal and private properties. */
+    strings: string[];
+    /** Every typed array found, rebuilt from its indexed properties. */
+    bytes: Buffer[];
+  }
+
+  const read = async (value: unknown): Promise<Read> => {
+    const session = new Session();
+    session.connect();
+    const post = <T>(method: string, params: object): Promise<T> =>
+      new Promise((done, fail) => {
+        session.post(method, params, (error, result) => {
+          if (error) {
+            fail(error);
+          } else {
+            done(result as T);
           }
-          session.post(
-            'Runtime.getProperties',
-            { objectId: evaluated.result.objectId, ownProperties: true },
-            (propertiesError, properties) => {
-              delete (globalThis as Record<string, unknown>)['__leakMatrixValue'];
-              session.disconnect();
-              if (propertiesError) {
-                fail(propertiesError);
-                return;
-              }
-              done(
-                JSON.stringify(
-                  (properties as { privateProperties?: unknown[] }).privateProperties ?? []
-                )
-              );
-            }
-          );
-        }
+        });
+      });
+    const properties = (objectId: string) =>
+      post<{ result: Mirror[]; internalProperties?: Mirror[]; privateProperties?: Mirror[] }>(
+        'Runtime.getProperties',
+        { objectId, ownProperties: true }
       );
-    });
+
+    (globalThis as Record<string, unknown>)['__leakMatrixValue'] = value;
+    try {
+      const evaluated = await post<{ result: { objectId?: string } }>('Runtime.evaluate', {
+        expression: 'globalThis.__leakMatrixValue',
+      });
+      const root = evaluated.result.objectId;
+      if (root === undefined) {
+        throw new Error('no object id');
+      }
+      const found: Read = { top: [], strings: [], bytes: [] };
+
+      const walk = async (objectId: string, level: number): Promise<void> => {
+        const got = await properties(objectId);
+        if (level === 0) {
+          found.top = got.privateProperties ?? [];
+        }
+        const all = [
+          ...got.result,
+          ...(got.internalProperties ?? []),
+          ...(got.privateProperties ?? []),
+        ];
+        for (const { name, value: mirror } of all) {
+          if (name === '__proto__' || mirror === undefined) continue;
+          if (mirror.type === 'string' && typeof mirror.value === 'string') {
+            found.strings.push(mirror.value);
+          }
+          if (mirror.objectId === undefined || level + 1 >= DEPTH) continue;
+          if (mirror.subtype === 'typedarray') {
+            const indexed = (await properties(mirror.objectId)).result
+              .filter((entry) => /^\d+$/.test(entry.name))
+              .map((entry) => Number(entry.value?.value));
+            found.bytes.push(Buffer.from(indexed));
+          } else if (mirror.type === 'object') {
+            await walk(mirror.objectId, level + 1);
+          }
+        }
+      };
+
+      await walk(root, 0);
+      return found;
+    } finally {
+      delete (globalThis as Record<string, unknown>)['__leakMatrixValue'];
+      session.disconnect();
+    }
+  };
 
   it('reads an unsealed value: a documented limitation, the reason to seal', async () => {
-    const read = await privateProperties(new SensitiveString(CANARY, 'credential', 'api_key'));
-    expect(read).toContain(CANARY);
+    const { strings } = await read(new SensitiveString(CANARY, 'credential', 'api_key'));
+    // Also the control for the walk below: it does reach a private field's string.
+    expect(strings).toContain(CANARY);
   });
 
-  it('reads only ciphertext from a sealed one', async () => {
+  it('reads only ciphertext from a sealed one, at any depth it reaches', async () => {
     for (const value of [
       new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true }),
       SensitiveString.fromBuffer(Buffer.from(CANARY), 'credential', 'api_key'),
     ]) {
-      const read = await privateProperties(value);
-      expect(read).toContain('#box');
-      expectClean(read, 'debugger, sealed');
+      const { top, strings, bytes } = await read(value);
+
+      expect(top.find((entry) => entry.name === '#value')?.value?.type).toBe('undefined');
+      expect(top.find((entry) => entry.name === '#box')?.value?.className).toBe('Box');
+      // The box's bytes were reached and rebuilt, so the walk went inside it.
+      expect(bytes.some((chunk) => chunk.length > CANARY.length)).toBe(true);
+      expectClean(strings.join('\n'), 'debugger, sealed, strings');
+      for (const chunk of bytes) {
+        expectClean(chunk, 'debugger, sealed, bytes');
+      }
     }
   });
 });
