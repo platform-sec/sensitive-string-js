@@ -72,6 +72,16 @@ const COPY = claimCopy();
 const NODE_INSPECT_SYMBOL = Symbol.for('nodejs.util.inspect.custom');
 
 /**
+ * The longest label a value may carry. A revocation pattern is tested against
+ * every label a value carries on each read, and a label can arrive from the
+ * wire, so its length bounds what a pattern's backtracking can cost; with the
+ * two unbounded quantifiers a pattern may hold (`revocation-lists.ts`), about
+ * 20 ms at this length. An audit label is a name, and 256 characters leaves a
+ * dotted path room.
+ */
+export const MAX_LABEL_LENGTH = 256;
+
+/**
  * Name the kind of value the constructor refused, and nothing of its content:
  * the message may be logged, and an object or array can hold the secret that
  * was meant to be protected.
@@ -807,6 +817,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @param options - Shared options for access constraints and feature behavior
    * @throws Error If both `ttl` and `expiresAt` are given, if only one half of the rate limit is given, if a restriction set expresses no restriction, or if the class policy requires an expiration and neither is.
    * @throws TypeError If `value` is not a string, or an option has the wrong type.
+   * @throws RangeError If `label` is longer than {@link MAX_LABEL_LENGTH} characters.
    * @throws RangeError If `ttl` is negative, `expiresAt` is an invalid Date, a reveal limit is out of range, or a restriction list is empty or holds a pattern that is neither a literal name nor a prefix.
    */
   constructor(value: string, klass: C, label?: string, options?: SensitiveOptions) {
@@ -817,6 +828,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     if (typeof value !== 'string') {
       throw new TypeError(
         `SensitiveString expects a string value; received ${describeNonString(value)}`
+      );
+    }
+
+    if (typeof label === 'string' && label.length > MAX_LABEL_LENGTH) {
+      throw new RangeError(
+        `A label is at most ${MAX_LABEL_LENGTH} characters; this one has ${label.length}`
       );
     }
 
@@ -2203,6 +2220,16 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       typeof serialized.label !== 'string'
     ) {
       throw new Error('Invalid SerializedSensitiveString: label must be a string or undefined');
+    }
+
+    if (
+      'label' in serialized &&
+      typeof serialized.label === 'string' &&
+      serialized.label.length > MAX_LABEL_LENGTH
+    ) {
+      throw new Error(
+        `Invalid SerializedSensitiveString: label is longer than ${MAX_LABEL_LENGTH} characters`
+      );
     }
 
     const label =

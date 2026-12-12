@@ -483,11 +483,13 @@ describe('bounding a dimension value, not just the number of them', () => {
   // The cardinality cap bounds how many series a counter holds and says
   // nothing about how big one is. Without a length bound, a thousand legal
   // series still make a scrape as large as the caller's labels are long.
+  // A value's label is at most 256 characters, so the longest one a value can
+  // carry is still longer than a dimension value may be.
   it('truncates a runaway label rather than storing it whole', () => {
     const metrics = collector();
     metrics.start();
 
-    void String(new SensitiveString(CANARY, 'credential', 'x'.repeat(50_000)));
+    void String(new SensitiveString(CANARY, 'credential', 'x'.repeat(256)));
 
     const [label] = Object.keys(metrics.getSnapshot().redactions.byLabel);
 
@@ -526,12 +528,22 @@ describe('bounding a dimension value, not just the number of them', () => {
 
     for (let index = 0; index < 50; index++) {
       void String(
-        new SensitiveString(CANARY, 'credential', `${'x'.repeat(20_000)}${String(index)}`)
+        new SensitiveString(
+          CANARY,
+          'credential',
+          `${String(index).padStart(3, '0')}${'x'.repeat(253)}`
+        )
       );
     }
 
-    // 50 series of 20 KB each would be a megabyte of labels.
-    expect(JSON.stringify(metrics.collect()).length).toBeLessThan(30_000);
+    // Every series label is cut to 200, so 50 of them are 10 000 characters of
+    // labels where 50 untruncated would be 12 800.
+    const labels = metrics
+      .collect()
+      .flatMap((family) => family.series.map((series) => series.labels['label'] ?? ''));
+
+    expect(labels.filter((label) => label !== '')).toHaveLength(50);
+    expect(labels.every((label) => label.length <= 200)).toBe(true);
   });
 
   it('makes two labels that share a truncated prefix one series, everywhere', () => {
@@ -541,8 +553,8 @@ describe('bounding a dimension value, not just the number of them', () => {
     const metrics = collector();
     metrics.start();
 
-    void String(new SensitiveString(CANARY, 'credential', `${'y'.repeat(300)}_first`));
-    void String(new SensitiveString(CANARY, 'credential', `${'y'.repeat(300)}_second`));
+    void String(new SensitiveString(CANARY, 'credential', `${'y'.repeat(240)}_first`));
+    void String(new SensitiveString(CANARY, 'credential', `${'y'.repeat(240)}_second`));
 
     expect(Object.keys(metrics.getSnapshot().redactions.byLabel)).toHaveLength(1);
     expect(metrics.getRedactionCount()).toBe(2);

@@ -260,6 +260,10 @@ export function wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveF
  * @param spec - Which keys become which class
  * @param options - A label and construction options for every wrapped leaf
  * @returns A deep clone with every classified string leaf wrapped
+ * @throws TypeError For a payload nested more than 64 levels deep, or a
+ *   string leaf whose dot path, indices included, is longer than 1024
+ *   characters. Each leaf is classified against its whole path, so the walk
+ *   would otherwise cost the square of the payload's size.
  *
  * @example
  * ```ts

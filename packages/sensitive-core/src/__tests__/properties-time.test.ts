@@ -8,18 +8,24 @@
  * can run in linear time. The figures in the comments were measured on the
  * built packages and are there to size the defects, not to be asserted.
  *
- * `it.fails` pins a defect: see the note at the top of
- * properties-walkers.test.ts.
+ * Both defects these properties found are fixed, and their properties now
+ * pass: a classified payload is refused past a depth or a path length, and a
+ * revocation pattern past two repeating quantifiers.
  */
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  SensitiveString,
   checkClassifiedFieldsWrapped,
   wrapSensitiveByClassification,
   type ClassificationSpec,
 } from '../index.js';
 import { Revocations } from '@platform-sec/sensitive-string-lite/revocation';
+import {
+  MAX_CLASSIFIED_DEPTH,
+  MAX_CLASSIFIED_PATH_LENGTH,
+} from '../../../sensitive-lite/src/wrap.js';
 import { propertyParams } from './fixtures/property-params.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
@@ -79,28 +85,79 @@ describe('classification, work per byte of payload', () => {
 
   // Every leaf is classified under its full dot path, and its index-free
   // path, so a rule scans the whole path again for each leaf: the work is
-  // leaves x depth x key length, while the payload is leaves + depth x key
-  // length. The `fields` map hashes the same strings, so a spec without rules
-  // pays it too. Measured on the built packages, one call to
-  // wrapSensitiveByClassification: a flat 1.29 MB body with 100 000 leaves
-  // takes 315 ms; a 164 KB body nested 1000 deep with 5000 leaves, 509 ms; a
-  // 559 KB body nested 2500 deep with 4000 leaves, 3.2 s. For a request body
-  // that is quadratic in its size.
-  it.fails('a deep payload costs a bounded number of scanned characters per byte', () => {
+  // leaves x path length, while the payload is leaves + path length. The
+  // `fields` map hashes the same strings, so a spec without rules pays it too.
+  // Measured on the built packages before the caps, one call to
+  // wrapSensitiveByClassification: a 559 KB body nested 2500 deep with 4000
+  // leaves took 3.2 s, and a 478 KB body 60 levels deep under keys of 4000
+  // characters, with 20 000 leaves, 6.1 s, so capping the depth alone left
+  // the cost quadratic. Both walks refuse a payload past either cap.
+  it('a deep or long-keyed payload is refused, or costs a bounded number of scanned characters per byte', () => {
     fc.assert(
       fc.property(
+        fc.integer({ min: 0, max: 100 }),
         fc.integer({ min: 1, max: 300 }),
         fc.integer({ min: 1, max: 300 }),
-        fc.integer({ min: 1, max: 30 }),
         (depth, width, keyLength) => {
           const payload = chain(depth, width, keyLength);
-          expect(
-            scannedPerByte(payload, (spec) => wrapSensitiveByClassification(payload, spec))
-          ).toBeLessThanOrEqual(64);
+          const longestPath = depth * (keyLength + 1) + `f${width - 1}`.length;
+          const refused =
+            depth + 1 > MAX_CLASSIFIED_DEPTH || longestPath > MAX_CLASSIFIED_PATH_LENGTH;
+
+          for (const run of [
+            (spec: ClassificationSpec) => wrapSensitiveByClassification(payload, spec),
+            (spec: ClassificationSpec) => checkClassifiedFieldsWrapped(payload, spec),
+          ]) {
+            if (refused) {
+              expect(() => scannedPerByte(payload, run)).toThrow(TypeError);
+            } else {
+              expect(scannedPerByte(payload, run)).toBeLessThanOrEqual(64);
+            }
+          }
         }
       ),
       params(60)
     );
+  });
+
+  it('refuses past 64 levels and past a 1024-character dot path, and not at either', () => {
+    const spec: ClassificationSpec = { fallback: 'credential' };
+    const nested = (levels: number): object => {
+      let node: object = { secret: CANARY };
+      for (let level = 1; level < levels; level++) node = { a: node };
+      return node;
+    };
+    // `k.k...k.secret`, the leaf's dot path `length` characters long.
+    const pathOf = (length: number): object => ({ ['k'.repeat(length - 7)]: { secret: CANARY } });
+    // The same length reached through array indices, which the dot path counts.
+    const indexed = (length: number): object => ({
+      ['k'.repeat(length - 9)]: [{ secret: CANARY }],
+    });
+
+    for (const run of [
+      (payload: object) => wrapSensitiveByClassification(payload, spec),
+      (payload: object) => checkClassifiedFieldsWrapped(payload, spec),
+    ]) {
+      expect(() => run(nested(64))).not.toThrow();
+      expect(() => run(pathOf(1024))).not.toThrow();
+      expect(() => run(indexed(1024))).not.toThrow();
+
+      for (const [payload, message] of [
+        [nested(65), /more than 64 levels deep/],
+        [pathOf(1025), /dot path is 1025 characters/],
+        [indexed(1025), /dot path is 1025 characters/],
+      ] as const) {
+        let error: unknown;
+        try {
+          run(payload);
+        } catch (caught) {
+          error = caught;
+        }
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as Error).message).toMatch(message);
+        expect((error as Error).message).not.toContain(CANARY);
+      }
+    }
   });
 });
 
@@ -109,25 +166,49 @@ describe('revocation patterns', () => {
   // backtracking that arises between groups rather than inside one", and
   // those are what these are: several unbounded quantifiers over overlapping
   // atoms in sequence, polynomial in the label's length. A label comes from
-  // the wire unbounded. Measured, one reveal of a value deserialized with a
+  // the wire unbounded (fixed: a label is at most 256 characters, and a
+  // pattern applies at most two repeating quantifiers). Measured before the
+  // fix, one reveal of a value deserialized with a
   // label of 'a' repeated n times under /.*a.*a.*a.*b/: n = 100, 174 ms;
   // n = 150, 1.4 s; n = 250, 75 s. Under /\w+\d+\w+$/ with '1' repeated n
   // times and a '-': n = 151, 44 ms; n = 251, 4 s.
   const polynomial = [/.*a.*a.*a.*b/, /\w+\d+\w+$/, /^.*.*.*.*x$/, /\d+\d+\d+\d+-/];
 
-  it.fails(
-    'revokeByPattern refuses a pattern whose backtracking is polynomial in the label',
-    () => {
-      fc.assert(
-        fc.property(fc.constantFrom(...polynomial), (pattern) => {
-          // The lists a class is given, which check patterns as the process-wide
-          // revokeByPattern() does, without touching process state.
-          expect(() => new Revocations().revokeByPattern(pattern, 'rotated')).toThrow(TypeError);
-        }),
-        params(polynomial.length * 4)
-      );
+  it('revokeByPattern refuses a pattern whose backtracking is polynomial in the label', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...polynomial), (pattern) => {
+        // The lists a class is given, which check patterns as the process-wide
+        // revokeByPattern() does, without touching process state.
+        expect(() => new Revocations().revokeByPattern(pattern, 'rotated')).toThrow(TypeError);
+      }),
+      params(polynomial.length * 4)
+    );
+  });
+
+  it('accepts two repeating quantifiers, the most a label of the longest length makes cheap', () => {
+    for (const pattern of [/^svc-.*-prod-.*$/, /\w+\d+$/, /.*a.*b/]) {
+      expect(() => new Revocations().revokeByPattern(pattern, 'rotated')).not.toThrow();
     }
-  );
+    expect(() => new Revocations().revokeByPattern(/^a.*-b.*-c.*$/, 'rotated')).toThrow(
+      /applies 3 repeating quantifiers/
+    );
+    // Inside a character class and escaped, neither is a quantifier.
+    expect(() => new Revocations().revokeByPattern(/[*+]x\*\+.*a.*b/, 'rotated')).not.toThrow();
+  });
+
+  it('refuses a label longer than 256 characters, constructed or deserialized', () => {
+    expect(() => new SensitiveString(CANARY, 'credential', 'l'.repeat(256))).not.toThrow();
+    expect(() => new SensitiveString(CANARY, 'credential', 'l'.repeat(257))).toThrow(RangeError);
+    const wire = { ...new SensitiveString(CANARY, 'credential', 'ok').serialize() };
+    expect(() => SensitiveString.deserialize({ ...wire, label: 'l'.repeat(257) })).toThrow(
+      /label is longer than 256 characters/
+    );
+    try {
+      new SensitiveString(CANARY, 'credential', CANARY.repeat(20));
+    } catch (error) {
+      expect(String(error)).not.toContain(CANARY);
+    }
+  });
 
   it('revokeByPattern refuses the nested quantifiers it documents, and accepts a plain one', () => {
     expect(() => new Revocations().revokeByPattern(/^svc-.*-key$/, 'rotated')).not.toThrow();

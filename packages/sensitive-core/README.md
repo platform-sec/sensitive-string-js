@@ -213,6 +213,12 @@ walks the config and asks the object, so a key the object carries and the
 config never named is invisible to it. Use it in a test over a sample payload,
 or as a guard before the object is logged or sent.
 
+Both walks refuse, with a `TypeError`, a payload nested more than 64 levels
+deep or a string leaf whose dot path, indices included, is longer than 1024
+characters. Each leaf is classified against its whole path, so without the
+bound a request body could cost the square of its size; a payload refused here
+is one to wrap by path instead.
+
 ## Process-global state
 
 Two copies of core in one process share one copy of the lite package, which

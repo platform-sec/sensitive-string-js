@@ -418,6 +418,35 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
 }
 
 /**
+ * The deepest a payload walked by classification may nest. A payload nested
+ * deeper is refused rather than walked in part, since a leaf left unwalked is
+ * a leaf left unwrapped. The cost itself is bounded by
+ * {@link MAX_CLASSIFIED_PATH_LENGTH}, which this cap alone does not do: long
+ * keys make a long path at any depth.
+ */
+export const MAX_CLASSIFIED_DEPTH = 64;
+
+/**
+ * The longest dot path, indices included, under which classification will
+ * classify a leaf. Each leaf is classified against its whole path, so a walk
+ * costs the number of leaves times the path's length: a 478 KB body whose
+ * 20000 leaves sat 60 levels below keys of 4000 characters took 6.1 s, a
+ * request body that costs the square of its size. At this length a 1.5 MB
+ * body of 150000 leaves costs under twice what it costs at 64.
+ */
+export const MAX_CLASSIFIED_PATH_LENGTH = 1024;
+
+function refuseLongPath(where: string, path: string): void {
+  if (path.length > MAX_CLASSIFIED_PATH_LENGTH) {
+    throw new TypeError(
+      `${where}: a leaf's dot path is ${path.length} characters, and classification takes ` +
+        `at most ${MAX_CLASSIFIED_PATH_LENGTH}, since each leaf is classified against its ` +
+        'whole path; shorten the keys or wrap it by path'
+    );
+  }
+}
+
+/**
  * Visit every string leaf of a JSON-shaped object with its classification.
  *
  * `path` carries array indices and `keyPath` does not, so a leaf inside an
@@ -429,8 +458,14 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
  * an instance: classifying those, a map lookup and a pattern test per name,
  * was three quarters of what `checkClassifiedFieldsWrapped()` cost to answer
  * that nothing was left to wrap.
+ *
+ * @throws TypeError Past {@link MAX_CLASSIFIED_DEPTH} levels, or at a string
+ *   leaf whose dot path is longer than {@link MAX_CLASSIFIED_PATH_LENGTH},
+ *   naming `where`.
  */
 function walkLeaves(
+  where: string,
+  depth: number,
   node: Record<string, unknown> | unknown[],
   spec: CompiledClassification,
   path: string,
@@ -445,12 +480,19 @@ function walkLeaves(
     key: string
   ) => void
 ): void {
+  if (depth > MAX_CLASSIFIED_DEPTH) {
+    throw new TypeError(
+      `${where}: the payload nests more than ${MAX_CLASSIFIED_DEPTH} levels deep; ` +
+        'flatten it or wrap it by path'
+    );
+  }
+
   if (Array.isArray(node)) {
     node.forEach((value, index) => {
       const childPath = path === '' ? String(index) : `${path}.${index}`;
 
       if (isContainer(value)) {
-        walkLeaves(value, spec, childPath, keyPath, key, visit);
+        walkLeaves(where, depth + 1, value, spec, childPath, keyPath, key, visit);
         return;
       }
 
@@ -458,6 +500,7 @@ function walkLeaves(
         return;
       }
 
+      refuseLongPath(where, childPath);
       visit(
         node,
         String(index),
@@ -482,7 +525,7 @@ function walkLeaves(
     const childKeyPath = keyPath === '' ? entry : `${keyPath}.${entry}`;
 
     if (isContainer(value)) {
-      walkLeaves(value, spec, childPath, childKeyPath, entry, visit);
+      walkLeaves(where, depth + 1, value, spec, childPath, childKeyPath, entry, visit);
       continue;
     }
 
@@ -490,6 +533,7 @@ function walkLeaves(
       continue;
     }
 
+    refuseLongPath(where, childPath);
     visit(node, entry, value, classifyLeaf(spec, childPath, childKeyPath, entry), childPath, entry);
   }
 }
@@ -513,20 +557,29 @@ function wrapByClassification<T extends object>(
     Record<string, unknown> | unknown[];
   const { label, options: construction } = options;
 
-  walkLeaves(result, compiled, '', '', '', (container, entry, value, klass, path, key) => {
-    if (klass === undefined || klass === 'plain') {
-      return;
-    }
+  walkLeaves(
+    'wrapSensitiveByClassification',
+    1,
+    result,
+    compiled,
+    '',
+    '',
+    '',
+    (container, entry, value, klass, path, key) => {
+      if (klass === undefined || klass === 'plain') {
+        return;
+      }
 
-    const resolvedLabel = typeof label === 'function' ? label(path, key) : label;
-    const wrapped = build(cls, value, klass, resolvedLabel, construction);
+      const resolvedLabel = typeof label === 'function' ? label(path, key) : label;
+      const wrapped = build(cls, value, klass, resolvedLabel, construction);
 
-    if (Array.isArray(container)) {
-      container[Number(entry)] = wrapped;
-    } else {
-      assignOwn(container, entry, wrapped);
+      if (Array.isArray(container)) {
+        container[Number(entry)] = wrapped;
+      } else {
+        assignOwn(container, entry, wrapped);
+      }
     }
-  });
+  );
 
   return result as T;
 }
@@ -549,6 +602,10 @@ function wrapByClassification<T extends object>(
  * @param obj - The object to check
  * @param spec - The classification the object should satisfy
  * @returns `allWrapped`, and the dot paths of the string leaves that are not
+ *   wrapped
+ * @throws TypeError Past {@link MAX_CLASSIFIED_DEPTH} levels or
+ *   {@link MAX_CLASSIFIED_PATH_LENGTH} characters of dot path, as the wrap
+ *   does.
  *
  * @example
  * ```ts
@@ -566,6 +623,8 @@ export function checkClassifiedFieldsWrapped(
 
   if (isContainer(obj)) {
     walkLeaves(
+      'checkClassifiedFieldsWrapped',
+      1,
       obj,
       compileClassification(spec),
       '',

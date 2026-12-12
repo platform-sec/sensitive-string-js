@@ -152,7 +152,8 @@ export function revokeByLabel(label: string, reason: string): void {
  * otherwise make it match every other time it was consulted.
  *
  * @throws TypeError If `pattern` is not a regular expression, if `reason` is
- *   not a string, or if the pattern nests quantifiers.
+ *   not a string, if the pattern nests quantifiers, or if it applies more than
+ *   two quantifiers that repeat.
  */
 export function revokeByPattern(pattern: RegExp, reason: string): void {
   revokePattern(processLists, pattern, reason, 'revokeByPattern');

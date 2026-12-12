@@ -203,6 +203,61 @@ function nestsQuantifiers(source: string): boolean {
 }
 
 /**
+ * How many quantifiers admitting more than one repetition a pattern applies,
+ * anywhere in it.
+ *
+ * The nested-quantifier check misses backtracking between groups: repeating
+ * quantifiers in sequence over overlapping atoms, `/.*a.*a.*b/` or
+ * `/\w+\d+\w+$/`, cost a power of the label's length, one power per
+ * quantifier. Measured against a label of the longest length a value may carry
+ * (`MAX_LABEL_LENGTH`), three took one to two seconds and two about 20 ms, so a
+ * pattern may hold two.
+ */
+export const MAX_REPEATING_QUANTIFIERS = 2;
+
+function countRepeatingQuantifiers(source: string): number {
+  let count = 0;
+  let inClass = false;
+
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index];
+
+    if (char === '\\') {
+      index++;
+      continue;
+    }
+
+    if (inClass) {
+      if (char === ']') {
+        inClass = false;
+      }
+      continue;
+    }
+
+    if (char === '[') {
+      inClass = true;
+      continue;
+    }
+
+    if (char === '(') {
+      index = skipGroupPrefix(source, index);
+      continue;
+    }
+
+    const quantifier = readQuantifier(source, index);
+
+    if (quantifier !== undefined) {
+      if (quantifier.unbounded) {
+        count++;
+      }
+      index = quantifier.end;
+    }
+  }
+
+  return count;
+}
+
+/**
  * Move past `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`, and `(?<name>`.
  *
  * Returns the index of the last character of the prefix, which the scanner's
@@ -294,6 +349,16 @@ export function revokePattern(
       `${operation}: /${compiled.source}/ applies an unbounded quantifier to a group that ` +
         'can match the same input more than one way, which backtracks exponentially. ' +
         'Rewrite it without the nested quantifier.'
+    );
+  }
+
+  const repeating = countRepeatingQuantifiers(compiled.source);
+
+  if (repeating > MAX_REPEATING_QUANTIFIERS) {
+    throw new TypeError(
+      `${operation}: /${compiled.source}/ applies ${repeating} repeating quantifiers, and a ` +
+        `pattern may apply ${MAX_REPEATING_QUANTIFIERS}: in sequence over overlapping input they ` +
+        "backtrack by a power of the label's length. Anchor the pattern or use literals instead."
     );
   }
 
@@ -406,7 +471,8 @@ export class Revocations {
    * classes given these lists. The pattern is copied without `g` and `y`.
    *
    * @throws TypeError If `pattern` is not a regular expression, if `reason` is
-   *   not a string, or if the pattern nests quantifiers.
+   *   not a string, if the pattern nests quantifiers, or if it applies more
+   *   than {@link MAX_REPEATING_QUANTIFIERS} quantifiers that repeat.
    */
   revokeByPattern(pattern: RegExp, reason: string): void {
     revokePattern(this.#lists, pattern, reason, 'revokeByPattern');

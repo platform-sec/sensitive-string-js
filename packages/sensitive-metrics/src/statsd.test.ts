@@ -227,14 +227,16 @@ describe('StatsDExporter', () => {
       const metrics = started();
       const statsd = exporter(metrics, { host: '127.0.0.1', port: server.port });
 
-      void String(new SensitiveString(CANARY, 'credential', 'x'.repeat(5000)));
+      // 256 is the longest label a value may carry.
+      void String(new SensitiveString(CANARY, 'credential', 'x'.repeat(256)));
       statsd.flush();
 
       const [line] = (await server.drain()).filter((entry) =>
         entry.startsWith('sensitive_redactions_total:')
       );
 
-      expect(line?.length).toBeLessThan(400);
+      expect(line).toContain('x'.repeat(200));
+      expect(line).not.toContain('x'.repeat(201));
     });
 
     it('sanitizes a global tag without losing the colon that makes it a pair', async () => {
