@@ -452,6 +452,9 @@ describe('the collector never reads the value it counts', () => {
       'observeRedactions',
       'trackedInstanceCount',
       'withRevealContext',
+      // Copies a caller's options without what `Object.prototype` carries. A
+      // pure function over settings that never sees a value.
+      'ownOptions',
       // Types only.
       'AuditContext',
       'ISensitiveString',

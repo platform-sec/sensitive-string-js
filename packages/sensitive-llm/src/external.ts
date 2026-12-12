@@ -1,6 +1,7 @@
 import {
   createChildContext,
   getPolicy,
+  ownOptions,
   SensitiveString,
   type SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
@@ -155,13 +156,19 @@ const MARKER = /\[REDACTED(?::[^\]\s]{1,96})?\]/;
  */
 export function sendToExternal(
   value: SensitiveString<SensitivityClass>,
-  options: SendToExternalOptions
+  input: SendToExternalOptions
 ): string {
   if (!(value instanceof SensitiveString)) {
     throw new TypeError('sendToExternal: value must be a SensitiveString');
   }
 
-  const sink = options?.sink;
+  // Both read through copies holding only what the caller set. A `sink`,
+  // `reason` or `tags` a merge of untrusted JSON wrote to `Object.prototype`
+  // would otherwise pass the checks below for a caller who named none, and
+  // inherited tags would state a destination the caller never named, which is
+  // what a value's destination binding is checked against.
+  const options = ownOptions(input);
+  const sink = ownOptions(options.sink);
 
   if (typeof sink?.name !== 'string' || sink.name.trim() === '') {
     throw new TypeError('sendToExternal: options.sink.name must be a non-empty string');

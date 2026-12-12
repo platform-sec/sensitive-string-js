@@ -2,6 +2,8 @@ import { createSocket } from 'node:dgram';
 import type { Socket as UdpSocket } from 'node:dgram';
 import { connect } from 'node:net';
 import type { Socket as TcpSocket } from 'node:net';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 import type { MetricsCollector } from './collector.js';
 
 /**
@@ -176,8 +178,15 @@ export class StatsDExporter {
   #inFlight = 0;
   #closeWhenDrained = false;
 
-  constructor(collector: MetricsCollector, config: StatsDExporterConfig) {
-    if (typeof config !== 'object' || config === null || typeof config.host !== 'string') {
+  constructor(collector: MetricsCollector, input: StatsDExporterConfig) {
+    // Read through a copy holding only what the caller set. Read off the
+    // caller's object, a field a merge of untrusted JSON wrote to
+    // `Object.prototype` answered for every one left out: an inherited `port`
+    // or `protocol` sent the metrics somewhere else, and an inherited `host`
+    // satisfied the check below for a caller who named none.
+    const config = typeof input === 'object' && input !== null ? ownOptions(input) : undefined;
+
+    if (config === undefined || typeof config.host !== 'string') {
       throw new TypeError('StatsDExporter requires a configuration object with a host');
     }
 

@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 import { DEFAULT_DENY_KEYS, DEFAULT_DENY_PATHS } from './deny.js';
 import type { ResolvedScrubPolicy, ScrubPolicy } from './types.js';
 import { compileValuePatterns } from './values.js';
@@ -31,14 +33,27 @@ export class ScrubPolicyError extends Error {
  *         non-empty reason, when a key is both denied and allowed, or when
  *         `denyValues` names a pattern that does not exist.
  */
-export function resolveScrubPolicy(policy: ScrubPolicy = {}): ResolvedScrubPolicy {
+export function resolveScrubPolicy(input: ScrubPolicy = {}): ResolvedScrubPolicy {
+  // Every field of a policy is one a caller usually leaves out, and each has a
+  // default that is the safe one. Read off the caller's object, a field a
+  // merge of untrusted JSON wrote to `Object.prototype` answers instead:
+  // `onMatch: 'observe'` turned the denylist off for every payload, and an
+  // inherited `allowKeys` sent the `authorization` header. Read through this
+  // copy, an absent field is absent and its default applies.
+  const policy = ownOptions(input);
   const denyKeys = new Set(DEFAULT_DENY_KEYS.map(lower));
 
   for (const key of policy.denyKeys ?? []) {
     denyKeys.add(lower(key));
   }
 
-  for (const allowance of policy.allowKeys ?? []) {
+  for (const entry of policy.allowKeys ?? []) {
+    // An entry is read through its own copy as well. A `reason` inherited from
+    // `Object.prototype` would satisfy the check below for an entry whose
+    // author never wrote one, and an inherited `key` would take back a key the
+    // entry never named.
+    const allowance = ownOptions(entry);
+
     // Removing a key from the denylist is the one operation in this package
     // that makes it leak more. Requiring a reason is what makes the line
     // reviewable in a configuration diff rather than a bare name in a list.
@@ -88,14 +103,23 @@ export function resolveScrubPolicy(policy: ScrubPolicy = {}): ResolvedScrubPolic
  * the caller wins on the single-valued fields, and `allowKeys` is the caller's
  * alone, since a vendor package has no business handing back a default.
  */
-export function mergeScrubPolicy(vendor: ScrubPolicy, caller: ScrubPolicy = {}): ScrubPolicy {
+export function mergeScrubPolicy(
+  vendorInput: ScrubPolicy,
+  callerInput: ScrubPolicy = {}
+): ScrubPolicy {
+  // The merged policy carries every single-valued field as its own, so a field
+  // read here off `Object.prototype` would reach `resolveScrubPolicy` looking
+  // like one the caller set, past the copy that function takes.
+  const vendor = ownOptions(vendorInput);
+  const caller = ownOptions(callerInput);
+
   // A caller allowing a key the vendor package denied is an override, not a
   // contradiction, so the vendor's entry is dropped here rather than colliding
   // in `resolveScrubPolicy`. Without this, a caller writing a perfectly
   // sensible `allowKeys` line gets an init-time error naming a list they never
   // wrote. The conflict check still fires on a caller who writes the same key
   // into both of their own lists, which is the case it is for.
-  const allowed = new Set((caller.allowKeys ?? []).map((entry) => lower(entry.key)));
+  const allowed = new Set((caller.allowKeys ?? []).map((entry) => lower(ownOptions(entry).key)));
 
   const merged: ScrubPolicy = {
     denyKeys: [

@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   mergeScrubPolicy,
   resolveScrubPolicy,
@@ -176,7 +177,7 @@ const REPAIRED_MODULES = ['http', 'https', 'http2', 'net', 'dns'] as const;
  */
 export function installSensitiveScrubbing(
   tracer: DatadogTracer,
-  options: InstallOptions = {}
+  input: InstallOptions = {}
 ): Installation {
   if (isApplied(tracer)) {
     // Idempotent, and marked on the tracer rather than in a module-level set,
@@ -192,6 +193,11 @@ export function installSensitiveScrubbing(
     };
   }
 
+  // Read through a copy holding only what the caller set. Read off the
+  // caller's object, a `captureHeaders` list a merge of untrusted JSON wrote to
+  // `Object.prototype` captured a header nobody named, and an inherited
+  // `scrubManualSpans: false` left the application's own spans unscrubbed.
+  const options = ownOptions(input);
   const policy = resolvePolicy(options);
   const existing = readTracerConfig(tracer);
 
@@ -220,7 +226,7 @@ export function installSensitiveScrubbing(
       ...(capture.length === 0 ? {} : { headers: capture }),
       queryStringObfuscation,
       hooks: {
-        ...(previous?.['hooks'] as Record<string, unknown> | undefined),
+        ...(ownedField(previous, 'hooks') as Record<string, unknown> | undefined),
         request: enumeratesTags
           ? buildRequestHook(policy, userHook(previous))
           : blindHook(policy, censored, userHook(previous)),
@@ -302,7 +308,7 @@ function wrapManualSpans(
 /** The object whose `startSpan` every manual span goes through, or `null`. */
 function manualSpanTarget(tracer: DatadogTracer): { startSpan: unknown } | null {
   try {
-    const inner = tracer['_tracer'] as { startSpan?: unknown } | undefined;
+    const inner = ownedField(tracer, '_tracer') as { startSpan?: unknown } | undefined;
 
     if (typeof inner?.startSpan === 'function') {
       return inner as { startSpan: unknown };
@@ -391,28 +397,33 @@ function resolvePolicy(options: InstallOptions): ResolvedScrubPolicy {
  * list this package documents.
  */
 function readTracerConfig(tracer: DatadogTracer): {
-  headerTags?: readonly string[];
-  queryStringObfuscation?: QueryStringObfuscation;
+  headerTags: readonly string[] | undefined;
+  queryStringObfuscation: QueryStringObfuscation | undefined;
 } {
+  // Both fields are always present, so the caller's `existing.headerTags`
+  // reads this object's own answer and never `Object.prototype`.
+  const absent = { headerTags: undefined, queryStringObfuscation: undefined };
+
   try {
-    const inner = tracer['_tracer'] as Record<string, unknown> | undefined;
-    const config = (inner?.['_config'] ?? tracer['_config']) as Record<string, unknown> | undefined;
+    const inner = ownedField(tracer, '_tracer');
+    const config = ownedField(inner, '_config') ?? ownedField(tracer, '_config');
 
     if (config === undefined) {
-      return {};
+      return absent;
     }
 
-    const headerTags = config['headerTags'];
-    const obfuscation = config['DD_TRACE_OBFUSCATION_QUERY_STRING_REGEXP'];
+    const headerTags = ownedField(config, 'headerTags');
+    const obfuscation = ownedField(config, 'DD_TRACE_OBFUSCATION_QUERY_STRING_REGEXP');
 
     return {
-      ...(Array.isArray(headerTags) ? { headerTags: headerTags as readonly string[] } : {}),
-      ...(typeof obfuscation === 'string' || typeof obfuscation === 'boolean'
-        ? { queryStringObfuscation: obfuscation }
-        : {}),
+      headerTags: Array.isArray(headerTags) ? (headerTags as readonly string[]) : undefined,
+      queryStringObfuscation:
+        typeof obfuscation === 'string' || typeof obfuscation === 'boolean'
+          ? obfuscation
+          : undefined,
     };
   } catch {
-    return {};
+    return absent;
   }
 }
 
@@ -431,11 +442,11 @@ function readPluginConfig(
   plugin: string
 ): Record<string, unknown> | undefined {
   try {
-    const inner = tracer['_tracer'] as Record<string, unknown> | undefined;
-    const manager = (inner?.['_pluginManager'] ?? tracer['_pluginManager']) as
-      Record<string, unknown> | undefined;
-    const configs = manager?.['_configsByName'] as Record<string, unknown> | undefined;
-    const stored = configs?.[plugin];
+    const inner = ownedField(tracer, '_tracer');
+    const manager = ownedField(inner, '_pluginManager') ?? ownedField(tracer, '_pluginManager');
+    // Keyed by plugin name, so a plugin nobody configured is absent rather
+    // than whatever `Object.prototype` holds under its name.
+    const stored = ownedField(ownedField(manager, '_configsByName'), plugin);
 
     return stored !== null && typeof stored === 'object'
       ? (stored as Record<string, unknown>)
@@ -449,10 +460,39 @@ function readPluginConfig(
 function userHook(
   previous: Record<string, unknown> | undefined
 ): ((...args: unknown[]) => unknown) | undefined {
-  const hooks = previous?.['hooks'] as Record<string, unknown> | undefined;
-  const request = hooks?.['request'];
+  const request = ownedField(ownedField(previous, 'hooks'), 'request');
 
   return typeof request === 'function' ? (request as (...args: unknown[]) => unknown) : undefined;
+}
+
+/**
+ * Read a field of the tracer's private state, as absent when the only object in
+ * its prototype chain that has it is `Object.prototype`.
+ *
+ * These are `dd-trace` internals rather than the caller's options, and some do
+ * not exist until `init()`. Read plainly, a missing one answered from
+ * `Object.prototype`: measured on an uninitialized `dd-trace`, an inherited
+ * `_config` written there by a merge of untrusted JSON chose the captured
+ * headers and turned the query obfuscator off for every covered plugin.
+ * `ownOptions` is the wrong tool here, since it would run every getter of the
+ * tracer to copy one field.
+ */
+function ownedField(target: unknown, key: string): unknown {
+  if ((typeof target !== 'object' && typeof target !== 'function') || target === null) {
+    return undefined;
+  }
+
+  for (
+    let level: object | null = target;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    if (Object.hasOwn(level, key)) {
+      return (target as Record<string, unknown>)[key];
+    }
+  }
+
+  return undefined;
 }
 
 /**

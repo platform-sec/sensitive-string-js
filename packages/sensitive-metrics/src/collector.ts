@@ -3,6 +3,7 @@ import {
   createChildContext,
   getCurrentRevealContext,
   observeRedactions,
+  ownOptions,
   trackedInstanceCount,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -273,7 +274,12 @@ export class MetricsCollector {
       );
     }
 
-    this.config = resolveConfig(config);
+    // Read through a copy holding only what the caller set. Read off the
+    // caller's object, a field a merge of untrusted JSON wrote to
+    // `Object.prototype` answered for every one left out: an inherited
+    // `trackReveals: false` stopped counting reveals, and an inherited
+    // `dimensions` put context names into every exported series.
+    this.config = resolveConfig(ownOptions(config));
 
     const { dimensions, maxSeries, onCardinalityExceeded: mode } = this.config;
     const withLabel = dimensions.includes('label') ? (['label'] as const) : [];
@@ -428,13 +434,18 @@ export class MetricsCollector {
     // meant to preserve it.
     const inherited = getCurrentRevealContext();
     const count = this.auditReveal;
-    const child = createChildContext(overrides);
+    // The child is built from a copy holding only what the caller set, so a
+    // `tags` or `reason` on `Object.prototype` is not taken for theirs. The
+    // hook is still called through `overrides`, for the reason above.
+    const own = ownOptions(overrides);
+    const hook = own.auditReveal;
+    const child = createChildContext(own);
 
     return {
       ...child,
       auditReveal(value: ISensitiveString, details: RevealDetails, context: AuditContext): void {
         inherited?.auditReveal?.(value, details, context);
-        overrides.auditReveal?.(value, details, context);
+        hook?.call(overrides, value, details, context);
         count(value, details, context);
       },
     };
@@ -599,7 +610,11 @@ export class MetricsCollector {
   }
 
   /** Redactions matching every field the filter sets. */
-  getRedactionCount(filter: RedactionFilter = {}): number {
+  getRedactionCount(input: RedactionFilter = {}): number {
+    // A filter field left out matches everything, so one `Object.prototype`
+    // holds must not narrow the count.
+    const filter = ownOptions(input);
+
     return this.#redactions.total({
       class: filter.klass,
       label: filter.label,
@@ -608,7 +623,9 @@ export class MetricsCollector {
   }
 
   /** Audited operations matching every field the filter sets. */
-  getRevealCount(filter: RevealFilter = {}): number {
+  getRevealCount(input: RevealFilter = {}): number {
+    const filter = ownOptions(input);
+
     return this.#reveals.total({
       class: filter.klass,
       label: filter.label,
@@ -624,8 +641,10 @@ export class MetricsCollector {
    * names no class and was reported without one is recorded under that.
    */
   getRefusalCount(
-    filter: { klass?: SensitivityClass | 'unknown'; code?: string; label?: string } = {}
+    input: { klass?: SensitivityClass | 'unknown'; code?: string; label?: string } = {}
   ): number {
+    const filter = ownOptions(input);
+
     return this.#refusals.total({
       class: filter.klass,
       code: filter.code,

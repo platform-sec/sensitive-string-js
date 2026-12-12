@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 import { failedReport, scrubPayload } from './walk.js';
 import type { PayloadKind, ResolvedScrubPolicy, ScrubReport } from './types.js';
 
@@ -74,12 +76,11 @@ export interface GuardedResult<P> {
  * package turns it into metadata on the payload it is about to send and
  * `onScrub` belongs to the caller.
  */
-export function guardedScrub<P>({
-  kind,
-  policy,
-  stub,
-  reportSuccess = true,
-}: GuardedScrubOptions<P>) {
+export function guardedScrub<P>(options: GuardedScrubOptions<P>) {
+  // Read through a copy, so a `reportSuccess: false` inherited from
+  // `Object.prototype` cannot silence the report a seam owes `onScrub`.
+  const { kind, policy, stub, reportSuccess = true } = ownOptions(options);
+
   return (payload: P): GuardedResult<P> => {
     try {
       const { payload: scrubbed, report } = scrubPayload(payload, policy, kind);

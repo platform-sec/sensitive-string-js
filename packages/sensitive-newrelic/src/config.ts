@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   DEFAULT_DENY_KEYS,
   resolveScrubPolicy,
@@ -207,9 +208,16 @@ function entriesFor(key: string): readonly string[] {
  * ```
  */
 export function sensitiveAgentConfig(
-  options: SensitiveAgentConfigOptions = {},
-  existing: NewRelicConfigFragment = {}
+  input: SensitiveAgentConfigOptions = {},
+  existingInput: NewRelicConfigFragment = {}
 ): SensitiveAgentConfig {
+  // Both are read through copies holding only what the caller set. Read off
+  // the caller's objects, an `attributes` section a merge of untrusted JSON
+  // wrote to `Object.prototype` was carried into the fragment, its `include`
+  // list with it, and an inherited `allowKeys` took `authorization` out of the
+  // generated exclusions.
+  const options = ownOptions(input);
+  const existing = ownOptions(existingInput);
   const policy = resolveScrubPolicy(options);
   const keys = deniedSpellings(options, policy);
   const generated: string[] = [];
@@ -246,7 +254,9 @@ function mergeAttributes(
   existing: NewRelicAttributeRules | undefined,
   generated: readonly string[]
 ): NewRelicAttributeRules & { exclude: readonly string[] } {
-  const exclude = [...new Set([...(existing?.exclude ?? []), ...generated])];
+  // The caller's own `exclude`, not one `Object.prototype` holds. The spread
+  // below copies own fields only, so it needs no copy of its own.
+  const exclude = [...new Set([...(ownOptions(existing).exclude ?? []), ...generated])];
 
   // `exactOptionalPropertyTypes` is on, so a field the caller did not set has
   // to be absent rather than present and undefined.

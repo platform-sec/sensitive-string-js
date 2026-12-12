@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 import type { MetricsCollector } from './collector.js';
 import { DIMENSION_NAMES } from './types.js';
 import type { MetricFamily } from './types.js';
@@ -128,7 +130,7 @@ export class PrometheusExporter {
   readonly #prefix: string;
   readonly #defaultLabels: readonly (readonly [string, string])[];
 
-  constructor(collector: MetricsCollector, config: PrometheusExporterConfig = {}) {
+  constructor(collector: MetricsCollector, input: PrometheusExporterConfig = {}) {
     // Checked here for the same reason the prefix is: everything this exporter
     // refuses, it refuses at boot rather than at the first scrape, where the
     // failure is a 500 on a monitoring endpoint nobody is watching yet.
@@ -136,6 +138,10 @@ export class PrometheusExporter {
       throw new TypeError('PrometheusExporter requires a metrics collector as its first argument');
     }
 
+    // Read through a copy holding only what the caller set, so a `prefix` or
+    // `defaultLabels` a merge of untrusted JSON wrote to `Object.prototype`
+    // does not rename or relabel every exported series.
+    const config = ownOptions(input);
     const prefix = config.prefix ?? '';
 
     if (prefix !== '' && !PREFIX_PATTERN.test(prefix)) {

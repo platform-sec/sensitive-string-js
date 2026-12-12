@@ -2,6 +2,7 @@ import {
   assertKeyedDerivationOptions,
   createChildContext,
   deriveKeyedToken,
+  ownOptions,
   SensitiveString,
   type SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
@@ -130,7 +131,7 @@ export function createHandleMap(): HandleMap {
  */
 export function entityHandle(
   value: SensitiveString<SensitivityClass>,
-  options: EntityHandleOptions
+  input: EntityHandleOptions
 ): string {
   if (!(value instanceof SensitiveString)) {
     throw new TypeError('entityHandle: value must be a SensitiveString');
@@ -140,10 +141,16 @@ export function entityHandle(
     throw new HandleNotAllowedError(value.klass);
   }
 
-  if (options === null || typeof options !== 'object') {
+  if (input === null || typeof input !== 'object') {
     throw new TypeError('entityHandle: options must carry at least a key');
   }
 
+  // Read through a copy holding only what the caller set. Read off the
+  // caller's object, a `key` a merge of untrusted JSON wrote to
+  // `Object.prototype` minted handles under a key the attacker knows for a
+  // caller who forgot theirs, an inherited `scope` or `prefix` changed every
+  // handle, and an inherited `record` that is not a map threw after the reveal.
+  const options = ownOptions(input);
   const prefix = resolvePrefix(options.prefix, value.label);
   const scope = options.scope ?? '';
 
@@ -151,14 +158,17 @@ export function entityHandle(
     throw new TypeError('entityHandle: options.scope must be a string');
   }
 
-  const derivation = {
+  // A null-prototype object, which is what `ownOptions` returns, because core
+  // reads an absent `length` off whatever it is handed: from a plain literal,
+  // a `length` on `Object.prototype` chose the size of every handle.
+  const derivation = ownOptions({
     key: options.key,
     // Scope first, then class, then the value. The class is a domain component
     // rather than part of the scope so a caller cannot collide the two by
     // naming a scope after a class.
     domain: [scope, value.klass],
     ...(options.length === undefined ? {} : { length: options.length }),
-  };
+  });
 
   // Everything that can be decided without the value is decided before the
   // value is read. A key below the entropy floor or a length below the

@@ -227,6 +227,9 @@ describe('invariant 8: this package does not reveal', () => {
       'sensitiveClassesIn',
       'SensitiveString',
       'SensitivityClass',
+      // Copies a caller's options without what `Object.prototype` carries. A
+      // pure function over settings that never sees a value.
+      'ownOptions',
     ]);
 
     const disallowed = findCoreImports(src).filter((entry) => !allowed.has(entry.name));

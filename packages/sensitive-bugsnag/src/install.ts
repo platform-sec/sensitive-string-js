@@ -1,4 +1,5 @@
 import type { Breadcrumb, Config, Event, Session } from '@bugsnag/js';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   failedReport,
   mergeReports,
@@ -132,14 +133,21 @@ export function withSensitiveScrubbing<C extends BugsnagConfig>(
     return config;
   }
 
+  // This package's own reads go through a copy holding only what the caller
+  // set. Read off the caller's object, an `onError` a merge of untrusted JSON
+  // wrote to `Object.prototype` joined the callback list ahead of the
+  // scrubber, and the SDK, finding a list that is not all functions, dropped
+  // the list and the scrubber with it. The SDK is still handed the caller's
+  // own fields, spread.
+  const own = ownOptions(config);
   const resolved = resolveScrubPolicy(mergeScrubPolicy(BUGSNAG_POLICY, policy));
 
   const wrapped = {
     ...config,
-    redactedKeys: unionRedactedKeys(config.redactedKeys, resolved),
-    onError: [...asArray(config.onError), eventCallback(resolved)],
-    onBreadcrumb: [...asArray(config.onBreadcrumb), breadcrumbCallback(resolved)],
-    onSession: [...asArray(config.onSession), sessionCallback(resolved)],
+    redactedKeys: unionRedactedKeys(own.redactedKeys, resolved),
+    onError: [...asArray(own.onError), eventCallback(resolved)],
+    onBreadcrumb: [...asArray(own.onBreadcrumb), breadcrumbCallback(resolved)],
+    onSession: [...asArray(own.onSession), sessionCallback(resolved)],
   } as Scrubbed<C>;
 
   Object.defineProperty(wrapped, APPLIED, { value: true, enumerable: false });

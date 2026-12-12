@@ -1,4 +1,5 @@
 import type { NodeOptions } from '@sentry/node';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   DEFAULT_CENSOR,
   composeAfter,
@@ -133,22 +134,29 @@ export class SentryScrubbingError extends Error {
  * ```
  */
 export function withSensitiveScrubbing(
-  options: NodeOptions = {},
+  input: NodeOptions = {},
   policy: ScrubPolicy = {}
 ): NodeOptions {
-  if (isApplied(options)) {
+  if (isApplied(input)) {
     // Idempotent. Applying twice would wrap each hook twice, which is
     // harmless, and append the integration twice, which is not: the scrubber
     // would run as two scope processors and report every payload twice.
-    return options;
+    return input;
   }
+
+  // This package's own reads go through a copy holding only what the caller
+  // set. Read off the caller's object, an `integrations` list a merge of
+  // untrusted JSON wrote to `Object.prototype` answered for a caller who left
+  // it out, and one naming this package's integration kept the real one from
+  // being appended. The SDK is still handed the caller's own fields, spread.
+  const options = ownOptions(input);
 
   assertNoBlanketPii(options);
 
   const resolved = resolveScrubPolicy(mergeScrubPolicy(SENTRY_POLICY, policy));
 
   const wrapped: NodeOptions = {
-    ...options,
+    ...input,
     integrations: withIntegration(options.integrations, resolved),
     // `beforeSend` is the backstop, not the reporting seam. The integration's
     // scope event processor already scrubbed and reported this event; see

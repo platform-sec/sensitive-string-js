@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   failedReport,
   mergeScrubPolicy,
@@ -102,7 +103,13 @@ export class PromptScrubFailedError extends Error {
  *         where the stack trace points at the caller's setup, rather than at a
  *         request six hours later.
  */
-export function createPromptScrubber(options: PromptScrubOptions = {}): PromptScrubber {
+export function createPromptScrubber(input: PromptScrubOptions = {}): PromptScrubber {
+  // Read through a copy holding only what the caller set. Read off the
+  // caller's object, a `contentPaths` list a merge of untrusted JSON wrote to
+  // `Object.prototype` pointed the prose pass away from the messages, so the
+  // caller's `transformContent` never ran and the prose went out as written,
+  // and an inherited `policy` reached the denylist.
+  const options = ownOptions(input);
   const policy = resolveScrubPolicy(mergeScrubPolicy({ denyKeys: LLM_DENY_KEYS }, options.policy));
 
   const contentPaths = new Set(

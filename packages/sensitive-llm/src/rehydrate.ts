@@ -1,4 +1,5 @@
 import {
+  ownOptions,
   sensitiveTemplate,
   type SensitiveString,
   type SensitivityClass,
@@ -103,12 +104,16 @@ import type { RehydrateOptions, RehydrateResult } from './types.js';
  * await mailer.send(text); // a SensitiveString: the mailer authorizes the reveal
  * ```
  */
-export function rehydrate(text: string, options: RehydrateOptions): RehydrateResult {
+export function rehydrate(text: string, input: RehydrateOptions): RehydrateResult {
   if (typeof text !== 'string') {
     throw new TypeError('rehydrate: text must be a string. Rehydrate assembled text, not a chunk.');
   }
 
-  const map = options?.map;
+  // Read through a copy holding only what the caller set, so a `label` a
+  // merge of untrusted JSON wrote to `Object.prototype` does not name the
+  // value this returns.
+  const options = ownOptions(input);
+  const map = options.map;
 
   if (!(map instanceof Map)) {
     throw new TypeError('rehydrate: options.map must be the Map this request built');

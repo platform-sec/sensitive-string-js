@@ -1,4 +1,5 @@
 import type RollbarClient from 'rollbar';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   failedReport,
   mergeReports,
@@ -133,11 +134,18 @@ export function withSensitiveScrubbing<C extends RollbarConfig>(
     return config;
   }
 
-  const merged = mergeScrubPolicy(ROLLBAR_POLICY, policy);
+  // This package's own reads go through copies holding only what the caller
+  // set. Read off the caller's objects, an `allowKeys` a merge of untrusted
+  // JSON wrote to `Object.prototype` took `authorization` off the list and
+  // turned on `overwriteScrubFields`, which drops Rollbar's own defaults as
+  // well. Rollbar is still handed the caller's own fields, spread.
+  const own = ownOptions(config);
+  const ownPolicy = ownOptions(policy);
+  const merged = mergeScrubPolicy(ROLLBAR_POLICY, ownPolicy);
   const resolved = resolveScrubPolicy(merged);
-  const takesKeysBack = (policy.allowKeys ?? []).length > 0;
+  const takesKeysBack = (ownPolicy.allowKeys ?? []).length > 0;
 
-  if (takesKeysBack && config.overwriteScrubFields === false) {
+  if (takesKeysBack && own.overwriteScrubFields === false) {
     throw new RollbarScrubbingError(
       'allowKeys cannot take a key back while overwriteScrubFields is false: Rollbar would ' +
         'concatenate its own defaults back onto the list. Drop one of the two.'
@@ -146,10 +154,10 @@ export function withSensitiveScrubbing<C extends RollbarConfig>(
 
   const wrapped = {
     ...config,
-    scrubFields: scrubFieldsFor(config, resolved),
+    scrubFields: scrubFieldsFor(own, resolved),
     scrubHeaders: [...resolved.denyKeys],
-    scrubPaths: [...new Set([...(config.scrubPaths ?? []), ...resolved.denyPaths])],
-    transform: composedTransform(resolved, config.transform),
+    scrubPaths: [...new Set([...(own.scrubPaths ?? []), ...resolved.denyPaths])],
+    transform: composedTransform(resolved, own.transform),
     // Only when the caller asked for a key back. Rollbar concatenates a
     // supplied `scrubFields` onto its own defaults, measured at 25 + 1 = 26, so
     // by default this package adds to the vendor's list and leaves it

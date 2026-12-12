@@ -11,8 +11,10 @@ import { findCoreImports } from '../testing.js';
  * the check is on what comes in rather than on what is called.
  *
  * `SensitivityClass` is the only type on the list; the rest are the four
- * values the walk needs. A new name here is a deliberate decision and this
- * test is where it gets made.
+ * values the walk needs, and `ownOptions`, which copies a caller's options
+ * object without what `Object.prototype` carries. It is a pure function over
+ * settings and never sees a value. A new name here is a deliberate decision
+ * and this test is where it gets made.
  */
 const ALLOWED = new Set([
   'SensitiveString',
@@ -20,6 +22,7 @@ const ALLOWED = new Set([
   'containsSensitive',
   'sensitiveClassesIn',
   'SensitivityClass',
+  'ownOptions',
 ]);
 
 const PACKAGES = ['sensitive-scrub', 'sensitive-sentry', 'sensitive-bugsnag', 'sensitive-rollbar'];
