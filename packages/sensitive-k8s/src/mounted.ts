@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { BaseSecretSource, logicalLabel, watchFile } from '@platform-sec/sensitive-string-secrets';
 import type {
   FileWatcher,
@@ -71,8 +72,13 @@ export class K8sMountedSource extends BaseSecretSource {
   readonly #readTokenExpiry: boolean;
   readonly #includeHidden: boolean;
 
-  constructor(options: K8sMountedSourceOptions = {}) {
-    super(options);
+  constructor(input: K8sMountedSourceOptions = {}) {
+    super(input);
+
+    // Own fields only. An inherited `basePath` would resolve a bare name in a
+    // directory the caller never named, and an inherited `includeHiddenEntries`
+    // would read the entries the kubelet keeps for itself.
+    const options = ownOptions(input);
 
     this.#basePath = options.basePath;
     this.#readTokenExpiry = options.readTokenExpiry ?? false;

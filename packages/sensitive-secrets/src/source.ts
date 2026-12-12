@@ -1,4 +1,4 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
@@ -31,9 +31,17 @@ import type {
   SecretSourceOptions,
 } from './types.js';
 
-/** A ref given either way. A bare string is the common call and means no version. */
+/**
+ * A ref given either way. A bare string is the common call and means no version.
+ *
+ * The result holds only the fields the caller set, on a null prototype. A ref
+ * with no version is the common call, and a plain object would read a
+ * `version` written to `Object.prototype` by a polluting merge, so every
+ * unversioned read in the process would fetch the version the attacker chose,
+ * such as one retired by a rotation.
+ */
 export function normalizeRef(ref: SecretRef | string): SecretRef {
-  const normalized = typeof ref === 'string' ? { path: ref } : ref;
+  const normalized = ownOptions(typeof ref === 'string' ? { path: ref } : ref);
 
   if (typeof normalized.path !== 'string' || normalized.path === '') {
     throw new TypeError('A secret ref needs a non-empty path.');
@@ -106,7 +114,11 @@ export abstract class BaseSecretSource implements SecretSource {
   readonly #cache: SecretCache;
   readonly #onLoad: ((event: SecretLoadEvent) => void) | undefined;
 
-  constructor(options: SecretSourceOptions = {}) {
+  constructor(input: SecretSourceOptions = {}) {
+    // Read through a copy holding only what the caller set, so a field left
+    // out reads as absent rather than as whatever a polluting merge wrote to
+    // `Object.prototype`. The same holds for every options object below.
+    const options = ownOptions(input);
     this.#cache = new SecretCache(options.cache ?? {});
     this.#onLoad = options.onLoad;
   }
@@ -137,8 +149,9 @@ export abstract class BaseSecretSource implements SecretSource {
 
   async get<C extends SensitivityClass = 'credential'>(
     ref: SecretRef | string,
-    options: GetOptions<C> = {}
+    input: GetOptions<C> = {}
   ): Promise<SecretRecord<C>> {
+    const options = ownOptions(input);
     const normalized = normalizeRef(ref);
     const klass = (options.klass ?? 'credential') as C;
     const label = options.label ?? this.deriveLabel(normalized);
@@ -220,8 +233,9 @@ export abstract class BaseSecretSource implements SecretSource {
 
   async getJson<F extends FieldMap>(
     ref: SecretRef | string,
-    options: GetJsonOptions<F>
+    input: GetJsonOptions<F>
   ): Promise<JsonSecretRecord<F>> {
+    const options = ownOptions(input);
     const normalized = normalizeRef(ref);
     const label = options.label ?? this.deriveLabel(normalized);
     const declared = Object.keys(options.fields);
@@ -275,7 +289,8 @@ export abstract class BaseSecretSource implements SecretSource {
     };
   }
 
-  async getAll(ref: SecretRef | string, options: GetAllOptions): Promise<MultiSecretRecord> {
+  async getAll(ref: SecretRef | string, input: GetAllOptions): Promise<MultiSecretRecord> {
+    const options = ownOptions(input);
     const normalized = normalizeRef(ref);
     const label = options.label ?? this.deriveLabel(normalized);
     const key = cacheKey(
@@ -388,8 +403,13 @@ export abstract class BaseSecretSource implements SecretSource {
    * actually said.
    */
   #lifetime(result: ProviderResult, ttl: number | undefined): SecretLifetime | undefined {
-    if (result.lifetime !== undefined) {
-      return result.lifetime;
+    // A provider that supplies no lifetime leaves the field out, so the field
+    // is read as the provider's own. An inherited one would replace the
+    // caller's `ttl` with a lifetime nobody chose.
+    const { lifetime } = ownOptions(result);
+
+    if (lifetime !== undefined) {
+      return lifetime;
     }
 
     return ttl === undefined ? undefined : { ttl };

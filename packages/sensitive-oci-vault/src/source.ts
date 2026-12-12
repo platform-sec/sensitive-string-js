@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { BaseSecretSource, logicalLabel } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
@@ -86,8 +87,12 @@ export class OciSecretSource extends BaseSecretSource {
   readonly #client: OciSecretsClient;
   readonly #vaultId: string | undefined;
 
-  constructor(options: OciSecretSourceOptions) {
-    super(options);
+  constructor(input: OciSecretSourceOptions) {
+    super(input);
+
+    // Own fields only. An inherited `vaultId` would resolve a secret name in a
+    // vault the caller never named.
+    const options = ownOptions(input);
 
     if (
       options.client === undefined ||

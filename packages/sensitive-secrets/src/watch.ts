@@ -1,6 +1,8 @@
 import { watch as fsWatch, statSync } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 /**
  * The file watcher.
  *
@@ -91,9 +93,13 @@ function fingerprint(path: string): string | undefined {
 export function watchFile<T>(
   path: string,
   read: () => Promise<T>,
-  options: WatchOptions<T>,
+  given: WatchOptions<T>,
   initial?: T
 ): FileWatcher {
+  // Read through a copy holding only what the caller set, so an option left
+  // out takes its default rather than a value on `Object.prototype`. The
+  // callbacks are called on the caller's object, as they were before.
+  const options = ownOptions(given);
   const debounceMs = options.debounceMs ?? DEFAULTS.debounceMs;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULTS.pollIntervalMs;
   const maxRetries = options.maxRetries ?? DEFAULTS.maxRetries;
@@ -130,7 +136,7 @@ export function watchFile<T>(
       const previous = current;
       current = next;
       seen = fingerprint(path);
-      options.onChange(next, previous);
+      options.onChange.call(given, next, previous);
     } catch (error) {
       if (closed) {
         return;
@@ -140,7 +146,7 @@ export function watchFile<T>(
       // the previous instance and try again rather than propagating an error
       // for a state that resolves itself in milliseconds.
       if (remaining <= 0) {
-        options.onError?.(error);
+        options.onError?.call(given, error);
 
         return;
       }

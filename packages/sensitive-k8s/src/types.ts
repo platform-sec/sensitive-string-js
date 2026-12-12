@@ -18,6 +18,7 @@
  * their own code what it does.
  */
 
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { GetAllOptions } from '@platform-sec/sensitive-string-secrets';
 
 /** The Secret types that have a correct classification a blanket fallback misses. */
@@ -109,7 +110,15 @@ function dockerSpec(key: string): Spec {
  * ```
  */
 export function k8sSecretTypeSpec(type: K8sSecretType): GetAllOptions {
-  const spec = SPECS[type];
+  // An own entry only, read through a copy of its own fields. The type often
+  // comes from the Secret itself, so a name only `Object.prototype` has must
+  // not find a spec there, and a spec that leaves `fields` or `rules` out
+  // must not pick up a map or a rule that declares a key plain.
+  const spec = Object.hasOwn(SPECS, type) ? ownOptions(SPECS[type]) : undefined;
+
+  if (spec === undefined) {
+    throw new TypeError(`'${String(type)}' is not a Kubernetes Secret type this package knows.`);
+  }
 
   return {
     ...(spec.fields === undefined ? {} : { fields: { ...spec.fields } }),

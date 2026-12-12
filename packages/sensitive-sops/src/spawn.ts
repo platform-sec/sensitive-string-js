@@ -10,7 +10,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { createChildContext } from '@platform-sec/sensitive-string-core';
+import { createChildContext, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitiveString } from '@platform-sec/sensitive-string-core';
 import { SecretError } from '@platform-sec/sensitive-string-secrets';
 
@@ -75,7 +75,11 @@ export interface RunOptions {
  * it trades a short-lived memory exposure for a filesystem artifact that
  * survives a crash.
  */
-export function childEnv(options: RunOptions): NodeJS.ProcessEnv {
+export function childEnv(input: RunOptions): NodeJS.ProcessEnv {
+  // Own fields only. An inherited `env` would set the child's `PATH`, which
+  // decides the program `spawn` runs, and an inherited `ageKey` would be
+  // revealed into the child's environment.
+  const options = ownOptions(input);
   const base: NodeJS.ProcessEnv = { ...process.env, ...options.env };
 
   if (options.ageKey === undefined) {
@@ -103,7 +107,12 @@ export function decryptContext(): RevealContext {
  * document that this package cannot clear. It is the largest uncollectable copy
  * in this row and the README says so.
  */
-export function run(options: RunOptions): Promise<SpawnResult> {
+export function run(input: RunOptions): Promise<SpawnResult> {
+  // Own fields only, for the reasons `childEnv` gives. The version check
+  // builds its options without `env` or `ageKey`, so those two are the
+  // fields a polluted prototype would otherwise answer.
+  const options = ownOptions(input);
+
   return new Promise<SpawnResult>((resolve, reject) => {
     const child = spawn(options.binary, [...options.args], {
       shell: false,

@@ -1,4 +1,8 @@
-import { SensitiveString, createChildContext } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  createChildContext,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 import {
   BaseSecretSource,
@@ -118,8 +122,14 @@ export class VaultSecretSource extends BaseSecretSource {
   readonly #onAuthError: ((error: unknown) => void) | undefined;
   #renewalTimer: NodeJS.Timeout | undefined;
 
-  constructor(options: VaultSecretSourceOptions) {
-    super(options);
+  constructor(input: VaultSecretSourceOptions) {
+    super(input);
+
+    // Own fields only. A left-out `endpoint` would send the token to a host
+    // from `Object.prototype`, a left-out `namespace` or `mounts` would read
+    // another secret than the one named, and a left-out `tokenRenewal` would
+    // start renewing the token on an interval nobody chose.
+    const options = ownOptions(input);
 
     this.flavor = options.flavor ?? 'vault';
     this.sourceName = this.flavor;
@@ -145,12 +155,19 @@ export class VaultSecretSource extends BaseSecretSource {
       });
     this.#token = options.token;
     this.#namespace = options.namespace;
-    this.#mounts = new Map((options.mounts ?? []).map((mount) => [mount.path, mount.kv]));
+    this.#mounts = new Map(
+      (options.mounts ?? []).map((given): [string, KvVersion] => {
+        const mount = ownOptions(given);
+
+        return [mount.path, mount.kv];
+      })
+    );
     this.#defaultKv = options.defaultKv ?? 2;
     this.#onAuthError = options.onAuthError;
 
     if (options.tokenRenewal !== undefined) {
-      this.startTokenRenewal(options.tokenRenewal.intervalMs, options.tokenRenewal.incrementMs);
+      const renewal = ownOptions(options.tokenRenewal);
+      this.startTokenRenewal(renewal.intervalMs, renewal.incrementMs);
     }
   }
 

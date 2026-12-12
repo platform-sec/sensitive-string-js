@@ -3,6 +3,7 @@ import type {
   DescribeSecretCommandOutput,
   GetSecretValueCommandOutput,
 } from '@aws-sdk/client-secrets-manager';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { BaseSecretSource } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
@@ -90,8 +91,12 @@ export class AwsSecretSource extends BaseSecretSource {
   readonly #binaryEncoding: BinaryEncoding;
   readonly #versionIs: VersionSlot;
 
-  constructor(options: AwsSecretSourceOptions) {
-    super(options);
+  constructor(input: AwsSecretSourceOptions) {
+    super(input);
+
+    // Own fields only, so an option the caller left out takes its default
+    // rather than a value a polluting merge wrote to `Object.prototype`.
+    const options = ownOptions(input);
 
     if (options.client === undefined || typeof options.client.send !== 'function') {
       throw new TypeError(

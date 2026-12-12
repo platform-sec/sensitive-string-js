@@ -5,6 +5,7 @@ import {
   createChildContext,
   hasPolicy,
   isSensitiveValueReference,
+  ownOptions,
   referenceFormatVersion,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -344,8 +345,11 @@ function refuse(reason: ReferenceRefusal, message: string, path: string, version
  */
 export function toReference(
   record: Referenceable,
-  options: ToReferenceOptions
+  input: ToReferenceOptions
 ): SensitiveValueReference {
+  // Own fields only: an inherited `store` would mint for a store the caller
+  // never named, and an inherited `pinVersion: false` would drop the pin.
+  const options = ownOptions(input);
   const ref = requireRef(record);
   const store = requireStore(options.store);
   const version = pinnedVersion(ref, options.pinVersion);
@@ -436,7 +440,10 @@ function pinnedVersion(
  *   fails at construction and names what is wrong, instead of refusing every
  *   reference at run time for a reason nobody can see.
  */
-export function createReferenceResolver(options: ReferenceResolverOptions): ReferenceResolver {
+export function createReferenceResolver(input: ReferenceResolverOptions): ReferenceResolver {
+  // Own fields only. The allowlist is required, and one the caller left out
+  // must be refused rather than read from `Object.prototype`.
+  const options = ownOptions(input);
   const store = requireStore(options.store);
   const source = options.source;
   const allow = checkAllowList(options.allow);
@@ -464,7 +471,7 @@ export function createReferenceResolver(options: ReferenceResolverOptions): Refe
       // reference is examined. A receiver that forgot its context has a
       // mistake of its own, and reporting that as a fault in what arrived
       // would point whoever reads the log at the wrong party.
-      const context = requireContext(resolveOptions);
+      const context = requireContext(ownOptions(resolveOptions));
 
       const ref = checkedReference(reference, store);
       const entries = matchingEntries(ref, allow);
@@ -748,12 +755,20 @@ function checkAllowList(allow: readonly ReferenceAllowEntry[]): readonly Referen
     );
   }
 
-  allow.forEach((entry, index) => {
-    const where = `allow[${String(index)}]`;
-
+  // Each entry is read through a copy of its own fields. An entry that left
+  // out `path` or `klass` is malformed and refused below, and an inherited
+  // `path: '*'` or `klass: 'sensitive'` would instead complete it into a
+  // wider scope or a looser class than anything the operator wrote.
+  const entries = allow.map((entry, index) => {
     if (entry === null || typeof entry !== 'object') {
-      throw new TypeError(`${where} is not an allowlist entry.`);
+      throw new TypeError(`allow[${String(index)}] is not an allowlist entry.`);
     }
+
+    return ownOptions(entry);
+  });
+
+  entries.forEach((entry, index) => {
+    const where = `allow[${String(index)}]`;
 
     checkPattern(entry.path, where);
 
@@ -803,7 +818,7 @@ function checkAllowList(allow: readonly ReferenceAllowEntry[]): readonly Referen
   // array alone keeps the caller's entry objects, and an allowlist a caller can
   // still edit through a reference it kept is not an allowlist the resolver
   // owns: `entries[0].path = '*'` would widen a live one.
-  return allow.map((entry) =>
+  return entries.map((entry) =>
     Object.freeze({
       path: entry.path,
       ...(entry.klass === undefined ? {} : { klass: entry.klass }),

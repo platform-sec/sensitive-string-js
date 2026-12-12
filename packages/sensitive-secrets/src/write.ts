@@ -2,6 +2,7 @@ import {
   SensitiveString,
   containsRedactionMarker,
   isSensitiveStringValue,
+  ownOptions,
 } from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
@@ -131,8 +132,12 @@ export async function put(
   source: WritableSecretSource,
   ref: SecretRef | string,
   value: AnySensitive | string,
-  options: PutOptions
+  input: PutOptions
 ): Promise<ResolvedSecretRef> {
+  // Own fields only. An inherited `context` would pass the context check for
+  // a caller who gave none, and an inherited `verifyReadBack: false` would
+  // skip the verification.
+  const options = ownOptions(input);
   const normalized = normalizeRef(ref);
   const context = requireContext(options, normalized);
   const raw = outgoing(value, context);
@@ -216,8 +221,10 @@ export async function putJson(
   source: WritableSecretSource,
   ref: SecretRef | string,
   fields: Readonly<Record<string, AnySensitive | string>>,
-  options: PutOptions
+  input: PutOptions
 ): Promise<ResolvedSecretRef> {
+  // Own fields only, for the reasons `put()` gives.
+  const options = ownOptions(input);
   const normalized = normalizeRef(ref);
   const context = requireContext(options, normalized);
 

@@ -27,7 +27,7 @@
 
 import { guardDecode, parsePayload } from '@platform-sec/sensitive-string-secrets';
 import type { ResolvedSecretRef } from '@platform-sec/sensitive-string-secrets';
-import { compileClassification } from '@platform-sec/sensitive-string-core';
+import { compileClassification, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { ClassificationSpec, FieldClass } from '@platform-sec/sensitive-string-core';
 
 /** The marker SOPS leaves in place of an encrypted scalar. */
@@ -189,15 +189,20 @@ const ORDER: Readonly<Record<FieldClass, number>> = { plain: 0, sensitive: 1, cr
  */
 export function deriveSpec(
   document: Readonly<Record<string, unknown>>,
-  options: DeriveOptions = {}
+  input: DeriveOptions = {}
 ): ClassificationSpec {
+  // Own fields only. An inherited `encryptedAs`, `rules` or `allowDemotion`
+  // would classify a value SOPS encrypted as plain.
+  const options = ownOptions(input);
   const encryptedAs = options.encryptedAs ?? 'credential';
   const fields: Record<string, FieldClass> = {};
   // Through core's compiler, which strips `g` and `y`. A caller's pattern is
   // reused across every key of the document, and a stateful one answers `true`
   // then `false` for the same key.
+  // A null-prototype spec, because core reads `rules` off the spec it is
+  // handed, and an empty literal would hand it a rule from `Object.prototype`.
   const compiled = compileClassification(
-    options.rules === undefined ? {} : { rules: options.rules }
+    ownOptions(options.rules === undefined ? {} : { rules: options.rules })
   );
 
   for (const [path, encrypted] of encryptedPaths(document)) {

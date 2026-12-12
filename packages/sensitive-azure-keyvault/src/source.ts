@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { BaseSecretSource } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
@@ -80,8 +81,13 @@ export class AzureSecretSource extends BaseSecretSource {
   readonly #honorExpiresOn: boolean;
   readonly #honorNotBefore: boolean;
 
-  constructor(options: AzureSecretSourceOptions) {
-    super(options);
+  constructor(input: AzureSecretSourceOptions) {
+    super(input);
+
+    // Own fields only. An inherited `honorExpiresOn: false` would drop the
+    // deadline Key Vault set, and an inherited `honorNotBefore: false` would
+    // hand out a secret that is not valid yet.
+    const options = ownOptions(input);
 
     if (options.client === undefined || typeof options.client.getSecret !== 'function') {
       throw new TypeError(

@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import {
   BaseSecretSource,
   SecretPayloadError,
@@ -109,8 +110,14 @@ export class K8sSecretSource extends BaseSecretSource {
   readonly #readTokenExpiry: boolean;
   readonly #expandDockerConfigJson: boolean;
 
-  constructor(options: K8sSecretSourceOptions) {
-    super(options);
+  constructor(input: K8sSecretSourceOptions) {
+    super(input);
+
+    // Own fields only. An inherited `namespace` would complete a bare name into
+    // a Secret in a namespace the caller never named, and an inherited
+    // `expandDockerConfigJson` would turn one declared field into keys the
+    // caller's classification never described.
+    const options = ownOptions(input);
 
     if (options.api === undefined || typeof options.api.readNamespacedSecret !== 'function') {
       throw new TypeError(

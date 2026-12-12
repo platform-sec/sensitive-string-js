@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 /**
  * The transport.
  *
@@ -93,14 +95,22 @@ function serverErrors(body: unknown): string[] {
  * not JSON produces a failure that names the status and not the content, since
  * a decoder that fails on content puts content in its error.
  */
-export function fetchTransport(options: FetchTransportOptions): VaultTransport {
+export function fetchTransport(input: FetchTransportOptions): VaultTransport {
+  // Own fields only, so an `endpoint` the caller left out is refused rather
+  // than read from `Object.prototype` and sent the token, and a left-out
+  // `includeServerErrors` keeps its default.
+  const options = ownOptions(input);
   const base = options.endpoint.replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const includeServerErrors = options.includeServerErrors ?? true;
 
   return {
-    async request(request: VaultRequest): Promise<VaultResponse> {
+    async request(given: VaultRequest): Promise<VaultResponse> {
+      // The request's own fields only. A read with no version leaves `query`
+      // out, and one read from `Object.prototype` would pin every such read to
+      // a version nobody asked for. The body is sent as it was given.
+      const request = ownOptions(given);
       const url = new URL(`${base}/v1/${request.path.replace(/^\/+/, '')}`);
 
       for (const [key, value] of Object.entries(request.query ?? {})) {

@@ -1,4 +1,8 @@
-import { SensitiveString, isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  isSensitiveStringValue,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
@@ -56,11 +60,17 @@ function leaves(payload: Readonly<Record<string, unknown>>, prefix = ''): Leaf[]
 
 /** A provider lifetime in the terms core's constructor takes. */
 export function lifetimeOptions(
-  lifetime: SecretLifetime | undefined
+  given: SecretLifetime | undefined
 ): SensitiveStringOptions | undefined {
-  if (lifetime === undefined) {
+  if (given === undefined) {
     return undefined;
   }
+
+  // A provider builds a lifetime as `{ ttl }` and leaves the renewal fields
+  // out. Read from the object itself, an `allowRenewal` on `Object.prototype`
+  // would be copied below as an own field, which core then honours: every
+  // credential with a lease would become renewable.
+  const lifetime = ownOptions(given);
 
   const options: SensitiveStringOptions = {};
 
@@ -158,8 +168,8 @@ function assertDistinctPaths(found: readonly Leaf[], ref: ResolvedSecretRef): vo
  * until collection. JavaScript still has no primitive that would let this
  * function do better than that one.
  */
-export function materialize(options: MaterializeOptions): Materialized {
-  const { payload, ref, spec, label, lifetime, declared = [] } = options;
+export function materialize(input: MaterializeOptions): Materialized {
+  const { payload, ref, spec, label, lifetime, declared = [] } = ownOptions(input);
 
   const found = leaves(payload);
   assertDistinctPaths(found, ref);

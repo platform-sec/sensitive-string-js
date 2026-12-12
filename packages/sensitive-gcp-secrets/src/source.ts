@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { BaseSecretSource } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
@@ -97,8 +98,12 @@ export class GcpSecretSource extends BaseSecretSource {
   readonly #readExpiry: boolean;
   readonly #requireChecksum: boolean;
 
-  constructor(options: GcpSecretSourceOptions) {
-    super(options);
+  constructor(input: GcpSecretSourceOptions) {
+    super(input);
+
+    // Own fields only. An inherited `project` would complete a short name
+    // into a secret in a project the caller never named.
+    const options = ownOptions(input);
 
     if (options.client === undefined || typeof options.client.accessSecretVersion !== 'function') {
       throw new TypeError(

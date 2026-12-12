@@ -1,4 +1,4 @@
-import { compileClassification } from '@platform-sec/sensitive-string-core';
+import { compileClassification, ownOptions } from '@platform-sec/sensitive-string-core';
 import type {
   ClassificationSpec,
   CompiledClassification,
@@ -26,14 +26,20 @@ import type { GetAllOptions, GetJsonOptions, FieldMap } from './types.js';
 export const DECLARED_FALLBACK: FieldClass = 'credential';
 
 /** The spec for a `getJson` call. */
-export function jsonSpec<F extends FieldMap>(options: GetJsonOptions<F>): CompiledClassification {
+export function jsonSpec<F extends FieldMap>(input: GetJsonOptions<F>): CompiledClassification {
+  // Own fields only. An inherited `fallback: 'plain'` or a catch-all rule
+  // would leave every field the caller did not declare unwrapped.
+  const options = ownOptions(input);
   const spec: ClassificationSpec = {
     fields: options.fields,
     ...(options.rules === undefined ? {} : { rules: options.rules }),
     fallback: options.fallback ?? DECLARED_FALLBACK,
   };
 
-  return compileClassification(spec);
+  // Compiled from a null-prototype copy, because core reads `rules` and
+  // `fields` off the spec it is handed, and a literal that leaves `rules` out
+  // would hand it a catch-all rule from `Object.prototype`.
+  return compileClassification(ownOptions(spec));
 }
 
 /**
@@ -46,7 +52,12 @@ export function jsonSpec<F extends FieldMap>(options: GetJsonOptions<F>): Compil
  * secret by construction. Requiring the option is the one place in this design
  * where no default is better than either default.
  */
-export function allSpec(options: GetAllOptions): CompiledClassification {
+export function allSpec(input: GetAllOptions): CompiledClassification {
+  // Own fields only, so a fallback the caller left out is refused below
+  // rather than read from `Object.prototype`, and an inherited `fields` map
+  // cannot declare a key plain.
+  const options = ownOptions(input);
+
   if (options.fallback === undefined) {
     throw new Error(
       'getAll requires an explicit fallback. Use `plain` for a store that mixes ' +
@@ -60,5 +71,7 @@ export function allSpec(options: GetAllOptions): CompiledClassification {
     fallback: options.fallback,
   };
 
-  return compileClassification(spec);
+  // A null-prototype copy, for the reason `jsonSpec` gives: a spec with no
+  // `fields` would otherwise compile an inherited map that declares keys plain.
+  return compileClassification(ownOptions(spec));
 }

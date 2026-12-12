@@ -1,6 +1,6 @@
 import { access, readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { ClassificationSpec } from '@platform-sec/sensitive-string-core';
 import {
   BaseSecretSource,
@@ -103,8 +103,13 @@ export class SopsSecretSource extends BaseSecretSource {
   readonly #env: Readonly<Record<string, string>> | undefined;
   readonly #checked: Promise<string>;
 
-  constructor(options: SopsSecretSourceOptions = {}) {
-    super(options);
+  constructor(input: SopsSecretSourceOptions = {}) {
+    super(input);
+
+    // Own fields only. An inherited `binary` would spawn another program and
+    // hand it the age key, an inherited `env` would do the same through its
+    // `PATH`, and an inherited `derive` would loosen the derived classes.
+    const options = ownOptions(input);
 
     this.#binary = options.binary ?? 'sops';
     this.#ageKey = options.ageKey;
@@ -213,10 +218,15 @@ export class SopsSecretSource extends BaseSecretSource {
    */
   async getDerived(
     ref: SecretRef | string,
-    options: Partial<GetAllOptions> = {}
+    input: Partial<GetAllOptions> = {}
   ): Promise<MultiSecretRecord> {
+    // Own fields only: an inherited `fallback` or `fields` would be merged
+    // over the derived spec and leave encrypted keys unwrapped.
+    const options = ownOptions(input);
     const normalized = typeof ref === 'string' ? { path: ref } : ref;
-    const spec = await this.deriveFor(normalized.path);
+    // The derived spec leaves `rules` out, so it is read through a copy too:
+    // an inherited `rules` would otherwise be passed on as the caller's own.
+    const spec = ownOptions(await this.deriveFor(normalized.path));
 
     return await this.getAll(normalized, {
       ...options,

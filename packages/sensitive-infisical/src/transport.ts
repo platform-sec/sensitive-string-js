@@ -1,3 +1,5 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 /**
  * The transport.
  *
@@ -90,7 +92,11 @@ function serverErrors(body: unknown): string[] {
  * on content puts content in its error, and the body of a secrets API response
  * is the last thing to put in a message that reaches a tracker.
  */
-export function fetchTransport(options: FetchTransportOptions = {}): InfisicalTransport {
+export function fetchTransport(input: FetchTransportOptions = {}): InfisicalTransport {
+  // Own fields only, so an `endpoint` the caller left out is the default host
+  // rather than one read from `Object.prototype` and sent the token, and a
+  // left-out `includeServerErrors` keeps its default.
+  const options = ownOptions(input);
   const base = (options.endpoint ?? DEFAULT_ENDPOINT).replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

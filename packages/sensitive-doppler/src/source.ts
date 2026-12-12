@@ -1,4 +1,8 @@
-import { SensitiveString, createChildContext } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  createChildContext,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 import { BaseSecretSource, SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
 import type {
@@ -74,8 +78,13 @@ export class DopplerSecretSource extends BaseSecretSource {
   readonly #token: SensitiveString<'credential'>;
   readonly #project: string | undefined;
 
-  constructor(options: DopplerSecretSourceOptions) {
-    super(options);
+  constructor(input: DopplerSecretSourceOptions) {
+    super(input);
+
+    // Own fields only. An `endpoint` the caller left out would otherwise be
+    // read from `Object.prototype` and handed to the transport as if the
+    // caller had set it, and the token would go to that host.
+    const options = ownOptions(input);
 
     if (!(options.token instanceof SensitiveString)) {
       throw new TypeError(

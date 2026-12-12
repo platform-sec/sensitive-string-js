@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass, SensitiveString } from '@platform-sec/sensitive-string-core';
 
 import type { CacheOptions, SecretRef } from './types.js';
@@ -55,7 +56,11 @@ export class SecretCache {
   readonly #ttl: number;
   readonly #staleOnError: boolean;
 
-  constructor(options: CacheOptions = {}) {
+  constructor(input: CacheOptions = {}) {
+    // Own fields only: an inherited `staleOnError` would serve a value the
+    // provider can no longer confirm, and an inherited `ttl` would serve one
+    // long after a rotation.
+    const options = ownOptions(input);
     this.#ttl = options.ttl ?? DEFAULT_TTL;
     this.#staleOnError = options.staleOnError ?? false;
   }

@@ -16,7 +16,11 @@
  * an application using only the SOPS path never loads it.
  */
 
-import { SensitiveString, createChildContext } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  createChildContext,
+  ownOptions,
+} from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
 
@@ -74,8 +78,11 @@ export interface DecryptAgeOptions<C extends SensitivityClass = 'credential'> {
  */
 export async function decryptAge<C extends SensitivityClass = 'credential'>(
   ciphertext: Uint8Array | string,
-  options: DecryptAgeOptions<C>
+  input: DecryptAgeOptions<C>
 ): Promise<SensitiveString<C>> {
+  // Own fields only, so an inherited `klass` cannot downgrade the value and an
+  // inherited `label` cannot rename it.
+  const options = ownOptions(input);
   const label = options.label ?? 'age';
   const klass = (options.klass ?? 'credential') as C;
 
