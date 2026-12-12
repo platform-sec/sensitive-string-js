@@ -1,7 +1,7 @@
 import type {
   SensitivityClass,
   SensitivityPolicy,
-  SensitiveOptions,
+  ClassOptions,
   SensitiveStringOptions,
   SerializedSensitiveString,
   RevealContext,
@@ -637,15 +637,18 @@ export let sealedOf: (value: Sensitive<SensitivityClass>) => boolean;
 
 /**
  * Refuse an option only `SensitiveString` reads, naming the guard that asks for
- * the same thing. Read by `for...in`, as the facade reads them by property, so
- * an inherited option is refused too; an option set to `undefined` is absent,
- * as it is to the facade.
+ * the same thing.
+ *
+ * Each name is read by property access, as the facade's reader reads it, so an
+ * option is refused however the object holds it: own or inherited, enumerable
+ * or not, a getter, or a Proxy that lists no keys. Enumerating the object
+ * instead dropped all but the first two without a word, and a dropped option
+ * is a dropped constraint. An option set to `undefined` is absent, as it is to
+ * the facade.
  */
 function refuseFacadeOptions(options: SensitiveStringOptions): void {
-  for (const name in options) {
-    const guard = FACADE_OPTIONS.get(name);
-
-    if (guard !== undefined && (options as Record<string, unknown>)[name] !== undefined) {
+  for (const [name, guard] of FACADE_OPTIONS) {
+    if ((options as Record<string, unknown>)[name] !== undefined) {
       throw new TypeError(
         `Sensitive: the '${name}' option is SensitiveString's, and this class does not read ` +
           `it; give the value guards: [${guard}] instead`
@@ -839,7 +842,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @throws RangeError If `label` is longer than {@link MAX_LABEL_LENGTH} characters.
    * @throws RangeError If `ttl` is negative, `expiresAt` is an invalid Date, a reveal limit is out of range, or a restriction list is empty or holds a pattern that is neither a literal name nor a prefix.
    */
-  constructor(value: string, klass: C, label?: string, options?: SensitiveOptions) {
+  constructor(value: string, klass: C, label?: string, options?: ClassOptions) {
     // Anything but a string would still redact, and then fail far from here:
     // a number breaks `equals()` inside Buffer.from, and an instance wrapped
     // again reveals the inner instance instead of its value. Refusing at
@@ -2333,7 +2336,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     bytes: Buffer,
     klass: C,
     label?: string,
-    options?: SensitiveOptions
+    options?: ClassOptions
   ): Sensitive<C> {
     if (!Buffer.isBuffer(bytes)) {
       throw new TypeError(`fromBuffer expects a Buffer; received ${describeNonString(bytes)}`);
@@ -2404,7 +2407,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     value: string | null | undefined,
     klass: C,
     label?: string,
-    options?: SensitiveOptions
+    options?: ClassOptions
   ): Sensitive<C> | null {
     if (value == null || value === '') {
       return null;

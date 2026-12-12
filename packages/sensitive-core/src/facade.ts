@@ -50,6 +50,7 @@ import type {
   MaskOptions,
   RenewalOptions,
   RevealContext,
+  ClassOptions,
   SensitiveStringOptions,
   SensitivityClass,
   SerializedSensitiveString,
@@ -126,10 +127,13 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * any other class refuses; see `SensitiveStringOptions`.
    *
    * Declared here rather than inherited so its type admits those options: the
-   * base's admits only `guards` and `sealed`. It adds nothing at runtime.
+   * base's admits only `guards` and `sealed`, and types the rest out. At
+   * runtime it gives the class its `length` of 4, which an inherited
+   * constructor would not.
    */
   constructor(value: string, klass: C, label?: string, options?: SensitiveStringOptions) {
-    super(value, klass, label, options);
+    // The base's type refuses these options; the facade's binding reads them.
+    super(value, klass, label, options as ClassOptions);
   }
 
   /**
@@ -384,7 +388,7 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
     label?: string,
     options?: SensitiveStringOptions
   ): SensitiveString<C> {
-    return super.fromBuffer<C>(bytes, klass, label, options) as SensitiveString<C>;
+    return super.fromBuffer<C>(bytes, klass, label, options as ClassOptions) as SensitiveString<C>;
   }
 
   static override fromOptional<C extends SensitivityClass>(
@@ -393,7 +397,12 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
     label?: string,
     options?: SensitiveStringOptions
   ): SensitiveString<C> | null {
-    return super.fromOptional<C>(value, klass, label, options) as SensitiveString<C> | null;
+    return super.fromOptional<C>(
+      value,
+      klass,
+      label,
+      options as ClassOptions
+    ) as SensitiveString<C> | null;
   }
 
   /**

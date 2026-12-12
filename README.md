@@ -2700,8 +2700,11 @@ lite's require it, since lite has no ambient context.
 A class's constructor takes `SensitiveOptions`: `guards` and `sealed`. The options that build a
 guard for you (`ttl`, `maxReveals`, `restrictions` and the rest of `SensitiveStringOptions`) are
 `SensitiveString`'s, and a class from `createSensitive()` takes them only when given
-`options: sensitiveStringOptions`, which its type then admits too. Any other class refuses them at
-runtime, naming the guard to give instead, and its type refuses them at compile time.
+`options: sensitiveStringOptions`, which its type then admits too, on the constructor,
+`fromBuffer()` and `fromOptional()`. Any other class refuses them at runtime, naming the guard to
+give instead, however the options object holds them (a getter, an inherited or hidden property, a
+Proxy), and its type (`ClassOptions`) refuses them at compile time, from a variable typed
+`SensitiveStringOptions` as well as from a literal.
 
 `createSensitive()` makes a class whose values read a fixed set of policies instead of the
 registry. The policies are copied and frozen when the class is made, so neither the object the

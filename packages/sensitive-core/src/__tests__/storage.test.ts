@@ -18,7 +18,11 @@ import {
   type SensitiveStringOptions,
   type SensitivityClass,
 } from '../index.js';
-import { createSensitive, type ValueStorage } from '@platform-sec/sensitive-string-lite';
+import {
+  createSensitive,
+  type ClassOptions,
+  type ValueStorage,
+} from '@platform-sec/sensitive-string-lite';
 import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
 import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
 import { isSealed } from '../../../sensitive-lite/src/sealed-storage.js';
@@ -38,7 +42,8 @@ interface Maker {
 
 function makerFor(cls: typeof Sensitive): Maker {
   return {
-    make: (value, options) => new cls(value, 'credential', 'label', options),
+    make: (value, options) =>
+      new cls(value, 'credential', 'label', options as ClassOptions | undefined),
     fromBuffer: (bytes) => cls.fromBuffer(bytes, 'credential', 'label'),
   };
 }

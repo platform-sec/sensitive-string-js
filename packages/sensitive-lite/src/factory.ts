@@ -113,13 +113,26 @@ export interface CreateSensitiveOptions<
  * them as the package's guards. Every other class's constructor takes
  * `SensitiveOptions` alone and refuses those at runtime.
  */
-export type SensitiveWithOptions = typeof Sensitive &
-  (new <C extends SensitivityClass>(
+export type SensitiveWithOptions = typeof Sensitive & {
+  new <C extends SensitivityClass = 'sensitive'>(
     value: string,
     klass: C,
     label?: string,
     options?: SensitiveStringOptions
-  ) => Sensitive<C>);
+  ): Sensitive<C>;
+  fromBuffer<C extends SensitivityClass>(
+    bytes: Buffer,
+    klass: C,
+    label?: string,
+    options?: SensitiveStringOptions
+  ): Sensitive<C>;
+  fromOptional<C extends SensitivityClass>(
+    value: string | null | undefined,
+    klass: C,
+    label?: string,
+    options?: SensitiveStringOptions
+  ): Sensitive<C> | null;
+};
 
 /**
  * Make a class of sensitive values bound to the given policies.
@@ -131,13 +144,13 @@ export type SensitiveWithOptions = typeof Sensitive &
  *   `extend` that does not return a subclass of its argument.
  * @throws Error For a `redact` that returns the value it was given.
  */
+export function createSensitive<R extends BoundClass>(
+  options: CreateSensitiveOptions<R> & { readonly extend: (base: typeof Sensitive) => R }
+): R;
 export function createSensitive(
   options: CreateSensitiveOptions & { readonly options: OptionReader; readonly extend?: undefined }
 ): SensitiveWithOptions;
 export function createSensitive(options?: CreateSensitiveOptions): typeof Sensitive;
-export function createSensitive<R extends BoundClass>(
-  options: CreateSensitiveOptions<R> & { readonly extend: (base: typeof Sensitive) => R }
-): R;
 export function createSensitive<R extends BoundClass>(
   options: CreateSensitiveOptions<R> = {}
 ): typeof Sensitive | R {

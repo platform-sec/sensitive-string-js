@@ -22,7 +22,13 @@ import {
   UnknownWireFieldError,
   UnserializableGuardError,
 } from '../index.js';
-import { bindSensitive, createSensitive, guardsOf } from '@platform-sec/sensitive-string-lite';
+import {
+  bindSensitive,
+  createSensitive,
+  guardsOf,
+  type SensitiveWithOptions,
+} from '@platform-sec/sensitive-string-lite';
+import type { SensitiveOptions as SensitiveOptionsFromRoot } from '../index.js';
 import { budgetGuard, budgetGuardKind } from '@platform-sec/sensitive-string-lite/budget';
 import { registryPolicies } from '@platform-sec/sensitive-string-lite/registry';
 import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/options';
@@ -40,7 +46,7 @@ import { LivePolicies, OptionReader } from '../../../sensitive-lite/src/class-po
 import { optionGuards } from '../../../sensitive-lite/src/option-guards.js';
 import { substring } from '../../../sensitive-lite/src/strings.js';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
-import type { SensitiveStringOptions } from '../../../sensitive-lite/src/types.js';
+import type { ClassOptions, SensitiveStringOptions } from '../../../sensitive-lite/src/types.js';
 
 const CANARY = 'LEAKED_SECRET_class_options_7Qm2';
 
@@ -115,7 +121,7 @@ describe("SensitiveString's options", () => {
         ttl: undefined,
         maxReveals: undefined,
       } as unknown as SensitiveStringOptions;
-      const value = new Cls(CANARY, 'sensitive', 'o', options);
+      const value = new Cls(CANARY, 'sensitive', 'o', options as ClassOptions);
 
       expect(value.reveal(undefined)).toBe(CANARY);
     });
@@ -124,14 +130,39 @@ describe("SensitiveString's options", () => {
       const Cls = make();
       const options = Object.create({ maxReveals: 1 }) as SensitiveStringOptions;
 
-      expect(() => new Cls(CANARY, 'sensitive', 'o', options)).toThrow(/'maxReveals'/);
+      expect(() => new Cls(CANARY, 'sensitive', 'o', options as ClassOptions)).toThrow(
+        /'maxReveals'/
+      );
+    });
+
+    it('refuses an option held as a getter, a hidden property or behind a Proxy', () => {
+      // Each would be read by the facade's reader, which reads by property, so
+      // each is a constraint a class without it must refuse rather than drop.
+      class Getter {
+        get maxReveals(): number {
+          return 0;
+        }
+      }
+      const hidden = Object.defineProperty({}, 'maxReveals', { value: 0, enumerable: false });
+      const proxied = new Proxy(
+        {},
+        { get: (_target, key) => (key === 'maxReveals' ? 0 : undefined), ownKeys: () => [] }
+      );
+
+      for (const options of [new Getter(), hidden, proxied]) {
+        const Cls = make();
+
+        expect(() => new Cls(CANARY, 'sensitive', 'o', options as unknown as ClassOptions)).toThrow(
+          /'maxReveals'/
+        );
+      }
     });
 
     it('refuses the option before it reads the guards', () => {
       const Cls = make();
       const options = { ttl: 1_000, guards: 'not a list' } as unknown as SensitiveStringOptions;
 
-      expect(() => new Cls(CANARY, 'sensitive', 'o', options)).toThrow(/'ttl'/);
+      expect(() => new Cls(CANARY, 'sensitive', 'o', options as ClassOptions)).toThrow(/'ttl'/);
     });
 
     it('takes the same constraint as a guard', () => {
@@ -353,5 +384,56 @@ describe('registryPolicies and sensitiveStringOptions', () => {
 
     expect(String(value)).toBe('[REGISTERED LATER]');
     expect(guardsOf(value).map(({ guard }) => guard.kind)).toEqual(['ttl']);
+  });
+});
+
+// Type-level pins: each line below fails `pnpm typecheck` if the type it
+// exercises regresses, which no runtime assertion would notice.
+describe('the option types', () => {
+  it('refuse SensitiveString options for a class that cannot read them, on every route', () => {
+    const Lite = createSensitive();
+    const options: SensitiveStringOptions = { maxReveals: 1 };
+
+    // @ts-expect-error a variable typed SensitiveStringOptions, not only a literal
+    expect(() => new Lite(CANARY, 'sensitive', 'l', options)).toThrow(/'maxReveals'/);
+    // @ts-expect-error fromOptional takes the class's own options
+    expect(() => Lite.fromOptional(CANARY, 'sensitive', 'l', { ttl: 1_000 })).toThrow(/'ttl'/);
+    // @ts-expect-error fromBuffer too; this class has no storage, so it refuses either way
+    expect(() => Lite.fromBuffer(Buffer.from(CANARY), 'sensitive', 'l', { ttl: 1 })).toThrow();
+  });
+
+  it('admit them for a class given the reader, on every route and in a subclass', () => {
+    const Reader = createSensitive({
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind, budgetGuardKind],
+    });
+    class Sub extends Reader {}
+
+    expect(new Sub(CANARY, 'sensitive', 'l', { ttl: 60_000 }).klass).toBe('sensitive');
+    expect(Reader.fromOptional(CANARY, 'sensitive', 'l', { maxReveals: 2 })?.klass).toBe(
+      'sensitive'
+    );
+  });
+
+  it('keep the members an extend adds', () => {
+    const Token = createSensitive({
+      extend: (base) =>
+        class Token<C extends SensitivityClass = 'credential'> extends base<C> {
+          hello(): string {
+            return 'hello';
+          }
+        },
+    });
+
+    expect(new Token(CANARY, 'credential', 't').hello()).toBe('hello');
+  });
+
+  it('leave SensitiveString as 0.6.1 declared it, length and root exports included', () => {
+    // An inherited constructor would make this 0.
+    expect(SensitiveString.length).toBe(4);
+
+    const options: SensitiveOptionsFromRoot = { guards: [] };
+    const reader: SensitiveWithOptions | undefined = undefined;
+    expect([options, reader]).toHaveLength(2);
   });
 });

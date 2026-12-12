@@ -10,9 +10,11 @@ the guard API and the errors the class raises itself, and nothing ambient; each 
 `/destination`, `/release`, `/strings`, `/regex`, `/hash`, `/mask`, `/sealing`, `/dev-mode`,
 `/hygiene`, `/redaction-observer`, `/worker`, `/wrap`, `/template` and the rest), loaded only when
 imported. It reads no ambient reveal context and no policy registry unless a class is bound to one.
-The base class's constructor takes `SensitiveOptions` (`guards` and `sealed`); a class from
+The base class's constructor, `fromBuffer()` and `fromOptional()` take `ClassOptions`:
+`SensitiveOptions` (`guards` and `sealed`) with `SensitiveString`'s own options typed out, so a
+variable typed `SensitiveStringOptions` does not compile against them either. A class from
 `createSensitive()` given `options: sensitiveStringOptions` is typed to take `SensitiveString`'s
-options as well, and `SensitiveString` declares a constructor that takes them, so its type is as it
+options as well, on all three, and `SensitiveString` declares a constructor that takes them, so its type is as it
 was in 0.6.1.
 
 `@platform-sec/sensitive-string-core` is `SensitiveString`, that class bound to the policy registry

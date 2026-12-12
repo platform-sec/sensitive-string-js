@@ -37,6 +37,8 @@ export type {
   SensitivityPolicy,
   SensitivityAdvisory,
   SensitiveOptions,
+  ClassOptions,
+  FacadeOnlyOption,
   SensitiveStringOptions,
   SerializedSensitiveString,
   MaskOptions,

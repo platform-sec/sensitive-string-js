@@ -219,6 +219,18 @@ export interface SensitiveStringOptions extends SensitiveOptions {
   releasedBy?: PromiseLike<boolean>;
 }
 
+/** The options only `SensitiveString` reads: the ones that build its built-in guards. */
+export type FacadeOnlyOption = Exclude<keyof SensitiveStringOptions, keyof SensitiveOptions>;
+
+/**
+ * What a class other than `SensitiveString` takes: {@link SensitiveOptions},
+ * with each of `SensitiveString`'s own options typed out rather than merely
+ * absent. An options object is not checked for extra properties unless it is
+ * written in place, so without this a variable typed `SensitiveStringOptions`
+ * would compile against such a class and be refused at runtime.
+ */
+export type ClassOptions = SensitiveOptions & { readonly [K in FacadeOnlyOption]?: never };
+
 /**
  * Where the process believes it is running.
  *
