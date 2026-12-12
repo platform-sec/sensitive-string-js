@@ -10,7 +10,7 @@ pnpm add @platform-sec/sensitive-string-core
 
 `SensitiveString` is built on the base class `Sensitive` from
 [`@platform-sec/sensitive-string-lite`](../sensitive-lite/README.md), which core declares as a peer
-dependency of the same version. pnpm and npm install it with core; with Yarn, add it too. The base
+dependency, released at core's version and declared as a caret range. pnpm and npm install it with core; with Yarn, add it too. The base
 class, `createSensitive()`, the guards and their kinds are imported from lite.
 
 ## Requirements

@@ -84,7 +84,7 @@ pnpm add -D @platform-sec/eslint-plugin-sensitive-string
 ```
 
 Core declares `@platform-sec/sensitive-string-lite`, the base class it is built on, as a peer
-dependency of the same version. pnpm and npm install it with core. Yarn asks for it to be added.
+dependency, released at core's version and declared as a caret range. pnpm and npm install it with core. Yarn asks for it to be added.
 
 ### Basic Usage
 
@@ -223,8 +223,9 @@ the prototype it forwards and then throws from the built-in itself:
 from every method, the `toJSON()` a serializer calls later included, and the
 brand check on the private field refuses the proxy as `toString()`'s receiver.
 Each becomes `UNREADABLE` rather than an exception, and an `Error` whose
-`message` is a getter that throws keeps its `name` and `stack` with the message
-read as absent.
+`message` is a getter that throws keeps its `name`, with the message read as absent. Its `stack`
+is kept only if something read it before the getter was installed, because V8 formats the stack
+from the message on first read.
 
 A `toJSON()` that reveals is refused. The walk runs an object's own `toJSON()`
 to learn its JSON form, and could not tell a plain string that was always
@@ -294,7 +295,7 @@ call, or the ambient one when the call passed none, which is the same context th
 no ambient context, so for its values it is always the one passed. It is not always the context the hook was installed on.
 An integration that nests a child context to tag a reveal with a table, a column or an argument path
 is audited under the child, so those tags arrive here rather than through `getCurrentRevealContext()`,
-which reports where the caller stood. It carries `name`, `reason` and `tags` and no `auditReveal`,
+which reports where the caller stood. Its type carries `name`, `reason` and `tags` and no `auditReveal`,
 and it is the live context object rather than a copy, so a sink copies out what it means to keep
 instead of writing to `tags`.
 
@@ -319,11 +320,11 @@ instead of writing to `tags`.
 
 | Limitation | Reason | Mitigation |
 |------------|--------|------------|
-| Memory dumps | JavaScript cannot overwrite a string's backing store, so an unsealed value's plaintext outlives the instance | Seal a long-lived credential (`{ sealed: true }` or `SensitiveString.fromBuffer()`): `clear()` erases it, and `revealBytes()` and `equals()` leave no copy. Each string-returning `reveal()` of a sealed value still leaves one copy that GC never removes |
+| Memory dumps | JavaScript cannot overwrite a string's backing store, so an unsealed value's plaintext outlives the instance | Seal a long-lived credential (`{ sealed: true }` or `SensitiveString.fromBuffer()`): `clear()` erases it, `equals()` leaves no copy, and `revealBytes()` leaves only the buffer it returns, which the caller can zero. Each string-returning `reveal()` of a sealed value still leaves one copy that GC collects from the heap but nothing overwrites in process memory |
 | Malicious code | Attacker with code execution can extract values | This is defense-in-depth, not a security boundary |
 | Spoofing the environment | `setEnvironmentInfo()` is process-global and any code can call it before the lock | `lockEnvironmentInfo()` early in startup, from a source you trust; the restriction guards a config mistake, not a caller who wants the value |
 | Worker threads and child processes | `AsyncLocalStorage` is per isolate, and `structuredClone` strips an instance to `{ klass, label }` | [`toWorkerPayload` / `fromWorkerPayload`](#worker-threads-and-child-processes) carry the values and the context explicitly |
-| Revocation across a boundary | A value that crosses `serialize()` or a worker handoff leaves the reach of the sender's `revoke()`, the process-global lists and its `revocationRegistry`, and a receiver cannot bind a registry to a rebuilt value | Revoke by label in the receiving worker as well: its own label list is the one source that still reaches the copy |
+| Revocation across a boundary | A value that crosses `serialize()` or a worker handoff leaves the reach of the sender's `revoke()`, the process-global lists and its `revocationRegistry`, and a receiver cannot bind a registry to a rebuilt value | Revoke by label in the receiving worker as well: its own label and pattern lists still reach the copy |
 | V8 heap persistence | Raw values may persist until GC, and a derived value can [retain the original](#derived-values-can-retain-the-original) | Consider WASM-based secure memory for highest sensitivity |
 
 ### Derived values can retain the original
@@ -354,13 +355,14 @@ four-character prefix is a copy; a forty-character one pins 32 MB.
 `mask()` is unaffected at any width because `applyMask` builds its output from a
 character array rather than from a range of the source, so the rendering is
 always a fresh string. `substring()`, `slice()` and `trim()` pass through
-`#transform` to the native string methods and inherit whatever V8 chooses.
+the library's internal `transform()` helper to the native string methods and inherit whatever V8
+chooses.
 `map()` follows its callback: a function that slices shares, one that rebuilds
 does not.
 
 Deriving a `SensitiveString` rather than a raw string changes nothing here. The
 sharing is a property of the underlying string, and `#derived` adopts only the
-state arrays of its sources, so the parent instance itself is not retained.
+state objects of its sources, so the parent instance itself is not retained.
 
 Concatenation is the other non-copying representation, a **ConsString** holding
 both operands, but it is not a surprise in the same way: the result of
@@ -822,8 +824,9 @@ sensitiveTemplate({ klass: 'sensitive' })`key=${apiKey}`;
 Only strings, numbers, booleans, and `SensitiveString` values may be interpolated. Everything else
 throws a `TypeError` naming the index and the runtime type, never the value, and the check runs
 before any value is revealed. Coercing an arbitrary object would embed `[object Object]` in a
-credential or hand the template an attacker-controlled `toString()`; the same rule rejects an
-instance from a duplicate copy of the package, which `instanceof` cannot recognize.
+credential or hand the template an attacker-controlled `toString()`. A value from another copy of
+the package is refused with `ForeignCopyError`, and a second copy at another path refuses to load
+at all, with `DuplicateCopyError`.
 
 The whole result is one protected value, plain parts included, so it redacts as a unit. That makes
 it the wrong tool for a log line:
@@ -1077,7 +1080,7 @@ revokeByPattern(/^session:/, 'User logged out');
 ```
 
 Both lists are process-global and both reach values constructed before or after the revocation.
-They reach `SensitiveString` and any class from `createSensitive()` given them as `revocations:
+They reach `SensitiveString` and any class from `createSensitive()` or `bindSensitive()` given them as `revocations:
 processRevocations`, and no other class: a class whose lists should be its own is given `new
 Revocations()`, which has the same `revokeByLabel()`, `revokeByPattern()`, `prune()` and `count()`
 as methods (see [Bound Policies](#bound-policies)). A
@@ -1372,7 +1375,7 @@ try {
   registryPassword.reveal(ctx);
 } catch (error) {
   if (error instanceof DestinationRestrictedError) {
-    error.restriction;   // 'host' or 'sink'
+    error.restriction;   // 'host', 'sink', 'proxy' or 'principal'
     error.currentValue;  // what the context stated, or undefined when it stated nothing
     error.allowedValues; // ['registry-1.docker.io']
     error.label;         // 'registry'
@@ -1462,8 +1465,9 @@ The rules a guard runs under:
   `revocations` option: `SensitiveString` has `processRevocations`, the lists `revokeByLabel()` and
   `revokeByPattern()` write, and a class from `createSensitive()` has only the lists it was given,
   `processRevocations` or a `new Revocations()` of its own, which needs `revocationKind`. A class
-  given none is revoked by `revoke()`, a registry and a payload marked revoked, never by a label,
-  and a class without the kind by none of these. A class from
+  given none is revoked by `revoke()`, a registry and a payload marked revoked, never by a label.
+  A class without the kind is revoked only through a `revocationGuard(registry)` given to the value,
+  by that registry and by `revoke()`. A class from
   `createSensitive()` takes these constraints as specs, from `ttlGuard(options)`,
   `budgetGuard(limits)`, `revocationGuard(registry)`, `environmentGuard(restrictions)`,
   `destinationGuard(binding)` and `releaseGuard(promise)`, in `guards`. Each guard and its kind come
@@ -1480,8 +1484,10 @@ The rules a guard runs under:
   The members that read these (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`,
   `expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`, `renew()`,
   `revealsRemaining`, `isExhausted()`) are on `SensitiveString` only; such a class reads a budget
-  through `revealsRemaining(value)` and `isExhausted(value)` and renews a deadline through
-  `renewGuard(value, guard, { additionalTtl, options })`.
+  through `revealsRemaining(value)` and `isExhausted(value)` and the rest through the function
+  forms from the same subpaths, such as `isExpired(value)` and `revoke(value, reason, ctx)`. It
+  renews a deadline through `renew(value, additionalTtl, options, ctx)` or
+  `renewGuard(value, guard, { additionalTtl, options }, ctx)`.
 - **`check(access, ctx, label)` runs for every access** and refuses by throwing, preferably a
   `GuardRefusal`, whose `slot` lets a caller branch without naming the class. `access` is
   `'expose'`, `'compare'` for `equals()`, or `'renew'`, and the guard decides what each means to it.
@@ -1494,14 +1500,14 @@ The rules a guard runs under:
   the create function returned, bound to the object they came from, so a guard may be a class
   instance that keeps its state in fields, and replacing a method on that object later changes
   nothing.
-- **A guard crosses the wire only through its kind.** A `SensitiveString` with guards refuses
+- **A guard crosses the wire only through its kind.** A `SensitiveString` with a guard of your own refuses
   `serialize()` and the worker handoff, with `UnserializableGuardError` and
   `UnshareableConstraintError`, because one that vanished on the wire would leave the receiver
   holding an unconstrained value. A class from `createSensitive({ kinds })` sends the guards whose
   kind it was given; see [Guard Kinds](#guard-kinds).
 
-`guardsOf(value)` lists a value's guards as frozen handles, each marked with whether the value owns
-it. A handle has no hooks on it and no constructor accepts one, so holding it grants nothing.
+`guardsOf(value)` lists a value's guards as a frozen list of frozen entries, each a handle and
+whether the value owns it. A handle has no hooks on it and no constructor accepts one, so holding it grants nothing.
 `renewGuard(value, guard, request, ctx)` renews through a guard that defines `planRenewal()`, in
 `renew()`'s order: a cleared value, a guard the value does not own, every guard's `'renew'` check
 and the revocation and environment checks, the guard's plan, the policy, the audit hook, and only
@@ -1651,7 +1657,7 @@ process.on('SIGTERM', async () => {
 
 | Switch | Default | What it costs | What it buys |
 |---|---|---|---|
-| `trackInstances` | `false` | ~202 bytes per instance, about 87% on top of the instance itself | `clearAllSensitiveValues()` reaches derivatives whose holder you cannot name, which is the only way to break the pin above |
+| `trackInstances` | `false` | ~200 bytes per instance, about 40% on top of the instance itself | `clearAllSensitiveValues()` reaches derivatives whose holder you cannot name, which is the only way to break the pin above |
 | `freezeInstances` | `false` | ~51 ns per construction | `klass` and `label` writes, own-property definition, and prototype replacement all throw |
 
 Freezing blocks more than the two public fields. An own `toJSON` on an unfrozen instance replaces
@@ -1700,7 +1706,7 @@ interface DevModeConfig {
     enabled: boolean;
     logger?: (message: string) => void;  // default: console.warn
     showPartialValue?: boolean;          // development only
-    partialLength?: number;              // default 4, capped at 8
+    partialLength?: number;              // default 4, at most 8
   } | false;
 }
 ```
@@ -1745,7 +1751,7 @@ counted either, so a reveal that threw is absent rather than recorded as a revea
 every exposure, with or without a context.
 
 `showPartialValue` prints the first few characters of the value. It is a real disclosure, off by
-default, and bounded twice: by `partialLength`, which is capped at 8, and by the same floor on
+default, and bounded twice: by `partialLength`, which is at most 8 (a larger value is refused), and by the same floor on
 hidden characters that `mask()` enforces for the class, which is 4 for `sensitive` and 8 for
 `credential`. A value too short to keep that floor shows nothing at all rather than most of itself.
 Note that this shows a prefix of a `credential`, which `mask()` refuses outright: the flag exists
@@ -2520,7 +2526,7 @@ rewritten.
 
 From `@platform-sec/eslint-plugin-sensitive-string`, a dev dependency. A type keeps a secret
 wrapped; it cannot stop `console.log(secret.reveal())`, because the reveal produces an ordinary
-string and logging a string is ordinary code. Eight rules read the call instead: six from its
+string and logging a string is ordinary code. Nine rules read the call instead: seven from its
 shape alone, two from the types of its arguments.
 
 ```js
@@ -2636,8 +2642,9 @@ registerPolicy({ ...getPolicy('sensitive'), allowMask: false }, { overwrite: tru
 ### Bound Policies
 
 The base class, `Sensitive`, and the factory that binds it ship as their own package,
-`@platform-sec/sensitive-string-lite`, which core is built on. Its root loads the class and the
-factory and nothing else: no policy registry, no ambient context, no process-global switch. Each
+`@platform-sec/sensitive-string-lite`, which core is built on. Its root loads the class, the
+factory, the guard API and the errors the class raises itself, and nothing else: no policy registry,
+no ambient context, no process-global switch. Each
 feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budget`, `/revocation`,
 `/environment`, `/destination`, `/release`), the operations (`/strings`, `/regex`, `/hash`,
 `/mask`), `/sealing`, `/dev-mode`, `/hygiene`, `/redaction-observer`, the builders made for a class
@@ -2646,7 +2653,8 @@ exports what it always has, and the names below come from lite.
 
 `createSensitive()` makes a class whose values read a fixed set of policies instead of the
 registry. The policies are copied and frozen when the class is made, so neither the object the
-caller passed nor a later `registerPolicy()` reaches them, and a class it was not given gets the
+caller passed nor a later `registerPolicy()` reaches them (except an object or array inside a field
+a kind reads, which is shared, not copied), and a class it was not given gets the
 built-in default rather than whatever the registry holds at the time.
 
 ```typescript
@@ -2780,8 +2788,10 @@ storage, because one is handed the plaintext of every value it seals. `isSealed`
 `SensitiveString`; its function form is `isSealed(value)`, from lite's `/sealing`.
 
 A class from `createSensitive()` never reads the ambient context. Its values are read under the
-context each call passes and no other, so `withRevealContext()` does not reach them: no audit hook
-it installs is called and no policy sees it. `SensitiveString` fills a missing context from the
+context each call passes and no other, so `withRevealContext()` reaches them only through a
+function that fills the context: the root's `toWorkerPayload()` and `unwrapSensitiveByPath()`, and
+a `SensitiveString`'s `equals()` reading one as its operand. Anywhere else no audit hook it
+installs is called and no policy sees it. `SensitiveString` fills a missing context from the
 ambient one in each of its members, as it always has. So do the root functions, whatever the class
 of the values they are handed: `toWorkerPayload()` and `unwrapSensitiveByPath()` fill the context,
 `fromWorkerPayload()` forwards the ambient audit hook, and `withWorkerPayload()` installs the
@@ -2812,7 +2822,7 @@ before either value is read, so the refusal neither audits nor charges a reveal.
 
 What does not follow the binding yet: `containsRedactionMarker()` and `redactionMatchers()` derive
 their needles from the registry, the walkers render a serialized wire object under the registry's
-policy, and the two type-aware lint rules recognize `SensitiveString` by name. They follow base
+policy, and the lint rules that take `sensitiveTypes` recognize `SensitiveString` by name. They follow base
 classes, so naming `Sensitive` in their `sensitiveTypes` option covers every class the factory makes.
 
 The integration packages are built on `SensitiveString` and recognize its values alone, with
@@ -2850,12 +2860,12 @@ const { token } = PayloadSchema.parse(req.body);
 // token is SensitiveString<'credential'>
 ```
 
-`deserialize()` refuses a payload field it does not know with `UnknownWireFieldError`, naming the
+`deserialize()` refuses an unknown enumerable payload field with `UnknownWireFieldError`, naming the
 field and, when it belongs to one of the package's kinds, the kind to import. A field nobody reads
 is a constraint the sender meant and the receiver would drop, so a sender newer than its receiver is
 refused rather than half-honoured. `zSensitiveDeserialize()` passes every key through to
 `deserialize()`, so a field it does not list is refused there and reported as a Zod issue on the
-field's path, rather than stripped by the object schema first.
+payload's path, naming the field in its message, rather than stripped by the object schema first.
 
 > ⚠️ **Security Note**: Serialized sensitive strings contain the **RAW UNREDACTED STRING**. Never log serialized outputs. Only use this method when transmitting data over secure channels (mTLS, encrypted message buses, or VPC-internal communication) to another trusted service.
 
@@ -2904,7 +2914,7 @@ an instance knows a path and not which store it is in. Minting takes the record.
 
 A reference carries no secret material, so every redaction walk emits it as it is and
 `containsSensitive()` answers false for one: being able to see which secret a job refers to is the
-point of passing references at all. `@platform-sec/sensitive-string-core` owns the format and the
+point of passing references at all. `@platform-sec/sensitive-string-core` exports the format and the
 `isSensitiveValueReference()` guard; minting and resolving live in
 `@platform-sec/sensitive-string-secrets`, which is the layer that knows the store, the version and
 the credentials. Full documentation is in [that package's
@@ -2946,8 +2956,8 @@ await withWorkerPayload<{ token: SensitiveString<'credential'> }>(
 );
 ```
 
-What crosses is what `serialize()` puts on the wire: the value, its class, its label, its deadline
-and its declarative environment restrictions. Building the payload is a reveal of each value through the ordinary gate, so an expired,
+What crosses is what `serialize()` puts on the wire: the value, its class, its label, its deadline,
+its declarative environment restrictions and its destination bindings. Building the payload is a reveal of each value through the ordinary gate, so an expired,
 revoked or policy-denied value refuses on the sending side, and each value produces one audit record
 with `operation: 'worker-handoff'`, the payload key, and the `worker` name the caller gave.
 
@@ -3205,7 +3215,7 @@ const result = LoginSchema.parse(input);
 **Step 4: Automatic redaction kicks in**
 
 ```typescript
-console.log(result.email);   // [REDACTED:sensitive]
+console.log(result.email);   // SensitiveString<sensitive:email> { [REDACTED:sensitive] }
 JSON.stringify(result);      // {"email":"[REDACTED:sensitive]","password":"[REDACTED:credential]"}
 ```
 
@@ -3399,7 +3409,8 @@ For high-throughput scenarios, this overhead may matter.
 
 ## Versioning and Releases
 
-The workspace packages version independently. A provider- or framework-specific change therefore
+The workspace packages version independently, except core and lite, which a changesets `fixed`
+group releases at one version. A provider- or framework-specific change therefore
 does not force unrelated packages to release, while internal dependents are bumped when a changed
 range requires it. User-visible pull requests record their intended package and SemVer impact with:
 

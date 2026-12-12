@@ -59,9 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this receiver would drop without a word. A payload carrying `maxReveals`, the rate limit,
   `allowRenewal`, `maxRenewals` or `renewalCount`, which were ignored because a payload may not set
   its own budget or renewal rights, is refused for the same reason. A field the payload object
-  inherits counts as one it carries, as the core fields always have, so an unknown inherited field is
-  refused and a known one is read. The error names the fields and the label, never the value. A class from `createSensitive()` already refused such a field.
-- The constructor checks a `revocationRegistry` where it did before step 2a: after the expiry options
+  inherits counts as one it carries, as the core fields always have, so an unknown enumerable field,
+  own or inherited, is refused and a known one is read. The error names the fields and the label,
+  never the value. A class from `createSensitive()` refuses such a field too.
+- The constructor checks a `revocationRegistry` where 0.6.1 did: after the expiry options
   and the reveal limits, ahead of the restrictions, the destinations, `releasedBy` and `guards`. Of
   two faults in one construction the first in that order is reported. Three expiry checks now run
   after every other option rather than first: a policy's `requireExpiration` with no deadline, the
@@ -84,13 +85,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added the package `@platform-sec/sensitive-string-lite`, which holds the base class `Sensitive` and
   everything built on it, and which core is now built on and declares as a peer dependency. Its root
-  loads the class, `createSensitive()`, `bindSensitive()`, the guard API and the errors, and nothing
-  ambient: no policy registry, no reveal context, no process-global switch. Each feature is a subpath
+  loads the class, `createSensitive()`, `bindSensitive()`, the guard API and the errors the class
+  raises itself, and nothing ambient: no policy registry, no reveal context, no process-global switch. Each feature is a subpath
   loaded only when imported: the six guards and their kinds, the operations as functions of a value,
   sealing, development mode, memory hygiene, the redaction observers, the builders made for a class,
   the registry, the walkers and the adapters. Core's root exports every name it exported in 0.6.1,
   plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`,
-  `DuplicateCopyError` and `ForeignCopyError`.
+  `DuplicateCopyError` and `ForeignCopyError`, and the type `CopyBrand`.
   The names the entries below add for a class of one's own (`Sensitive`, `createSensitive()`,
   `bindSensitive()`, `defineGuard()`, the kinds, the guards, the observers, `sealedStorage`,
   `templateFor()`, `wrapFor()`, `workerFor()`) are imported from lite, not from core. The two
@@ -136,8 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Moved the ambient context out of the base class into `SensitiveString`. A class from
   `createSensitive()` reads no ambient context: its values are read under the context each call
   passes and no other, so neither an audit hook nor a policy sees a context `withRevealContext()`
-  set unless the call passes it, or a `SensitiveString` member passes it on: `equals()` and
-  `hmac()` read their other operand under the context they filled. `SensitiveString` fills a missing context from the ambient one in
+  set unless the call passes it, or a `SensitiveString` member passes it on: `equals()` reads
+  its other operand under the context it filled. `SensitiveString` fills a missing context from the ambient one in
   every member, `clear()`, `renew()` and `revoke()` included, and so do the root functions that take
   a context: `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
   `withWorkerPayload()` and `unwrapSensitiveByPath()`, whatever the class of the values they are
@@ -164,8 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs it, and without it refuses to serialize a value with a ttl guard. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the
   expiry members (`expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount`,
   `renew()`), `revealsRemaining` and `isExhausted()` stay on `SensitiveString` and are not members
-  of a class from `createSensitive()`, which reads a budget through the exported
-  `revealsRemaining(value)` and `isExhausted(value)` and renews through `renewGuard()`. A kind's
+  of a class from `createSensitive()`, which reads them through their function forms from `/ttl`,
+  `/revocation` and `/budget`. A kind's
   `encode()` now receives the value's label and may throw an error of its own, which is how a
   custom restriction still refuses `serialize()` with `UnserializableRestrictionError`. The wire
   fields of the package's kinds are reserved, and a payload carrying one that a class was not given
@@ -176,17 +177,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SensitiveString`'s behaviour is unchanged; `guardsOf()` now lists its built-in guards, a
   revocation guard first on every value.
 
-- Added guard kinds to core: `createSensitive({ kinds })` takes `GuardKind` objects that shape a
+- Added guard kinds, in the lite package: `createSensitive({ kinds })` takes `GuardKind` objects that shape a
   new value's guards from the policy and give guards of their kind a wire form. `serialize()` and
   the worker handoff ask each kind once for all of a value's guards of it, before the value is read,
   and refuse a guard whose kind the class was not given or that answers `'refuse'`. A class from the
   factory refuses a payload field no kind owns with the new `UnknownWireFieldError`, a policy field
   no kind reads, and kinds that collide on a name, a wire field or a policy field.
-  `UnserializableGuardError` gains `refused` and `to`. `SensitiveString` has no kinds, so its
-  behaviour is unchanged.
+  `UnserializableGuardError` carries `refused` and `to`. `SensitiveString` has the package's six
+  kinds, whose fields are the ones it always wrote and read; the entry on unknown payload fields says
+  what changed for it.
 
-- Added `createSensitive()` to core: a class bound to a frozen copy of its policies, which neither
-  `registerPolicy()` nor the object passed in can change afterwards, with built-in defaults for a
+- Added `createSensitive()`, in the lite package: a class bound to a frozen copy of its policies,
+  which neither `registerPolicy()` nor the object passed in can change afterwards (an object or
+  array inside a field a kind reads is shared, not copied), with built-in defaults for a
   class it was not given. `extend` adds members or a constructor. The package now builds every
   derivative and rebuilt copy under the value's bound class with the base constructor alone, and
   `templateFor()`, `wrapFor()` and `workerFor()` make the template tag, the wrappers and the
@@ -196,12 +199,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   argument. A stack captured by development mode drops the new class's frames too, and now reads the
   file of an unnamed frame correctly.
 
-- Added custom guards to core: `defineGuard()`, the `guards` option, `guardsOf()`, `renewGuard()`
-  and `policyOf()`. A guard is a constraint the library does not ship, run by the gate in one of
+- Added custom guards: `defineGuard()`, `guardsOf()`, `renewGuard()` and `policyOf()` in the lite
+  package, and the `guards` option. A guard is a constraint the library does not ship, run by the gate in one of
   seven slots whose order the library owns, so a revocation still reports ahead of an expiry however
   guards were passed. A refused read reaches neither the policy nor the audit hook and commits
   nothing; each value gets its own guard from a spec; a derivative shares its sources' guards; a
-  handle grants nothing. A guarded value refuses `serialize()` and the worker handoff, with the new
+  handle grants nothing. A value with a guard of a kind its class was not given refuses
+  `serialize()` and the worker handoff, with the new
   `UnserializableGuardError` and with `UnshareableConstraintError`, rather than lose the guard on the
   wire. The seven built-in refusals now extend the new `GuardRefusal`, which extends
   `SensitiveStringError`, and carry a `slot`; their names, codes and fields are unchanged.
@@ -232,8 +236,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `onExpire` is called as a plain function, with `this` undefined. It used to be called as a method
-  of the value's expiry state, so a callback written as a method could move the deadline, allow
-  renewal or plan one, and a later reveal of an expired value returned the plaintext with no
+  of the value's expiry state, so a callback written as a method could move the deadline or allow
+  renewal, and a later reveal of an expired value returned the plaintext with no
   `renew()`, no policy check and no audit record of a renewal, even for a credential whose policy
   forbids renewing. A callback that read `this` now gets `undefined`. Present since expiry was added.
 - A value's policy was looked up through an ordinary getter, so an own `policy` property written on

@@ -74,7 +74,8 @@ A class declared as `class X extends Sensitive` is bound from its own static blo
 
 ## Entry points
 
-The root exports the class, the factory, the guard API and the errors. Every feature is a subpath,
+The root exports the class, the factory, the guard API and the errors the class raises itself; each
+guard's refusal is exported from its subpath. Every feature is a subpath,
 loaded only when imported:
 
 | Subpath | What it holds |
@@ -87,7 +88,7 @@ loaded only when imported:
 | `/template`, `/wrap`, `/worker` | `templateFor()`, `wrapFor()` and `workerFor()`, the builders made for a class |
 | `/registry`, `/options` | The process-wide policy registry, `registryPolicies`, and `sensitiveStringOptions` |
 | `/winston`, `/bson` | `sensitiveFormat()` for winston, and `SensitiveBsonError`, which every value's `toBSON()` throws |
-| `/redact`, `/classification`, `/patterns`, `/redaction-marker`, `/reference`, `/derive`, `/deterministic` | The walkers, classification specs, pattern scans, marker checks, secret references and keyed derivation |
+| `/redact`, `/classification`, `/patterns`, `/redaction-marker`, `/reference`, `/derive`, `/deterministic` | The walkers, classification specs, format patterns, marker checks, secret references and keyed derivation |
 
 An observer and a storage are handed the plaintext of every value they see, so only the package
 makes them, and `createSensitive()` and `bindSensitive()` refuse any other.

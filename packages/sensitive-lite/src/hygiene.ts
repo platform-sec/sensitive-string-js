@@ -62,7 +62,7 @@ export interface MemoryHygieneConfig {
   /**
    * Track instances so {@link clearAllSensitiveValues} can reach them.
    *
-   * Costs about 202 bytes per instance, roughly 87% on top of the instance
+   * Costs about 200 bytes per instance, roughly 40% on top of the instance
    * itself, split between a `WeakRef` in a `Set` and its `FinalizationRegistry`
    * entry. A service that wraps a few dozen credentials at boot will never
    * notice. A service that wraps a value per request roughly doubles the

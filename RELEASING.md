@@ -41,8 +41,9 @@ changes new versions forever.
 `SensitiveString` is lite's base class bound through capabilities only lite can mint, so a core
 release can need a lite feature of the same release, and a version number that always matches is
 how a user tells that the two they installed belong together. Core declares lite as a peer
-dependency, so one copy of the base class is loaded and a value from either passes the other's
-checks. Releasing one of the pair releases both, the price of that guarantee.
+dependency, so a package manager normally installs one copy of the base class and a value from
+either passes the other's checks. A second copy at another path refuses to load, with
+`DuplicateCopyError`. Releasing one of the pair releases both, the price of that guarantee.
 
 ## Contributor workflow
 
@@ -154,11 +155,13 @@ disallowed on the package (below), npm also still accepts one from a token.
 | Repository | `sensitive-string-js` |
 | Workflow filename | `release.yml` |
 | Environment | `npm-publish` |
-| Allowed actions | `npm publish` on; `npm dist-tag` off, since the pipeline never moves a tag |
+| Allowed actions | `npm publish` on; `npm dist-tag` off, since the pipeline never runs `npm dist-tag` |
 
 Every field is case-sensitive and must match exactly, and npm cannot edit a trusted publisher once
 created. Renaming the workflow file or the environment therefore breaks publication for every
 package until each trusted publisher is deleted and recreated, within 2 days of the next release.
+Renaming the workflow file also needs the Cosign `--certificate-identity-regexp` pattern in
+`release.yml`, which names the file, updated in both places it appears.
 Each manifest's `repository.url` must also name this repository exactly, which `pnpm release:check`
 enforces. The exchange needs npm 11.5.1 or newer, which the release workflow installs (`NPM_VERSION`)
 because Node 22 bundles npm 10; the dry run uses the same npm as the upload.
@@ -203,14 +206,16 @@ publishing are unaffected.
 Before a release of core, run `pnpm build` and then `pnpm bench:release`. It measures
 `SensitiveString` from the workspace against the tarball npm serves for a published version (0.6.1
 unless `--baseline` names another), one operation per process, alternating the two for `--rounds`
-rounds (7 by default), and fails when the median of any operation is slower than the baseline's by
-more than its ceiling in `scripts/bench-release.mjs`. A wall clock describes the machine as much as
+rounds (7 by default), and fails when the ratio of any operation's median to the baseline's is over
+its ceiling in `scripts/bench-release.mjs`. A wall clock describes the machine as much as
 the code, so CI does not run it. Run it on a quiet machine, and once more before believing a failure.
 
 The ceilings were set on 2026-12-11 for the release that splits out lite, after two performance
-passes, at about 1.3 times what nine rounds measured then. The one-minute load average was 0.96
+passes, at about 1.3 times what nine rounds measured then for an operation slower than 0.6.1, and
+at 1.25 (1.35 for plain construction) for one at or under 0.6.1's cost. The one-minute load average was 0.96
 before the run and 1.74 after it, and a second run the same evening at a similar load agreed within
-about 10% on every row but the plain construction, which it put at 0.97:
+about 10% on every row but the plain construction, which it put at 0.97. Each ratio is of the
+unrounded medians, so it can differ in the second place from the quotient of the rounded figures:
 
 | Operation | 0.6.1 | 0.7.0 candidate | Ratio | Ceiling |
 | --- | --- | --- | --- | --- |
@@ -237,7 +242,7 @@ budget as fields of the value, and the release builds each as a guard with its o
 construction, `serialize()` and `deserialize()` all pay for. A reveal with a deadline reads the
 clock, about 40 ns on the machine measured, as 0.6.1 did. The ceiling under 1 keeps a gain: the
 wrapped-payload check stopped classifying leaves that are not strings, and a run that finds it back
-at parity has lost that. A ceiling is raised only by a commit that says why the operation got
+at parity has lost that. Raise a ceiling only in a commit that says why the operation got
 slower.
 
 ## Publishing
