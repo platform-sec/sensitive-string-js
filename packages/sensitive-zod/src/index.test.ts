@@ -298,6 +298,26 @@ describe('Zod Integration', () => {
       expect(token.reveal(toward)).toBe(CANARY);
     });
 
+    it('test_serialized_refuses_a_field_no_kind_owns', () => {
+      const schema = z.object({ token: zSensitiveDeserialize('credential') });
+
+      // A field the receiving class has no kind for is a constraint it would
+      // drop. The schema passes it through, so core refuses it as it refuses it
+      // without Zod, rather than the schema stripping it first.
+      for (const extra of [{ futureGuard: { regions: ['eu'] } }, { maxReveals: 1 }]) {
+        const result = schema.safeParse({
+          token: { __sensitive: true, klass: 'credential', value: CANARY, ...extra },
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.issues[0]?.path).toEqual(['token']);
+          expect(result.error.issues[0]?.message).toContain(Object.keys(extra)[0]);
+          expect(JSON.stringify(result.error)).not.toContain(CANARY);
+        }
+      }
+    });
+
     it('test_serialized_rejects_an_unknown_class', () => {
       const schema = z.object({ token: zSensitiveDeserialize() });
 

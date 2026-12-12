@@ -63,6 +63,11 @@ zSensitiveOptional('sensitive', 'phone')
 zSensitiveDeserialize('credential')
 ```
 
+`zSensitiveDeserialize()` passes every key of the payload through to
+`SensitiveString.deserialize()`, which refuses a field no guard kind owns. A payload from a sender
+with a guard this side does not know is reported as an issue rather than accepted without its
+constraint.
+
 ### Collections
 
 Arrays and records wrap each element on its own, so the collection combinators still apply and a

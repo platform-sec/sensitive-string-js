@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `zSensitiveDeserialize()` passes every key of a payload through to `deserialize()` instead of
+  stripping the ones it does not list, so a field no guard kind owns is reported as an issue rather
+  than dropped before core could refuse it. A payload carrying a constraint the receiving side does
+  not know, which the schema used to accept without that constraint, now fails to parse.
 - Measured against 0.6.1, one operation per process: constructing a value with no options,
   `reveal()`, `equals()`, `serialize()` and `wrapSensitiveByPath()` cost what they did, within about
   25%. A value constructed with `ttl` and `maxReveals` takes about five times as long to build and

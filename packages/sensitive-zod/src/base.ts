@@ -222,20 +222,23 @@ export function zSensitiveDeserialize<C extends SensitivityClass>(
 > {
   return withSensitiveMethods(
     z
-      .object({
+      // Loose, so a key the schema does not list reaches `deserialize()`, which
+      // refuses a field no kind of the receiving class owns. An object schema
+      // that stripped it would drop a constraint from a kind this side lacks
+      // (a sender's newer guard, a third-party one) without a word.
+      .looseObject({
         __sensitive: z.literal(true),
         klass: z.string(),
         value: z.string(),
         label: z.string().optional(),
         expiresAt: z.string().optional(),
-        // Declared so the object schema does not strip them before
-        // `deserialize()` sees them. An unlisted key is dropped, and dropping
-        // these would turn a payload that says "do not use this" into one that
-        // says nothing, or a value restricted to the EU into one readable
-        // anywhere, or one bound to a single host into one that may go to any,
-        // which is the same fail-open shape as losing the deadline. Validating
-        // them is still core's job, so all four are accepted loosely here and
-        // rejected there.
+        // Declared for the input type and a first check of their shape.
+        // Validating them is still core's job, so all four are accepted
+        // loosely here and rejected there. Losing one would turn a payload that
+        // says "do not use this" into one that says nothing, or a value
+        // restricted to the EU into one readable anywhere, or one bound to a
+        // single host into one that may go to any, which is the same fail-open
+        // shape as losing the deadline.
         revoked: z.literal(true).optional(),
         revocationReason: z.string().optional(),
         restrictions: z.array(z.unknown()).optional(),

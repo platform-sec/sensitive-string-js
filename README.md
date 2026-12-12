@@ -2815,6 +2815,13 @@ their needles from the registry, the walkers render a serialized wire object und
 policy, and the two type-aware lint rules recognize `SensitiveString` by name. They follow base
 classes, so naming `Sensitive` in their `sensitiveTypes` option covers every class the factory makes.
 
+The integration packages are built on `SensitiveString` and recognize its values alone, with
+`instanceof SensitiveString`. A value of a class from `createSensitive()` handed to one is taken for
+an ordinary object: its own renderers still redact it, but the data layer does not censor it as a
+query parameter, the log scrubbers do not count it, and the secret sources refuse it as a token.
+They peer on core, and the ones that tag a reveal with where it is going (HTTP, the data layer, the
+LLM package) do it through the ambient context, which reaches `SensitiveString` alone.
+
 ### Service-to-Service Transmission
 
 When transmitting sensitive values between services, use the serialized pattern:
@@ -2846,8 +2853,9 @@ const { token } = PayloadSchema.parse(req.body);
 `deserialize()` refuses a payload field it does not know with `UnknownWireFieldError`, naming the
 field and, when it belongs to one of the package's kinds, the kind to import. A field nobody reads
 is a constraint the sender meant and the receiver would drop, so a sender newer than its receiver is
-refused rather than half-honoured. `zSensitiveDeserialize()` lists the wire fields it passes on, and
-Zod drops any other key before `deserialize()` sees it.
+refused rather than half-honoured. `zSensitiveDeserialize()` passes every key through to
+`deserialize()`, so a field it does not list is refused there and reported as a Zod issue on the
+field's path, rather than stripped by the object schema first.
 
 > ⚠️ **Security Note**: Serialized sensitive strings contain the **RAW UNREDACTED STRING**. Never log serialized outputs. Only use this method when transmitting data over secure channels (mTLS, encrypted message buses, or VPC-internal communication) to another trusted service.
 
