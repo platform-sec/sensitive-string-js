@@ -53,15 +53,23 @@ afterEach(() => {
 });
 
 /**
- * Resolve once a datagram has arrived, or after five seconds. Loopback UDP is
- * not synchronous, and a fixed wait lost the datagram whenever the suite ran
- * beside the rest of `pnpm verify`; the assertions after say which it was.
+ * Resolve once a datagram has arrived and 50 ms have passed with nothing more,
+ * or after five seconds with none. Loopback UDP is not synchronous, and a fixed
+ * wait lost the datagram whenever the suite ran beside the rest of `pnpm
+ * verify`. The quiet spell is what lets a canary check see a second datagram
+ * sent in a later tick, which returning at the first would miss.
  */
 async function arrived(packets: readonly string[]): Promise<void> {
   const until = Date.now() + 5_000;
 
   while (packets.length === 0 && Date.now() < until) {
     await new Promise((done) => setTimeout(done, 5));
+  }
+
+  let seen = -1;
+  while (seen !== packets.length) {
+    seen = packets.length;
+    await new Promise((done) => setTimeout(done, 50));
   }
 }
 

@@ -77,10 +77,17 @@ async function listener(): Promise<{
     // quick either: a fixed 50 ms wait lost datagrams whenever the suite ran
     // beside the rest of `pnpm verify`. So this waits for the datagrams a test
     // expects, then for a quiet spell, in which a datagram the test does not
-    // expect (a second flush that should have sent nothing) would arrive. Told
-    // to expect none, it waits the longest, since only time can show nothing.
+    // expect (a second flush that should have sent nothing) would usually
+    // arrive. Told to expect none, it waits 250 ms first, since only time can
+    // show nothing. Neither wait proves an absence on a loaded machine: a
+    // datagram later than the window passes unseen, as it did with the fixed
+    // wait before.
     drain: async (datagrams = 1) => {
-      await waitFor(() => received.length >= datagrams, datagrams === 0 ? 250 : DELIVERY_DEADLINE);
+      if (datagrams === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      } else {
+        await waitFor(() => received.length >= datagrams, DELIVERY_DEADLINE);
+      }
       await quiet(received);
       return received.flatMap((packet) => packet.split('\n'));
     },
@@ -403,18 +410,21 @@ describe('StatsDExporter', () => {
 
     expect(() => statsd.flush()).not.toThrow();
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // The lookup fails asynchronously, in about 25 ms on an idle machine.
+    await waitFor(() => onError.mock.calls.length > 0, DELIVERY_DEADLINE);
 
     expect(onError).toHaveBeenCalled();
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
   });
 
   it('never lets a broken onError take the process down', async () => {
+    let reported = 0;
     const metrics = started();
     const statsd = exporter(metrics, {
       host: 'statsd.invalid.',
       port: 8125,
       onError: () => {
+        reported++;
         throw new Error('the error handler is broken too');
       },
     });
@@ -422,7 +432,10 @@ describe('StatsDExporter', () => {
     void String(new SensitiveString(CANARY, 'credential', 'api_key'));
 
     expect(() => statsd.flush()).not.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Wait for the handler to have thrown, so the test ends after the throw it
+    // is about rather than before it.
+    await waitFor(() => reported > 0, DELIVERY_DEADLINE);
+    expect(reported).toBe(1);
   });
 
   it('starts one timer however many times start() is called, and does not hold the process open', () => {
