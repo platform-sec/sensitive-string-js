@@ -34,11 +34,16 @@ async function waitFor(done: () => boolean, deadline: number): Promise<void> {
   }
 }
 
-/** Resolve once 50 ms pass with nothing more received. */
+/**
+ * Resolve once 50 ms pass with nothing more received, or after
+ * {@link DELIVERY_DEADLINE} if datagrams keep coming, so a stream of them
+ * fails the test's assertions rather than its timeout.
+ */
 async function quiet(received: readonly unknown[]): Promise<void> {
+  const until = Date.now() + DELIVERY_DEADLINE;
   let seen = -1;
 
-  while (seen !== received.length) {
+  while (seen !== received.length && Date.now() < until) {
     seen = received.length;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -419,6 +424,10 @@ describe('StatsDExporter', () => {
 
   it('never lets a broken onError take the process down', async () => {
     let reported = 0;
+    const escaped: unknown[] = [];
+    const listener = (error: unknown): void => {
+      escaped.push(error);
+    };
     const metrics = started();
     const statsd = exporter(metrics, {
       host: 'statsd.invalid.',
@@ -431,11 +440,22 @@ describe('StatsDExporter', () => {
 
     void String(new SensitiveString(CANARY, 'credential', 'api_key'));
 
-    expect(() => statsd.flush()).not.toThrow();
-    // Wait for the handler to have thrown, so the test ends after the throw it
-    // is about rather than before it.
-    await waitFor(() => reported > 0, DELIVERY_DEADLINE);
+    // The throw would escape from the lookup's callback, outside this test's
+    // stack, so only an uncaughtException listener sees it here.
+    process.on('uncaughtException', listener);
+
+    try {
+      expect(() => statsd.flush()).not.toThrow();
+      // Wait for the handler to have thrown, and a tick past it, so the test
+      // ends after the throw it is about rather than before it.
+      await waitFor(() => reported > 0, DELIVERY_DEADLINE);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off('uncaughtException', listener);
+    }
+
     expect(reported).toBe(1);
+    expect(escaped).toEqual([]);
   });
 
   it('starts one timer however many times start() is called, and does not hold the process open', () => {

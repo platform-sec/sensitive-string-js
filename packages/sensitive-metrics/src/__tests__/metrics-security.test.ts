@@ -54,10 +54,12 @@ afterEach(() => {
 
 /**
  * Resolve once a datagram has arrived and 50 ms have passed with nothing more,
- * or after five seconds with none. Loopback UDP is not synchronous, and a fixed
- * wait lost the datagram whenever the suite ran beside the rest of `pnpm
- * verify`. The quiet spell is what lets a canary check see a second datagram
- * sent in a later tick, which returning at the first would miss.
+ * or after five seconds. Loopback UDP is not synchronous, and a fixed wait lost
+ * the datagram whenever the suite ran beside the rest of `pnpm verify`. The
+ * quiet spell is what lets a canary check see a second datagram sent in a later
+ * tick, which returning at the first would miss. It is the whole window: a
+ * datagram sent more than 50 ms after the one before it passes unseen, on an
+ * idle machine as on a loaded one.
  */
 async function arrived(packets: readonly string[]): Promise<void> {
   const until = Date.now() + 5_000;
@@ -66,8 +68,10 @@ async function arrived(packets: readonly string[]): Promise<void> {
     await new Promise((done) => setTimeout(done, 5));
   }
 
+  // Bounded too, so a stream of datagrams fails the assertions, not the timeout.
+  const settled = Date.now() + 5_000;
   let seen = -1;
-  while (seen !== packets.length) {
+  while (seen !== packets.length && Date.now() < settled) {
     seen = packets.length;
     await new Promise((done) => setTimeout(done, 50));
   }
@@ -120,9 +124,10 @@ describe('INV-MET-001: no metric carries the value', () => {
 
     exercise(new SensitiveString(CANARY, 'credential', 'key'), metrics);
     statsd.flush();
+    // Stopped before the wait, so the final flush stop() sends is checked too.
+    statsd.stop();
 
     await arrived(packets);
-    statsd.stop();
 
     expect(packets.join('\n')).not.toContain(CANARY);
     expect(packets.join('\n')).toContain('label:key');
