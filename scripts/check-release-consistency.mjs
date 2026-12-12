@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import semver from 'semver';
 import { allowlistFilename, checkAllowlist, readAllowlist } from './release-allowlist.mjs';
+import { checkFixedPeerFloors } from './fixed-peer-floors.mjs';
 import { checkSourceVersions } from './source-versions.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -301,6 +302,7 @@ async function main() {
   const allowlist = await readAllowlist(repoRoot);
   problems.push(...checkAllowlist(allowlist, packagesByName));
   problems.push(...(await checkSourceVersions(repoRoot)));
+  problems.push(...(await checkFixedPeerFloors(repoRoot)));
   let releaseCount = null;
 
   if (options.requireNoChangesets) {

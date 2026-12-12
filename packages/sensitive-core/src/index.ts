@@ -73,6 +73,14 @@ export { SENSITIVITY_PRECEDENCE } from '@platform-sec/sensitive-string-lite';
 
 // Main class, bound to the policy registry
 export { SensitiveString } from './facade.js';
+// The base class SensitiveString extends, and the types its members and errors
+// name, so a caller can name them without importing lite. Every value of every
+// class, SensitiveString's included, is an instance of Sensitive.
+export {
+  Sensitive,
+  type GuardSpec,
+  type GuardWireTarget,
+} from '@platform-sec/sensitive-string-lite';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from '@platform-sec/sensitive-string-lite';
@@ -96,7 +104,7 @@ export {
   type CopyBrand,
 } from '@platform-sec/sensitive-string-lite';
 
-// BSON refusal.  on the class throws this; BSON honours toBSON() and
+// BSON refusal. `toBSON()` on the class throws this; BSON honours toBSON() and
 // ignores toJSON(), so without it a Mongo write silently persists the husk.
 export { SensitiveBsonError } from '@platform-sec/sensitive-string-lite';
 export type { RenewalRefusal } from '@platform-sec/sensitive-string-lite';

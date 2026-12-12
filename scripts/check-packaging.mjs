@@ -124,35 +124,13 @@ function specifiersOf(manifest) {
 }
 
 /**
- * Packages whose subpaths have no `typesVersions` entry yet, so a consumer
- * under node10 resolution cannot name their subpaths. One reaches further:
- * vault's declarations import `@platform-sec/sensitive-string-secrets/write`,
- * so a node10 consumer of vault loses that type too. Remove a name when its
- * manifest gains the map; a package not listed here fails the check.
- */
-const TYPES_VERSIONS_PENDING = new Set([
-  '@platform-sec/sensitive-string-drizzle',
-  '@platform-sec/sensitive-string-env',
-  '@platform-sec/sensitive-string-http',
-  '@platform-sec/sensitive-string-scrub',
-  '@platform-sec/sensitive-string-secrets',
-  '@platform-sec/sensitive-string-sops',
-  '@platform-sec/sensitive-string-testing',
-]);
-
-/**
  * Every subpath whose `exports` entry declares `types` and whose
  * `typesVersions['*']` entry does not name exactly that file. A wildcard key
  * would also remap the root's `types`, so the map is checked key by key.
  */
 function typesVersionsProblems(manifest) {
   const { exports } = manifest;
-  if (
-    exports === null ||
-    typeof exports !== 'object' ||
-    Array.isArray(exports) ||
-    (TYPES_VERSIONS_PENDING.has(manifest.name) && manifest.typesVersions === undefined)
-  ) {
+  if (exports === null || typeof exports !== 'object' || Array.isArray(exports)) {
     return [];
   }
 

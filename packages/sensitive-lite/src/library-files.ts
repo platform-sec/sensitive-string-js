@@ -16,9 +16,10 @@ export const LIBRARY_FILES = new Set<string>();
 
 /**
  * Mark the calling module's file as library code, so its frames are dropped
- * from the front of a captured stack. Called at module scope.
- *
- * @internal
+ * from the front of a stack development mode captures, and the stack names
+ * whoever called into it. Call it once, at module scope, in each module of a
+ * library that sits between its caller and a reveal. It marks a file and does
+ * nothing else: no value, check or audit record depends on it.
  */
 export function registerLibraryFile(): void {
   // Line 1 is this function's own frame and line 2 is its caller's.

@@ -5,6 +5,19 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "pg": [
+        "./dist/pg.d.ts"
+      ],
+      "mysql": [
+        "./dist/mysql.d.ts"
+      ],
+      "sqlite": [
+        "./dist/sqlite.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

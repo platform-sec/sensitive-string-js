@@ -1829,6 +1829,12 @@ withDevMode({ enabled: true, logReveals: { enabled: true, logger } }, () => {
 });
 ```
 
+The captured stacks start at the caller, with the library's own frames dropped from the front. A
+library that wraps `SensitiveString` and reveals on its users' behalf can have its frames dropped
+too, so the stack names its caller rather than itself: call `registerLibraryFile()`, from
+`@platform-sec/sensitive-string-lite/dev-mode`, once at the top level of each module that sits
+between a caller and the reveal. It marks the calling file and changes nothing else.
+
 ### Redaction Observers
 
 ```typescript
@@ -2664,6 +2670,17 @@ feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budg
 `/mask`), `/sealing`, `/dev-mode`, `/hygiene`, `/redaction-observer`, the builders made for a class
 (`/template`, `/wrap`, `/worker`), the adapters (`/winston`, `/bson`) and the rest. Core's root
 exports what it always has, and the names below come from lite.
+
+Most names mean the same thing from either package, because core re-exports lite's. Four do not:
+core's take or describe a context that may be left out and is filled from the ambient one, and
+lite's require it, since lite has no ambient context.
+
+| Name | From core's root | From lite |
+| --- | --- | --- |
+| `toWorkerPayload()` | context optional, ambient filled | `/worker`, context required |
+| `unwrapSensitiveByPath()` | context optional, ambient filled | `/wrap`, context required |
+| `WorkerPayload` | a payload of `SensitiveString` values | `/worker`, a payload of any class's values |
+| `SensitiveValues` | a record of `SensitiveString` values | `/worker`, a record of any class's values |
 
 `createSensitive()` makes a class whose values read a fixed set of policies instead of the
 registry. The policies are copied and frozen when the class is made, so neither the object the
