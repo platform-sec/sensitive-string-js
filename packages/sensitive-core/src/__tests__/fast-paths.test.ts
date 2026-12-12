@@ -8,14 +8,17 @@
  * may remember or the size at which a list becomes a set.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkClassifiedFieldsWrapped,
+  compileClassification,
   containsSensitive,
+  ExpiredSensitiveValueError,
   redactCopy,
   redactInStructure,
   resetPolicies,
   RevealLimitExceededError,
+  safeStringify,
   sensitiveClassesIn,
   SensitiveString,
   wrapSensitiveByClassification,
@@ -25,10 +28,13 @@ import {
 import {
   createSensitive,
   defineGuard,
+  guardsOf,
   type GuardKind,
   type GuardSpec,
   type WireFields,
 } from '@platform-sec/sensitive-string-lite';
+import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
+import { ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
 
 const CANARY = 'LEAKED_SECRET_fast_paths_41c7d2';
 const CTX: RevealContext = { name: 'fast-paths', reason: 'test' };
@@ -320,5 +326,149 @@ describe('a facade member read from its entry module at load', () => {
     expect(value.slice(-6).reveal(CTX)).toBe(CANARY.slice(-6));
     expect(value.substring(-6).reveal(CTX)).toBe(CANARY);
     expect(String(value.substring(9, 3))).not.toContain(CANARY.substring(9, 3));
+  });
+});
+
+describe('a refused toJSON that is not the last key', () => {
+  // The walk reads keys and values as two lists and skips the omitted
+  // `toJSON`: every other key must keep its own value, wherever it stands.
+  it('keeps every other key with its own value', () => {
+    const payload = {
+      toJSON(): never {
+        throw new Error('[test] toJSON refused');
+      },
+      KNOWN: 'known',
+      token: new SensitiveString(CANARY, 'credential'),
+      count: 3,
+    };
+
+    expect(redactInStructure(payload)).toEqual({
+      KNOWN: 'known',
+      token: '[REDACTED:credential]',
+      count: 3,
+    });
+    expect(safeStringify(payload)).toBe(
+      '{"KNOWN":"known","token":"[REDACTED:credential]","count":3}'
+    );
+  });
+});
+
+describe('the order classify() tries names and rules in', () => {
+  const spec = {
+    rules: [
+      { pattern: /^password$/, klass: 'credential' as const },
+      { pattern: /pass/, klass: 'sensitive' as const },
+    ],
+  };
+
+  it('tries every name against the first rule before any name against the second', () => {
+    // The path matches only the second rule, its leaf key the first.
+    expect(compileClassification(spec).classify('db.password', ['password'])).toBe('credential');
+  });
+
+  it('wraps a nested leaf under the first rule its leaf key matches', () => {
+    const wrapped = wrapSensitiveByClassification({ db: { password: CANARY } }, spec);
+    const leaf = (wrapped.db as unknown as { password: SensitiveString }).password;
+
+    expect(leaf).toBeInstanceOf(SensitiveString);
+    expect(leaf.klass).toBe('credential');
+    expect(JSON.stringify(wrapped)).not.toContain(CANARY);
+  });
+
+  it('reads aliases that are not an array as it always did, by iterating them', () => {
+    const compiled = compileClassification({
+      rules: [{ pattern: /^x/, klass: 'credential' as const }],
+    });
+    const untyped = (aliases: unknown): readonly string[] => aliases as readonly string[];
+
+    expect(compiled.classify('zzz', untyped(new Set(['xq'])))).toBe('credential');
+    expect(() => compiled.classify('zzz', untyped(null))).toThrow(TypeError);
+  });
+});
+
+describe('a derivative of one source checks grouped guards as its source does', () => {
+  // A value with no run per kind checks each grouped guard alone, so a
+  // derivative that lost its source's runs would answer for one guard at a
+  // time: the wrong refusal, and a source's onExpire never fired.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reports the lifetime limit ahead of the rate limit through a substring', () => {
+    const value = new SensitiveString(CANARY, 'sensitive', 'two-budgets', {
+      guards: [
+        budgetGuard({ revealWindow: 60_000, maxRevealsPerWindow: 1 }),
+        budgetGuard({ maxReveals: 1 }),
+      ],
+    });
+    // The substring reads the value once, which spends both budgets.
+    const part = value.substring(0, 5, CTX);
+
+    expect(() => part.reveal(CTX)).toThrow(RevealLimitExceededError);
+    expect(() => value.reveal(CTX)).toThrow(RevealLimitExceededError);
+    expect(String(part)).not.toContain(CANARY.slice(0, 5));
+  });
+
+  it('reports the earliest deadline and notifies every source through a substring', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
+    const fired: string[] = [];
+    const late = new SensitiveString(CANARY, 'sensitive', 'late', {
+      ttl: 120_000,
+      onExpire: () => fired.push('late'),
+    });
+    const early = new SensitiveString('tail', 'sensitive', 'early', {
+      ttl: 60_000,
+      onExpire: () => fired.push('early'),
+    });
+    const part = late.concat(early, CTX).substring(0, 5, CTX);
+
+    vi.setSystemTime(new Date(Date.now() + 180_000));
+
+    let refusal: unknown;
+    try {
+      part.reveal(CTX);
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(ExpiredSensitiveValueError);
+    expect((refusal as ExpiredSensitiveValueError).expiredAt.getTime()).toBe(
+      early.expiresAt!.getTime()
+    );
+    expect(fired.sort()).toEqual(['early', 'late']);
+  });
+});
+
+describe('a class with two kinds that shape', () => {
+  it('asks every kind, the second included, and calls a caller shape() on its kind', () => {
+    const receivers: unknown[] = [];
+    const stamp = (): GuardSpec => defineGuard('custom', 'stamp', () => ({ check() {} }));
+    const kind: GuardKind = {
+      kind: 'stamp',
+      fields: ['stamps'],
+      policyFields: [],
+      // Adds one stamp to a value that has none.
+      shape(specs) {
+        receivers.push(this);
+        return specs.length === 0 ? [stamp()] : specs;
+      },
+      encode: (guards) => ({ stamps: guards.length }),
+      decode: () => [],
+    };
+    const Both = createSensitive({
+      kinds: [ttlKind, kind],
+      policies: {
+        sensitive: { name: 'sensitive', redact: () => '[R]', defaultTtl: 60_000 } as never,
+      },
+    });
+
+    const value = new Both(CANARY, 'sensitive', 'both');
+
+    expect(guardsOf(value).map((entry) => entry.guard.kind)).toEqual(['ttl', 'stamp']);
+    expect(receivers.length).toBeGreaterThan(0);
+    expect(receivers.every((receiver) => receiver === kind)).toBe(true);
+    expect(String(value)).not.toContain(CANARY);
   });
 });

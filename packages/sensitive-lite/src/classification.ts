@@ -162,7 +162,15 @@ function compileSpec(spec: ClassificationSpec): CompiledClassification {
       // The names are tried where they stand, the key and then each alias at
       // every level. A list of them built for the call cost a classified wrap
       // about 7%, and the bulk wrapper asks this once a leaf.
-      const others = aliases ?? NO_ALIASES;
+      // An array is read in place. Anything else is spread, as the list this
+      // replaced spread it, so an untyped caller's Set, string or null gets the
+      // answer, or the TypeError, it always got.
+      const others =
+        aliases === undefined
+          ? NO_ALIASES
+          : Array.isArray(aliases)
+            ? aliases
+            : [...(aliases as Iterable<string>)];
       let declared = fields.get(key);
 
       if (declared !== undefined) {

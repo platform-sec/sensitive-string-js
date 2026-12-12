@@ -1156,12 +1156,22 @@ describe('fromWorkerPayload', () => {
   });
 
   describe('expiry at the boundary', () => {
-    it('refuses a value that expired in transit, naming the key, and consumes the payload', async () => {
-      const payload = crossed(
-        toWorkerPayload({ otp: new SensitiveString(CANARY, 'credential', 'otp', { ttl: 5 }) })
-      );
+    it('refuses a value that expired in transit, naming the key, and consumes the payload', () => {
+      // On the fake clock: a real 5 ms deadline lapsed before the send under
+      // load, which refused the handoff instead of the receipt.
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
 
-      await new Promise((resolve) => setTimeout(resolve, 15));
+      let payload: ReturnType<typeof crossed>;
+
+      try {
+        payload = crossed(
+          toWorkerPayload({ otp: new SensitiveString(CANARY, 'credential', 'otp', { ttl: 1_000 }) })
+        );
+        vi.setSystemTime(new Date(Date.now() + 2_000));
+      } finally {
+        vi.useRealTimers();
+      }
 
       try {
         fromWorkerPayload(payload);

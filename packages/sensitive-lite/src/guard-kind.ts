@@ -481,10 +481,6 @@ export function requirePolicyFieldsClaimed(
 const NO_SPECS: readonly GuardSpec[] = Object.freeze([]);
 
 /**
- * A kind's answer, checked: an array of specs of that kind and no other, so a
- * kind cannot add a guard another kind answers for.
- */
-/**
  * What a kind's `shape()` returned, checked unless the kind is one of the
  * package's, whose answer is its own specs or the list it was handed and is
  * taken as it is on every construction.
@@ -495,6 +491,10 @@ function ownSpecs(kind: CompiledKind, result: unknown): readonly GuardSpec[] {
     : requireOwnSpecs(result, kind.kind, 'shape');
 }
 
+/**
+ * A kind's answer, checked: an array of specs of that kind and no other, so a
+ * kind cannot add a guard another kind answers for.
+ */
 function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly GuardSpec[] {
   if (!Array.isArray(result)) {
     throw new TypeError(`kind '${kind}': ${hook}() must return an array of guard specs`);

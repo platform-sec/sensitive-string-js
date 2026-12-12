@@ -367,7 +367,10 @@ function classBinding(binding: PolicySource): ClassBinding {
  * it stands at the call, so it is walked every time. Holds one class and its
  * binding alive, where the map holds none.
  */
-let lastBoundClass: object | undefined;
+// Starts as an object nothing else holds, so a call with no class, which a
+// detached static method can make, misses the cache and fails in the walk
+// below as it did before the cache.
+let lastBoundClass: object = {};
 let lastBound: Bound | undefined;
 
 /** The nearest bound class at or above `target`, and its binding. */
@@ -621,7 +624,6 @@ function refuseFacadeOptions(options: SensitiveStringOptions): void {
   }
 }
 
-/** Whether a spec is of the same kind as `spec`. */
 /** Whether any of these specs is of `kind`. */
 function hasSpecOfKind(specs: readonly GuardSpec[], kind: string): boolean {
   for (const spec of specs) {
@@ -1474,11 +1476,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     };
     builtinHooksOf = (value, kind, owned) => {
       Sensitive.#refuseForeign(value, 'guardsOf');
-      return builtinHooksOfKind(
-        value.#guards,
-        kind,
-        owned ? (value.#own?.guards ?? NO_GUARDS) : undefined
-      );
+      // `#own` read first, as `guardsOf()` reads it, so a non-value fails on
+      // the same field and with the same message as it did there.
+      const among = owned ? (value.#own?.guards ?? NO_GUARDS) : undefined;
+      return builtinHooksOfKind(value.#guards, kind, among);
     };
     policyOf = (value) => {
       Sensitive.#refuseForeign(value, 'policyOf');
