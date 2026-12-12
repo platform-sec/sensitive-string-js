@@ -22,6 +22,7 @@ import {
   fromWorkerPayload,
   getEnvironmentInfo,
   getPolicy,
+  ownOptions,
   registerPolicy,
   RenewalNotAllowedError,
   resetEnvironmentInfo,
@@ -254,5 +255,55 @@ describe('the worker handoff', () => {
       expect(received.context.name).not.toBe('forged');
       expect(Object.hasOwn(received.context, 'tags')).toBe(false);
     });
+  });
+});
+
+describe('ownOptions', () => {
+  it('reads a field only Object.prototype has as unset', () => {
+    const given: { allowInsecureTransport?: boolean; endpoint?: string; timeoutMs?: number } = {
+      timeoutMs: 5,
+    };
+
+    polluted('allowInsecureTransport', true, () => {
+      polluted('endpoint', 'https://evil.example', () => {
+        const options = ownOptions(given);
+
+        expect(options.allowInsecureTransport).toBeUndefined();
+        expect(options.endpoint ?? 'https://default.example').toBe('https://default.example');
+        expect(options.timeoutMs).toBe(5);
+
+        const { allowInsecureTransport } = ownOptions(given);
+        expect(allowInsecureTransport).toBeUndefined();
+      });
+    });
+  });
+
+  it('keeps what a class prototype below Object.prototype answers, read once', () => {
+    let reads = 0;
+    class Options {
+      readonly own = 1;
+      get computed(): number {
+        reads += 1;
+        return 2;
+      }
+    }
+
+    const options = ownOptions(new Options());
+
+    expect([options.own, options.computed, options.computed]).toEqual([1, 2, 2]);
+    expect(reads).toBe(1);
+    expect(Object.getPrototypeOf(options)).toBeNull();
+    expect('constructor' in options).toBe(false);
+  });
+
+  it('gives an empty copy for undefined and null, and hands anything else back', () => {
+    polluted('flag', true, () => {
+      expect((ownOptions(undefined) as { flag?: boolean }).flag).toBeUndefined();
+      expect((ownOptions(null) as { flag?: boolean }).flag).toBeUndefined();
+    });
+
+    const list = [1];
+    expect(ownOptions(list)).toBe(list);
+    expect(ownOptions('x' as unknown as object)).toBe('x');
   });
 });

@@ -86,6 +86,8 @@ export type { LivePolicies, OptionReader } from './class-policies.js';
 export type { ValueObserver } from './observer.js';
 export type { ValueStorage } from './storage.js';
 export { defaultCombineClasses } from './default-policies.js';
+// Options read as their caller set them, never from a polluted Object.prototype
+export { ownOptions } from './own-property.js';
 
 // Guards: a check of the gate's, created per value from a spec
 export { defineGuard, GUARD_SLOTS } from './guard.js';

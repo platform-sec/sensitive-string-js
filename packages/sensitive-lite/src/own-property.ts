@@ -65,3 +65,51 @@ export function ownedField(target: unknown, key: string): unknown {
 
   return undefined;
 }
+
+/**
+ * A copy of an options object that holds only what its caller set, for code
+ * that reads options a caller usually leaves out.
+ *
+ * `options.allowInsecureTransport === true`, `options.endpoint ?? DEFAULT` and
+ * `const { allowedHosts } = options` all read `Object.prototype` when the
+ * caller left the field out. After a merge of untrusted JSON wrote
+ * `{"__proto__": {...}}` anywhere in the process, every one of them answers
+ * with the attacker's value: a credential sent over plain HTTP, a token sent
+ * to another host, a different program spawned. Read through this copy, a
+ * field the caller did not set is `undefined`, and the default applies.
+ *
+ * The copy has a null prototype and every field found on the options object
+ * or on a prototype below `Object.prototype`, so an options object built from
+ * a class keeps its getters' answers. Each getter runs once, here. `undefined`
+ * and `null` give an empty copy, and anything that is not an object is handed
+ * back as it is, so the caller's own check still refuses it as before.
+ *
+ * Shallow: a nested options object is a second call, where it is read.
+ */
+export function ownOptions<T extends object>(options: T): T;
+export function ownOptions<T extends object>(options: T | null | undefined): Partial<T>;
+export function ownOptions(options: unknown): unknown {
+  if (options === null || options === undefined) {
+    return Object.create(null) as object;
+  }
+
+  if ((typeof options !== 'object' && typeof options !== 'function') || Array.isArray(options)) {
+    return options;
+  }
+
+  const copy = Object.create(null) as Record<PropertyKey, unknown>;
+
+  for (
+    let level: object | null = options;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    for (const key of Reflect.ownKeys(level)) {
+      if (key !== 'constructor' && !Object.hasOwn(copy, key)) {
+        copy[key] = Reflect.get(options, key) as unknown;
+      }
+    }
+  }
+
+  return copy;
+}
