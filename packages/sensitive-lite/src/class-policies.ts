@@ -10,6 +10,7 @@
  * one only from the package's own modules.
  */
 
+import { rememberBoundPolicies } from './bound-policies.js';
 import { requirePolicyFieldsClaimed, type BoundPolicy, type CompiledKind } from './guard-kind.js';
 import type { CompiledObservers } from './observer.js';
 import type { StorageHooks } from './storage.js';
@@ -193,6 +194,8 @@ export function bindPolicies(
 
     policies.set(klass, freezePolicy(policy));
   }
+
+  rememberBoundPolicies(policies);
 
   return Object.freeze({
     policyFor(klass: SensitivityClass): SensitivityPolicy {

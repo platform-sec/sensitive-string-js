@@ -1,3 +1,5 @@
+import { boundPolicies, boundPolicyVersion } from './bound-policies.js';
+import type { SensitivityPolicy } from './types.js';
 import { getPolicy, getRegisteredClasses, policyRegistryVersion } from './policy.js';
 
 /**
@@ -37,13 +39,14 @@ const PROBE_B = 'SENSITIVE_STRING_MARKER_PROBE_OF_A_DELIBERATELY_DIFFERENT_LENGT
 /** The prefix every default policy in core produces. */
 export const MARKER_PREFIX = '[REDACTED:';
 
-let cachedVersion = -1;
+let cachedVersion = '';
 let cached: readonly (string | RegExp)[] = [];
 
 /**
- * Every matcher that recognises a redaction the policy registry can produce.
+ * Every matcher that recognises a redaction the policy registry, or a class
+ * bound with policies of its own, can produce.
  *
- * Derived from the registry rather than hardcoded, because `registerPolicy()`
+ * Derived from the policies rather than hardcoded, because `registerPolicy()`
  * accepts a `redact` of the caller's own and a guard that only knew the default
  * shape would miss exactly the deployment that customised it. Three sources,
  * in the order they are cheapest to be sure of:
@@ -68,20 +71,25 @@ let cached: readonly (string | RegExp)[] = [];
  * would not see.
  */
 export function redactionMatchers(): readonly (string | RegExp)[] {
-  const version = policyRegistryVersion();
+  const version = `${policyRegistryVersion()}:${boundPolicyVersion()}`;
   if (version === cachedVersion) return cached;
 
   const matchers: (string | RegExp)[] = [MARKER_PREFIX];
+  const policies: SensitivityPolicy[] = [];
 
   for (const klass of getRegisteredClasses()) {
-    let policy;
     try {
-      policy = getPolicy(klass);
+      policies.push(getPolicy(klass));
     } catch {
       // Registered a moment ago and gone now. Nothing to derive.
-      continue;
     }
+  }
 
+  // A class with policies of its own renders through them, never through the
+  // registry, so its markers are needles too.
+  policies.push(...boundPolicies());
+
+  for (const policy of policies) {
     // Declared on `SensitivityPolicy` by core, and checked rather than trusted:
     // a policy arrives from an application and the field is optional.
     if (policy.markerPattern instanceof RegExp) matchers.push(policy.markerPattern);
@@ -134,6 +142,6 @@ export function containsRedactionMarker(value: string): boolean {
  * object in place, which the registry cannot see.
  */
 export function resetRedactionMarkerCache(): void {
-  cachedVersion = -1;
+  cachedVersion = '';
   cached = [];
 }

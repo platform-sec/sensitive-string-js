@@ -8,6 +8,8 @@ import {
 } from '../../sensitive-lite/src/redaction-marker.js';
 import { getPolicy, registerPolicy, resetPolicies } from '../../sensitive-lite/src/policy.js';
 import { SensitiveString } from './facade.js';
+import { bindSensitive, createSensitive } from '../../sensitive-lite/src/factory.js';
+import { Sensitive } from '../../sensitive-lite/src/sensitive-string.js';
 import type { SensitivityClass } from '../../sensitive-lite/src/types.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
@@ -183,5 +185,53 @@ describe('the canary sweep', () => {
     for (const matcher of redactionMatchers()) {
       expect(String(matcher)).not.toContain(CANARY);
     }
+  });
+});
+
+describe('a class bound with policies of its own', () => {
+  it('finds the marker a createSensitive() class renders, and a bindSensitive() one', () => {
+    const ApiKey = createSensitive({
+      policies: { credential: { name: 'credential', redact: () => '[api-key]' } },
+    });
+    class Bound extends Sensitive<SensitivityClass> {
+      static {
+        bindSensitive(this, {
+          policies: { credential: { name: 'credential', redact: () => '{bound-key}' } },
+        });
+      }
+    }
+
+    const factory = String(new ApiKey(CANARY, 'credential'));
+    const declared = String(new Bound(CANARY, 'credential'));
+
+    expect(factory).toBe('[api-key]');
+    expect(declared).toBe('{bound-key}');
+    expect(containsRedactionMarker(`Bearer ${factory}`)).toBe(true);
+    expect(containsRedactionMarker(`Bearer ${declared}`)).toBe(true);
+    expect(containsRedactionMarker('Bearer api-key')).toBe(false);
+  });
+
+  it('finds a bound class marker pattern', () => {
+    const Tagged = createSensitive({
+      policies: {
+        sensitive: {
+          name: 'sensitive',
+          redact: (value) => `<key:${value.length}>`,
+          markerPattern: /<key:\d+>/,
+        },
+      },
+    });
+
+    expect(containsRedactionMarker(`x ${String(new Tagged(CANARY, 'sensitive'))} y`)).toBe(true);
+  });
+
+  it('sees a class bound after the matchers were first read', () => {
+    expect(containsRedactionMarker('[late-key]')).toBe(false);
+
+    const Late = createSensitive({
+      policies: { credential: { name: 'credential', redact: () => '[late-key]' } },
+    });
+
+    expect(containsRedactionMarker(String(new Late(CANARY, 'credential')))).toBe(true);
   });
 });
