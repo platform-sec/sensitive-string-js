@@ -82,6 +82,25 @@ const NODE_INSPECT_SYMBOL = Symbol.for('nodejs.util.inspect.custom');
 export const MAX_LABEL_LENGTH = 256;
 
 /**
+ * Refuse a label longer than {@link MAX_LABEL_LENGTH}, naming `where`.
+ *
+ * An operation that composes its result's label from its sources' (`concat`,
+ * `hash`, `hmac`, `matchGroups`, a template's `label`) calls this before it
+ * reads them, so the refusal neither audits nor charges a read it then
+ * discards. The constructor would refuse the label anyway, after the read.
+ *
+ * @internal
+ */
+export function refuseLongLabel(label: string | undefined, where: string): void {
+  if (label !== undefined && label.length > MAX_LABEL_LENGTH) {
+    throw new RangeError(
+      `${where}: a label is at most ${MAX_LABEL_LENGTH} characters, and this one would have ` +
+        `${label.length}`
+    );
+  }
+}
+
+/**
  * Name the kind of value the constructor refused, and nothing of its content:
  * the message may be logged, and an object or array can hold the secret that
  * was meant to be protected.
@@ -831,7 +850,13 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
-    if (typeof label === 'string' && label.length > MAX_LABEL_LENGTH) {
+    // A label that is not a string would reach every revocation pattern as
+    // whatever its `toString()` returns, past the length bound below.
+    if (label !== undefined && typeof label !== 'string') {
+      throw new TypeError(`A label is a string or undefined; received ${describeNonString(label)}`);
+    }
+
+    if (label !== undefined && label.length > MAX_LABEL_LENGTH) {
       throw new RangeError(
         `A label is at most ${MAX_LABEL_LENGTH} characters; this one has ${label.length}`
       );

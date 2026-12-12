@@ -8,6 +8,7 @@ import {
   type BoundClass,
   type PolicySource,
   isSensitiveValue,
+  refuseLongLabel,
 } from './sensitive-string.js';
 import { defaultCombineClasses } from './default-policies.js';
 import { registerLibraryFile } from './library-files.js';
@@ -222,6 +223,7 @@ function buildTemplate(
   // another factory has no policies to combine under, and refusing it after the
   // reveals would have audited and charged reads it never used.
   requireOneBinding(plan.sources, binding);
+  refuseLongLabel(options.label, 'sensitiveTemplate');
 
   const assembled: string[] = [];
 

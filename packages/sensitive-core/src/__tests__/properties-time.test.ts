@@ -18,6 +18,8 @@ import { describe, expect, it } from 'vitest';
 import {
   SensitiveString,
   checkClassifiedFieldsWrapped,
+  sensitiveTemplate,
+  withRevealContext,
   wrapSensitiveByClassification,
   type ClassificationSpec,
 } from '../index.js';
@@ -159,15 +161,37 @@ describe('classification, work per byte of payload', () => {
       }
     }
   });
+  it('refuses a payload nested thousands deep with the TypeError, not a stack overflow', () => {
+    let node: object = { secret: CANARY };
+    for (let level = 0; level < 50_000; level++) node = { a: node };
+    const spec: ClassificationSpec = { fallback: 'credential' };
+
+    expect(() => wrapSensitiveByClassification(node, spec)).toThrow(/more than 64 levels deep/);
+    expect(() => checkClassifiedFieldsWrapped(node, spec)).toThrow(/more than 64 levels deep/);
+  });
+
+  it('refuses a long path in an array of strings, and before a rule scans it', () => {
+    // A string element of an array is a leaf as an object's string is.
+    const listed = { ['k'.repeat(1030)]: [CANARY] };
+    const pattern = new CountingRegExp('password', 'i');
+    const spec: ClassificationSpec = {
+      rules: [{ pattern, klass: 'credential' }],
+      fallback: 'plain',
+    };
+
+    expect(() => wrapSensitiveByClassification(listed, spec)).toThrow(/dot path is 1032/);
+    expect(() => checkClassifiedFieldsWrapped(listed, spec)).toThrow(/dot path is 1032/);
+    expect(pattern.scanned).toBe(0);
+  });
 });
 
 describe('revocation patterns', () => {
   // The nested-quantifier heuristic documents that it "says nothing about
   // backtracking that arises between groups rather than inside one", and
   // those are what these are: several unbounded quantifiers over overlapping
-  // atoms in sequence, polynomial in the label's length. A label comes from
+  // atoms in sequence, polynomial in the label's length. A label came from
   // the wire unbounded (fixed: a label is at most 256 characters, and a
-  // pattern applies at most two repeating quantifiers). Measured before the
+  // pattern's backtracking is budgeted, below). Measured before the
   // fix, one reveal of a value deserialized with a
   // label of 'a' repeated n times under /.*a.*a.*a.*b/: n = 100, 174 ms;
   // n = 150, 1.4 s; n = 250, 75 s. Under /\w+\d+\w+$/ with '1' repeated n
@@ -185,15 +209,59 @@ describe('revocation patterns', () => {
     );
   });
 
-  it('accepts two repeating quantifiers, the most a label of the longest length makes cheap', () => {
-    for (const pattern of [/^svc-.*-prod-.*$/, /\w+\d+$/, /.*a.*b/]) {
-      expect(() => new Revocations().revokeByPattern(pattern, 'rotated')).not.toThrow();
+  // Choices in sequence multiply, so the check budgets them: an unbounded
+  // quantifier 8 bits, `?` 1, a range or an alternation log2 of its choices,
+  // 16 in all. The first version counted repeating quantifiers alone, which
+  // let `?` and empty alternations through: one `.*`, eight `a?` and another
+  // `.*` took 4.6 s per test against 256 `a`, and as many `(a|)`, 4.9 s.
+  const accepted = [
+    /^svc-.*-prod-.*$/,
+    /\w+\d+$/,
+    /.*a.*b/,
+    /^https?:\/\/.*$/,
+    /^svc-.*-(prod|staging)?$/,
+    new RegExp(`.*${'a?'.repeat(8)}!`),
+    /.*?a.*?b/,
+    // A fixed count chooses nothing.
+    /^backup-\d{4}-\d{2}-\d{2}$/,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    // Escapes, classes and group prefixes hold no quantifier.
+    /[*+]x\*\+.*a.*b/,
+    /^\u{61}\u{62}\u{63}-key$/u,
+    /^\p{L}+-.*$/u,
+    // A nested class, under `v`, which the compile target cannot write as a literal.
+    new RegExp('^[[a-z]*]-.*-.*$', 'v'),
+    /^(?<env>prod|dev)-.*$/,
+  ];
+  const overBudget = [
+    /^a.*-b.*-c.*$/,
+    new RegExp(`.*${'a?'.repeat(8)}.*!`),
+    new RegExp(`.*${'(a|)'.repeat(8)}.*!`),
+    /.*a?.*!/,
+    /.*a{2,}.*b/,
+    /.*a{1,4}a{1,4}.*b/,
+  ];
+
+  it('accepts a pattern within the backtracking budget', () => {
+    for (const pattern of accepted) {
+      expect(
+        () => new Revocations().revokeByPattern(pattern, 'rotated'),
+        String(pattern)
+      ).not.toThrow();
     }
-    expect(() => new Revocations().revokeByPattern(/^a.*-b.*-c.*$/, 'rotated')).toThrow(
-      /applies 3 repeating quantifiers/
-    );
-    // Inside a character class and escaped, neither is a quantifier.
-    expect(() => new Revocations().revokeByPattern(/[*+]x\*\+.*a.*b/, 'rotated')).not.toThrow();
+  });
+
+  it('refuses a pattern over the backtracking budget, and one with a backreference', () => {
+    for (const pattern of overBudget) {
+      expect(() => new Revocations().revokeByPattern(pattern, 'rotated'), String(pattern)).toThrow(
+        /ways to match a label, and a pattern may try 2\^16/
+      );
+    }
+    for (const pattern of [/(.*)(.*)\2\1!/, /(.*).*\1\1!/, /(?<x>a)\k<x>/]) {
+      expect(() => new Revocations().revokeByPattern(pattern, 'rotated'), String(pattern)).toThrow(
+        /uses a backreference/
+      );
+    }
   });
 
   it('refuses a label longer than 256 characters, constructed or deserialized', () => {
@@ -203,11 +271,47 @@ describe('revocation patterns', () => {
     expect(() => SensitiveString.deserialize({ ...wire, label: 'l'.repeat(257) })).toThrow(
       /label is longer than 256 characters/
     );
-    try {
-      new SensitiveString(CANARY, 'credential', CANARY.repeat(20));
-    } catch (error) {
-      expect(String(error)).not.toContain(CANARY);
+    expect(() => new SensitiveString(CANARY, 'credential', CANARY.repeat(20))).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(CANARY) as unknown })
+    );
+  });
+
+  it('refuses a label that is not a string, which would reach a pattern unbounded', () => {
+    const toStringLabel = { toString: () => 'l'.repeat(5000) };
+    for (const label of [new String('l'.repeat(5000)), ['l'.repeat(5000)], toStringLabel, 42]) {
+      expect(() => new SensitiveString(CANARY, 'credential', label as unknown as string)).toThrow(
+        TypeError
+      );
     }
+  });
+
+  it('refuses a composed label past 256 characters before reading the sources', () => {
+    let audits = 0;
+    const counted = (fn: () => unknown): unknown =>
+      withRevealContext({ name: 'test', auditReveal: () => audits++ }, fn);
+    const long = new SensitiveString(CANARY, 'credential', 'x'.repeat(200), { maxReveals: 1 });
+    const other = new SensitiveString(CANARY, 'credential', 'y'.repeat(200));
+    const near = new SensitiveString(CANARY, 'credential', 'z'.repeat(252), { maxReveals: 1 });
+
+    const refusals: [() => unknown, RegExp][] = [
+      [() => long.concat(other), /^concat: a label is at most 256/],
+      [() => near.hash('sha256'), /^hash: a label is at most 256/],
+      [() => near.hmac('sha256', 'key-bytes-of-some-length'), /^hmac: a label is at most 256/],
+      [() => near.matchGroups(/(?<group>.)/), /^matchGroups: a label is at most 256/],
+      [
+        () => sensitiveTemplate({ label: 'l'.repeat(257) })`v=${long}`,
+        /^sensitiveTemplate: a label is at most 256/,
+      ],
+    ];
+
+    for (const [run, message] of refusals) {
+      expect(() => counted(run)).toThrow(message);
+    }
+
+    // Nothing was audited or charged: each budget of one is still unspent.
+    expect(audits).toBe(0);
+    expect(long.reveal({ name: 'after', reason: 'test' })).toBe(CANARY);
+    expect(near.reveal({ name: 'after', reason: 'test' })).toBe(CANARY);
   });
 
   it('revokeByPattern refuses the nested quantifiers it documents, and accepts a plain one', () => {

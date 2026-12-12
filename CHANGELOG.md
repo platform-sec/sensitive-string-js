@@ -272,8 +272,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `redactCopy()` put `'[Too deep]'` in place of anything below 2000 and 1000 levels.
 - Three inputs cost more than linear time in their size. A revocation pattern with several repeating
   quantifiers backtracked polynomially in a label's length, and a label from the wire had no bound:
-  `revokeByPattern()` now refuses more than two quantifiers that repeat, and a label is at most 256
-  characters, at construction and in `deserialize()`. The classification walks classified every
+  `revokeByPattern()` now budgets a pattern's backtracking (two unbounded quantifiers' worth, with
+  `?` and alternations counted) and refuses backreferences, and a label is a string of at most 256
+  characters, at construction, in `deserialize()`, and before an operation composing one reads. The classification walks classified every
   leaf against its whole dot path, so a deep or long-keyed body cost the square of its size; they
   now refuse a payload past 64 levels or a leaf path past 1024 characters.
 

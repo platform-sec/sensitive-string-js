@@ -22,7 +22,7 @@
 import { registerLibraryFile } from './library-files.js';
 import { derivePart, readPartialQuery } from './operations.js';
 import { snapshotRegExp } from './regexp.js';
-import { readExposed, type Sensitive } from './sensitive-string.js';
+import { readExposed, refuseLongLabel, type Sensitive } from './sensitive-string.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 
 // These run between the caller and the gate, so a stack development mode
@@ -109,6 +109,19 @@ export function matchGroups<C extends SensitivityClass>(
   ctx: RevealContext | undefined
 ): Record<string, Sensitive<C>> | null {
   const regex = snapshotRegExp(pattern, 'matchGroups');
+
+  if (value.label !== undefined) {
+    // Every group the pattern names, matched or not: an alternation with an
+    // empty branch matches the empty string with each group undefined.
+    const names = Object.keys(
+      new RegExp(`(?:${regex.source})|`, regex.flags.replace(/[gy]/g, '')).exec('')?.groups ?? {}
+    );
+    const longest = names.reduce((a, b) => (b.length > a.length ? b : a), '');
+    if (names.length > 0) {
+      refuseLongLabel(`${value.label}:${longest}`, 'matchGroups');
+    }
+  }
+
   const found = regex.exec(readExposed(value, ctx));
 
   if (found === null) {

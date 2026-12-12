@@ -45,6 +45,40 @@ describe('sensitiveKeyword', () => {
     expect(body.email.label).toBe('email');
   });
 
+  test('leaves a property whose name is too long for a label unlabelled, not failed', async () => {
+    const app = buildApp();
+    const seen = capture<unknown>();
+    const schema = {
+      body: {
+        type: 'object',
+        additionalProperties: { type: 'string', sensitive: { klass: 'credential' } },
+      },
+    };
+
+    app.post('/bag', { schema }, async (request) => {
+      seen.set(request.body);
+
+      return { ok: true };
+    });
+
+    const fits = 'k'.repeat(256);
+    const tooLong = 'k'.repeat(257);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/bag',
+      payload: { [fits]: CANARY, [tooLong]: CANARY },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain(CANARY);
+
+    const body = seen.get() as Record<string, SensitiveString<'credential'>>;
+
+    expect(body[fits]?.label).toBe(fits);
+    expect(body[tooLong]).toBeInstanceOf(SensitiveString);
+    expect(body[tooLong]?.label).toBeUndefined();
+  });
+
   // TEST-FST-001, the rejection half: the raw string is validated, not the instance
   test('leaves a failing property to its own keywords, and echoes no value', async () => {
     const app = buildApp();

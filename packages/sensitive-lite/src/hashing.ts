@@ -24,6 +24,7 @@ import {
   Sensitive,
   isSensitiveValue,
   refuseForeignCopy,
+  refuseLongLabel,
 } from './sensitive-string.js';
 import type {
   HashAlgorithm,
@@ -107,6 +108,7 @@ export function hash(
   // Options are validated before the value is read, so a rejected call leaves
   // no audit record and charges nothing for a digest that was never taken.
   const plan = planHash('hash', algorithm, options);
+  refuseLongLabel(hashLabel(value.label, 'hash'), 'hash');
   const raw = readExposed(value, ctx, hashAuditDetails(plan));
 
   return deriveSensitiveString(applyHash(raw, plan), 'credential', hashLabel(value.label, 'hash'), [
@@ -164,6 +166,7 @@ export function hmac(
   requireHashingAllowed(value, 'hmac');
 
   const plan = planHash('hmac', algorithm, options);
+  refuseLongLabel(hashLabel(value.label, 'hmac'), 'hmac');
   const details = hmacAuditDetails(plan, key instanceof Sensitive);
 
   // The key is read and measured before the value is, which is the one place

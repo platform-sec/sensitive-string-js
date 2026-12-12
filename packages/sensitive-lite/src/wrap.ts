@@ -233,7 +233,7 @@ function refuseInstanceRoot(obj: unknown, where: string): void {
  * assigned: see `assignOwn`. A webhook body is the input this function was
  * written for, and an attacker chooses its keys.
  */
-function deepClone<T>(obj: T, where: string): T {
+function deepClone<T>(obj: T, where: string, maxDepth = Infinity, depth = 1): T {
   if (obj === null || typeof obj !== 'object') {
     return obj;
   }
@@ -246,13 +246,18 @@ function deepClone<T>(obj: T, where: string): T {
     return obj; // Don't clone SensitiveString instances
   }
 
+  // A container, as the walk counts one.
+  if (depth > maxDepth) {
+    refuseDeep(where);
+  }
+
   if (Array.isArray(obj)) {
-    return obj.map((item: unknown) => deepClone(item, where)) as T;
+    return obj.map((item: unknown) => deepClone(item, where, maxDepth, depth + 1)) as T;
   }
 
   const cloned: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
-    assignOwn(cloned, key, deepClone(value, where));
+    assignOwn(cloned, key, deepClone(value, where, maxDepth, depth + 1));
   }
 
   return cloned as T;
@@ -436,6 +441,13 @@ export const MAX_CLASSIFIED_DEPTH = 64;
  */
 export const MAX_CLASSIFIED_PATH_LENGTH = 1024;
 
+function refuseDeep(where: string): never {
+  throw new TypeError(
+    `${where}: the payload nests more than ${MAX_CLASSIFIED_DEPTH} levels deep; ` +
+      'flatten it or wrap it by path'
+  );
+}
+
 function refuseLongPath(where: string, path: string): void {
   if (path.length > MAX_CLASSIFIED_PATH_LENGTH) {
     throw new TypeError(
@@ -481,10 +493,7 @@ function walkLeaves(
   ) => void
 ): void {
   if (depth > MAX_CLASSIFIED_DEPTH) {
-    throw new TypeError(
-      `${where}: the payload nests more than ${MAX_CLASSIFIED_DEPTH} levels deep; ` +
-        'flatten it or wrap it by path'
-    );
+    refuseDeep(where);
   }
 
   if (Array.isArray(node)) {
@@ -553,7 +562,9 @@ function wrapByClassification<T extends object>(
   refuseInstanceRoot(obj, 'wrapSensitiveByClassification');
 
   const compiled = compileClassification(spec);
-  const result = deepClone(obj, 'wrapSensitiveByClassification') as
+  // The clone is bounded too, so a payload nested thousands deep is refused
+  // with the walk's TypeError rather than overflowing the stack first.
+  const result = deepClone(obj, 'wrapSensitiveByClassification', MAX_CLASSIFIED_DEPTH) as
     Record<string, unknown> | unknown[];
   const { label, options: construction } = options;
 

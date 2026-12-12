@@ -26,6 +26,7 @@ import {
   requireOneBinding,
   Sensitive,
   isSensitiveValue,
+  refuseLongLabel,
 } from './sensitive-string.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 
@@ -387,18 +388,19 @@ export function concat<D extends SensitivityClass>(
     requireOneBinding([value, other]);
   }
 
+  const otherLabel = other instanceof Sensitive ? other.label : undefined;
+  const combinedLabel =
+    value.label && otherLabel ? `${value.label}/${otherLabel}` : (value.label ?? otherLabel);
+  refuseLongLabel(combinedLabel, 'concat');
+
   const raw = readExposed(value, ctx);
   const rawOther = other instanceof Sensitive ? readExposed(other, ctx) : other;
   const otherClass: SensitivityClass = other instanceof Sensitive ? other.klass : 'sensitive';
-  const otherLabel = other instanceof Sensitive ? other.label : undefined;
 
   const policy = livePolicyOf(value);
   const combinedClass = policy.combineClasses
     ? policy.combineClasses(value.klass, otherClass)
     : defaultCombineClasses(value.klass, otherClass);
-
-  const combinedLabel =
-    value.label && otherLabel ? `${value.label}/${otherLabel}` : (value.label ?? otherLabel);
 
   const sources: Sensitive<SensitivityClass>[] =
     other instanceof Sensitive ? [value, other] : [value];

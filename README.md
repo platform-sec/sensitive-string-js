@@ -414,8 +414,10 @@ when a small derivative outlives the value it came from, not by default.
 
 ```typescript
 class SensitiveString<C extends SensitivityClass = 'sensitive'> {
-  // A label longer than 256 characters throws a RangeError here, and
-  // deserialize() refuses one in a payload.
+  // A label longer than 256 characters throws a RangeError here, a label
+  // that is not a string a TypeError, and deserialize() refuses either in a
+  // payload. An operation composing a longer label (concat, hash, hmac,
+  // matchGroups, a template's label) refuses before it reads anything.
   constructor(
     value: string,
     klass: C,
@@ -1164,11 +1166,16 @@ timestamp.
 the same input more than one way. A stored pattern is tested against every label a value carries, on
 a thread nothing can interrupt, so `(a+)+` in the list is a process that hangs on the first read
 after somebody revokes something. The heuristic is strict and rejects some safe patterns; the
-message says what to rewrite. A pattern may also apply at most two quantifiers that repeat (`*`,
-`+`, `{2,}`, `{1,5}`; not `?`) in all, nested or not. Three in sequence over overlapping atoms, as in
-`/^a.*-b.*-c.*$/`, backtrack polynomially and took up to 2 s against one 256-character label; two
-took about 20 ms. That figure holds because a label is at most 256 characters. Patterns are copied out of the caller's RegExp with `g` and `y`
-dropped, which would otherwise make a stored pattern match every other time it was consulted.
+message says what to rewrite.
+
+Choices in sequence multiply, so a pattern also has a backtracking budget of 16 bits. An unbounded
+quantifier (`*`, `+`, `{2,}`) counts 8, since it chooses among up to 256 lengths of a label; `?`
+counts 1, a range `{1,5}` or an alternation the log2 of its choices, and a fixed count `{4}`
+nothing. That allows two unbounded quantifiers, as in `/^svc-.*-prod-.*$/`, or one with eight
+optional parts, and refuses `/^a.*-b.*-c.*$/`, which took up to 2 s against one 256-character
+label. Patterns at the budget took 4 to 100 ms against the worst label measured. A backreference is
+refused outright. The bound holds because a label is at most 256 characters. Patterns are copied
+out of the caller's RegExp with `g` and `y` dropped, which would otherwise make a stored pattern match every other time it was consulted.
 
 A revoked value is not transmittable: `serialize()` reads the value, so it throws. The wire format
 carries a `revoked` flag for the other direction, so a payload assembled elsewhere can tell the

@@ -374,12 +374,16 @@ describe('never breaking the thing it measures (INV-MET-003)', () => {
   // MET-T011. The reveal has to survive a recording that cannot complete,
   // because the audit hook is the one path core does not wrap: a hook that
   // throws stops the reveal.
-  // Core does not validate the label's type, so a symbol reaches the event and
-  // the audit record as one. That is the recording failure this package can
-  // actually be handed, rather than an invented one: a symbol has no length
-  // and throws on string coercion, so building a series key from it fails.
-  const symbolLabelled = () =>
-    new SensitiveString(CANARY, 'credential', Symbol('api_key') as unknown as string);
+  // Core refuses a label that is not a string at construction, but `label` is
+  // an ordinary property of an unfrozen instance, so code that writes over it
+  // still hands this package a symbol through the event and the audit record.
+  // A symbol has no length and throws on string coercion, so building a series
+  // key from it fails.
+  const symbolLabelled = () => {
+    const value = new SensitiveString(CANARY, 'credential', 'api_key');
+    Object.defineProperty(value, 'label', { value: Symbol('api_key') });
+    return value;
+  };
 
   it('swallows a recording failure and lets the reveal through', () => {
     const metrics = collector();

@@ -109,6 +109,9 @@ export const SENSITIVE_KEYWORD = 'sensitive';
  * });
  * ```
  */
+/** The longest label core accepts, which a property name must fit to become one. */
+const MAX_LABEL_LENGTH = 256;
+
 export const sensitiveKeyword: SensitiveKeywordDefinition = {
   keyword: SENSITIVE_KEYWORD,
   type: 'string',
@@ -142,8 +145,12 @@ export const sensitiveKeyword: SensitiveKeywordDefinition = {
     }
 
     // An array item is addressed by index, and an index is a useless audit
-    // label, so only a property name becomes one by default.
-    const label = schema.label ?? (typeof property === 'string' ? property : undefined);
+    // label, so only a property name becomes one by default. A name longer
+    // than a label may be (256 characters) is left unlabelled rather than
+    // failing the request: under `additionalProperties` the client chose it.
+    const label =
+      schema.label ??
+      (typeof property === 'string' && property.length <= MAX_LABEL_LENGTH ? property : undefined);
 
     (parent as Record<string | number, unknown>)[property] = new SensitiveString(
       data,
