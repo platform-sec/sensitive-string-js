@@ -1,4 +1,4 @@
-import { SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
+import { SecretPayloadError, responseField } from '@platform-sec/sensitive-string-secrets';
 import type { ResolvedSecretRef, SecretMetadata } from '@platform-sec/sensitive-string-secrets';
 
 /**
@@ -161,7 +161,10 @@ export function parseKvResponse(
     typeof envelope['lease_duration'] === 'number' ? envelope['lease_duration'] : 0;
   const leaseId = typeof envelope['lease_id'] === 'string' ? envelope['lease_id'] : '';
   const renewable = envelope['renewable'] === true;
-  const outer = asRecord(envelope['data']);
+  // Own fields at both levels. A body with no `data` is refused, and read
+  // plainly it would take a map a polluting merge wrote to `Object.prototype`
+  // and serve it as the secret's fields.
+  const outer = asRecord(responseField(envelope, 'data'));
 
   if (outer === undefined) {
     throw new SecretPayloadError(
@@ -172,7 +175,7 @@ export function parseKvResponse(
   }
 
   if (kv === 2) {
-    const inner = asRecord(outer['data']);
+    const inner = asRecord(responseField(outer, 'data'));
     const metadata = asRecord(outer['metadata']) ?? {};
 
     if (inner === undefined) {

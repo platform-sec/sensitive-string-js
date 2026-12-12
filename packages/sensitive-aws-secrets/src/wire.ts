@@ -7,7 +7,11 @@
  * nothing downstream ever holds it.
  */
 
-import { SecretPayloadError, logicalLabel } from '@platform-sec/sensitive-string-secrets';
+import {
+  SecretPayloadError,
+  logicalLabel,
+  responseField,
+} from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderPayload,
   ResolvedSecretRef,
@@ -108,17 +112,24 @@ export function awsPayload(
   ref: ResolvedSecretRef,
   encoding: BinaryEncoding
 ): ProviderPayload {
-  if (typeof response.SecretString === 'string') {
-    return { kind: 'string', value: response.SecretString };
+  // Own fields only. A secret stored as binary arrives with no `SecretString`,
+  // and read plainly that absent field would be one a polluting merge wrote to
+  // `Object.prototype`: the attacker's string, wrapped as the credential.
+  const secretString = responseField(response, 'SecretString');
+
+  if (typeof secretString === 'string') {
+    return { kind: 'string', value: secretString };
   }
 
-  if (response.SecretBinary !== undefined) {
+  const secretBinary = responseField(response, 'SecretBinary');
+
+  if (secretBinary !== undefined) {
     return {
       kind: 'string',
       value: Buffer.from(
-        response.SecretBinary.buffer,
-        response.SecretBinary.byteOffset,
-        response.SecretBinary.byteLength
+        secretBinary.buffer,
+        secretBinary.byteOffset,
+        secretBinary.byteLength
       ).toString(encoding),
     };
   }

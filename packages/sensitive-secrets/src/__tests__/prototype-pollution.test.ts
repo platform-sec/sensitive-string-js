@@ -23,6 +23,7 @@ import { allSpec, jsonSpec } from '../classify.js';
 import { ReferenceRefusedError, SecretWriteRefusedError } from '../errors.js';
 import { lifetimeOptions, materialize } from '../materialize.js';
 import { createReferenceResolver, toReference } from '../reference.js';
+import { responseField } from '../response-field.js';
 import { BaseSecretSource, normalizeRef } from '../source.js';
 import { assertNoCanary } from '../testing.js';
 import type { ProviderResult, SecretRef } from '../types.js';
@@ -518,5 +519,45 @@ describe('watchFile()', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('responseField()', () => {
+  it('reads an own field, and a field on a class prototype below Object.prototype', () => {
+    expect(responseField({ SecretString: CANARY }, 'SecretString')).toBe(CANARY);
+
+    // An SDK model or a protobuf message keeps fields and getters on its class.
+    class Message {
+      get payload(): string {
+        return CANARY;
+      }
+    }
+    Object.defineProperty(Message.prototype, 'name', { value: '', enumerable: true });
+
+    expect(responseField(new Message(), 'payload')).toBe(CANARY);
+    expect(responseField(new Message(), 'name')).toBe('');
+    expect(responseField(Object.create({ data: CANARY }) as object, 'data')).toBe(CANARY);
+  });
+
+  it('reads a field only Object.prototype has as absent', async () => {
+    const nullPrototype = Object.create(null) as Record<string, unknown>;
+
+    expect(responseField({}, 'SecretString')).toBeUndefined();
+
+    await polluted('SecretString', CANARY, () => {
+      expect(({} as { SecretString?: string }).SecretString).toBe(CANARY);
+      expect(responseField({}, 'SecretString')).toBeUndefined();
+      expect(responseField(nullPrototype, 'SecretString')).toBeUndefined();
+      expect(responseField({ SecretString: 'own' }, 'SecretString')).toBe('own');
+    });
+  });
+
+  it('reads anything that is not an object as absent', async () => {
+    await polluted('data', CANARY, () => {
+      expect(responseField(undefined, 'data')).toBeUndefined();
+      expect(responseField(null, 'data')).toBeUndefined();
+      expect(responseField('text', 'data')).toBeUndefined();
+      expect(responseField(responseField({}, 'data'), 'data')).toBeUndefined();
+    });
   });
 });

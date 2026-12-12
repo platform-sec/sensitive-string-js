@@ -1,5 +1,6 @@
 import { RenewalNotAllowedError, SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
+import { responseField } from '@platform-sec/sensitive-string-secrets';
 import type { ResolvedSecretRef } from '@platform-sec/sensitive-string-secrets';
 
 import { tokenHeader } from './flavor.js';
@@ -129,9 +130,10 @@ export class VaultLease {
       body,
     });
 
-    const granted = leaseTtlMs(
-      (response.body as { lease_duration?: unknown } | undefined)?.lease_duration
-    );
+    // An own field. A renewal answered without a duration extends nothing, and
+    // read plainly it would take a duration a polluting merge wrote to
+    // `Object.prototype` and move every field's deadline out by it.
+    const granted = leaseTtlMs(responseField(responseField(response, 'body'), 'lease_duration'));
 
     if (granted === undefined) {
       return undefined;

@@ -7,7 +7,7 @@
  * rather than the request's is what a resolved ref reports.
  */
 
-import { SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
+import { SecretPayloadError, responseField } from '@platform-sec/sensitive-string-secrets';
 import type {
   ResolvedSecretRef,
   SecretLifetime,
@@ -102,7 +102,10 @@ export function verifiedPayload(
   ref: ResolvedSecretRef,
   requireChecksum: boolean
 ): string {
-  const data = payload.data;
+  // Own fields only, here and below: a payload with no `data` is refused, and
+  // read plainly it would take bytes a polluting merge wrote to
+  // `Object.prototype` and hand them out as the secret.
+  const data = responseField(payload, 'data');
 
   if (data === null || data === undefined) {
     throw new SecretPayloadError(
@@ -145,8 +148,11 @@ export function timestampToDate(timestamp: Timestamp | null | undefined): Date |
     return undefined;
   }
 
-  const seconds = Number(timestamp.seconds ?? 0);
-  const nanos = Number(timestamp.nanos ?? 0);
+  // Proto3 JSON leaves a zero field out, so a timestamp on a whole second has
+  // no `nanos`. Read plainly, that absent field would be one a polluting merge
+  // wrote to `Object.prototype`, and a large one moves an expiry out by days.
+  const seconds = Number(responseField(timestamp, 'seconds') ?? 0);
+  const nanos = Number(responseField(timestamp, 'nanos') ?? 0);
 
   if (!Number.isFinite(seconds) || !Number.isFinite(nanos)) {
     return undefined;
@@ -166,7 +172,9 @@ export function timestampToDate(timestamp: Timestamp | null | undefined): Date |
  * recording `latest` for both cannot tell them apart.
  */
 export function gcpResolvedRef(response: AccessResponse, ref: SecretRef): ResolvedSecretRef {
-  const name = response.name ?? undefined;
+  // An own field: the name decides the project and the secret a `readExpiry`
+  // describe asks about, and so whose `expireTime` becomes the deadline.
+  const name = responseField(response, 'name') ?? undefined;
   const parsed = name === undefined ? undefined : parseResource(name);
 
   return {

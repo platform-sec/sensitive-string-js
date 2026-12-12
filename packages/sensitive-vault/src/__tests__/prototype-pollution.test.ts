@@ -11,14 +11,18 @@
  * passes because the option is never read fails instead.
  */
 import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
 import { describe, expect, it } from 'vitest';
 
 import { VaultSecretSource } from '../source.js';
 import type { VaultSecretSourceOptions } from '../source.js';
 import { fetchTransport } from '../transport.js';
+import type { VaultRequest, VaultResponse, VaultTransport } from '../transport.js';
 import { FakeTransport, dynamicBody, kvV1Body, kvV2Body } from './fake-transport.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_vault_3e4r';
+const INHERITED = 'INHERITED_pollution_vault_value';
+const CONTEXT = { name: 'pollution-test' };
 const EVIL = 'https://evil.example';
 const ENDPOINT = 'https://vault.internal:8200';
 
@@ -305,6 +309,214 @@ describe('fetchTransport', () => {
 
       expect(new URL(sent[0]?.url ?? '').search).toBe('');
       expect(sent[0]?.headers).not.toContain('content-type');
+    });
+  });
+});
+
+describe('VaultSecretSource responses', () => {
+  const NO_BODY = Symbol('no body');
+
+  /**
+   * A transport answering every request from `reply`, with the response built
+   * before any pollution. `NO_BODY` leaves `body` out, as a caller's transport
+   * may for an empty response.
+   */
+  function answering(reply: (request: VaultRequest) => unknown) {
+    const requests: VaultRequest[] = [];
+    const transport: VaultTransport = {
+      request: (request) => {
+        requests.push(request);
+        const body = reply(request);
+
+        return Promise.resolve(
+          (body === NO_BODY ? { status: 200 } : { status: 200, body }) as VaultResponse
+        );
+      },
+    };
+
+    return { transport, requests };
+  }
+
+  const over = (transport: VaultTransport, options: Partial<VaultSecretSourceOptions> = {}) =>
+    new VaultSecretSource({ transport, token: token(), cache: { ttl: 0 }, ...options });
+
+  const kv = (body: unknown) =>
+    over(answering(() => body).transport, { mounts: [{ path: 'kv', kv: 2 }] });
+  const kv1 = (body: unknown) =>
+    over(answering(() => body).transport, { mounts: [{ path: 'kv', kv: 1 }] });
+  const readAll = (source: VaultSecretSource) => source.getAll('kv/db', { fallback: 'credential' });
+
+  /** `run` refuses under `field`, and not with the inherited value in its message. */
+  async function refusedUnder(field: string, value: unknown, run: () => Promise<unknown>) {
+    await expect(run()).rejects.toThrow(SecretPayloadError);
+
+    await polluted(field, value, async () => {
+      const error = await run().catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SecretPayloadError);
+      expect(String((error as Error).message)).not.toContain(INHERITED);
+    });
+  }
+
+  it("reads a KV body's own data", async () => {
+    const v2 = await readAll(kv(kvV2Body({ password: CANARY })));
+    expect(v2.fields.get('password')?.reveal(CONTEXT)).toBe(CANARY);
+
+    const v1 = await readAll(kv1(kvV1Body({ password: CANARY })));
+    expect(v1.fields.get('password')?.reveal(CONTEXT)).toBe(CANARY);
+  });
+
+  it('refuses a KV body with no data rather than an inherited map', async () => {
+    const empty = kv({ request_id: 'a1b2' });
+    await refusedUnder('data', { data: { password: INHERITED }, metadata: { version: 1 } }, () =>
+      readAll(empty)
+    );
+
+    const emptyV1 = kv1({ request_id: 'a1b2', lease_duration: 2_764_800 });
+    await refusedUnder('data', { password: INHERITED }, () => readAll(emptyV1));
+  });
+
+  it('refuses a KV v2 body with no inner data rather than an inherited map', async () => {
+    const metadataOnly = kv({ data: { metadata: { version: 3 } } });
+
+    await refusedUnder('data', { password: INHERITED }, () => readAll(metadataOnly));
+  });
+
+  it('reads a response without a body as no body, not as an inherited one', async () => {
+    const bodiless = kv(NO_BODY);
+
+    await refusedUnder('body', kvV2Body({ password: INHERITED }), () => readAll(bodiless));
+  });
+
+  describe('dynamic()', () => {
+    const lease = (body: unknown) => {
+      const answered = answering((request) => (request.path === 'database/creds/app' ? body : {}));
+
+      return { ...answered, source: over(answered.transport) };
+    };
+
+    it('refuses a lease response with no data rather than inherited credential fields', async () => {
+      const own = await lease(dynamicBody({ password: CANARY })).source.dynamic(
+        'database/creds/app'
+      );
+      expect(own.fields.get('password')?.reveal(CONTEXT)).toBe(CANARY);
+
+      const { source: empty } = lease({ lease_id: 'database/creds/app/1', lease_duration: 60 });
+      await refusedUnder('data', { password: INHERITED }, () =>
+        empty.dynamic('database/creds/app')
+      );
+    });
+
+    it('does not take an inherited renewable as permission to extend the lease', async () => {
+      const own = await lease(
+        dynamicBody({ password: CANARY }, { renewable: true })
+      ).source.dynamic('database/creds/app');
+      expect(own.renewable).toBe(true);
+      expect(own.fields.get('password')?.isRenewable()).toBe(true);
+
+      const { source: silent } = lease({
+        data: { password: CANARY },
+        lease_id: 'database/creds/app/1',
+        lease_duration: 60,
+      });
+
+      await polluted('renewable', true, async () => {
+        const read = await silent.dynamic('database/creds/app');
+
+        expect(read.renewable).toBe(false);
+        expect(read.fields.get('password')?.isRenewable()).toBe(false);
+      });
+    });
+
+    it('does not take an inherited lease_id as the lease to renew and revoke', async () => {
+      const own = lease(dynamicBody({ password: CANARY }, { leaseId: 'database/creds/app/1' }));
+      const read = await own.source.dynamic('database/creds/app');
+      expect(read.leaseId).toBe('database/creds/app/1');
+
+      const leaseless = lease({ data: { password: CANARY }, lease_duration: 60, renewable: false });
+
+      await polluted('lease_id', 'other/creds/admin/9', async () => {
+        const served = await leaseless.source.dynamic('database/creds/app');
+        await served.revoke();
+
+        expect(served.leaseId).toBe('');
+        expect(served.ttlRemaining()).toBeUndefined();
+        expect(leaseless.requests.at(-1)?.body).toEqual({ lease_id: '' });
+      });
+    });
+
+    it('extends nothing on a renewal answered without a duration', async () => {
+      const renewal = (reply: unknown) => {
+        const answered = answering((request) =>
+          request.path === 'sys/leases/renew'
+            ? reply
+            : dynamicBody({ password: CANARY }, { leaseDuration: 60 })
+        );
+
+        return over(answered.transport).dynamic('database/creds/app');
+      };
+
+      const own = await renewal({ lease_duration: 120 });
+      expect(await own.renew()).toBe(120_000);
+
+      const silent = await renewal({ lease_id: 'database/creds/app-readonly/abc123' });
+      const bodiless = await renewal(NO_BODY);
+
+      await polluted('lease_duration', 30 * 86_400, async () => {
+        expect(await silent.renew()).toBeUndefined();
+        expect(silent.ttlRemaining()).toBeLessThanOrEqual(60_000);
+      });
+
+      await polluted('body', { lease_duration: 30 * 86_400 }, async () => {
+        expect(await bodiless.renew()).toBeUndefined();
+        expect(bodiless.ttlRemaining()).toBeLessThanOrEqual(60_000);
+      });
+    });
+  });
+
+  describe('getWrapped() and unwrap()', () => {
+    const wrapped = (body: unknown) => over(answering(() => body).transport);
+    const wrap = (source: VaultSecretSource) => source.getWrapped('kv/db', 60);
+
+    it('reads its own wrapping token', async () => {
+      const own = await wrap(wrapped({ wrap_info: { token: CANARY, ttl: 60 } }));
+
+      expect(own.token.reveal(CONTEXT)).toBe(CANARY);
+    });
+
+    it('refuses a response that came back unwrapped rather than an inherited token', async () => {
+      // What Vault sends when wrapping was not applied, and the same with the
+      // field left out, as a proxy that rewrites the body may.
+      const unwrapped = wrapped({ ...(kvV2Body({ password: CANARY }) as object), wrap_info: null });
+      const without = wrapped(kvV2Body({ password: CANARY }));
+      const inherited = { token: INHERITED, ttl: 60 };
+
+      await refusedUnder('wrap_info', inherited, () => wrap(unwrapped));
+      await refusedUnder('wrap_info', inherited, () => wrap(without));
+    });
+
+    it('refuses wrap_info with no token rather than an inherited one', async () => {
+      const tokenless = wrapped({ wrap_info: { ttl: 60 } });
+
+      await refusedUnder('token', INHERITED, () => wrap(tokenless));
+    });
+
+    it('refuses a wrapping response without a body rather than an inherited one', async () => {
+      const bodiless = wrapped(NO_BODY);
+
+      await refusedUnder('body', { wrap_info: { token: INHERITED } }, () => wrap(bodiless));
+    });
+
+    it('refuses an unwrap with no data rather than an inherited map', async () => {
+      const wrapToken = new SensitiveString(CANARY, 'credential', 'wrapping-token');
+      const unwrap = (body: unknown) => () =>
+        wrapped(body).unwrap(wrapToken, { fallback: 'credential' });
+
+      const own = await unwrap({ data: { password: CANARY } })();
+      expect(own.fields.get('password')?.reveal(CONTEXT)).toBe(CANARY);
+
+      await refusedUnder('data', { password: INHERITED }, unwrap({ request_id: 'e5f6' }));
+      await refusedUnder('body', { data: { password: INHERITED } }, unwrap(NO_BODY));
     });
   });
 });

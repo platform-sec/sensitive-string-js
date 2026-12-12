@@ -1,5 +1,5 @@
 import { ownOptions } from '@platform-sec/sensitive-string-core';
-import { BaseSecretSource } from '@platform-sec/sensitive-string-secrets';
+import { BaseSecretSource, responseField } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
   SecretRef,
@@ -139,8 +139,12 @@ export class AzureSecretSource extends BaseSecretSource {
     // `value` is optional in the SDK's type, and an absent value on a
     // successful response is a real state rather than an impossible one: a
     // disabled or purged-but-recoverable secret can answer without one. It maps
-    // to an absence rather than to a non-null assertion.
-    if (secret.value === undefined) {
+    // to an absence rather than to a non-null assertion. Read as an own field,
+    // since that absent value would otherwise be one a polluting merge wrote to
+    // `Object.prototype`, handed out as the secret.
+    const value = responseField(secret, 'value');
+
+    if (value === undefined) {
       return null;
     }
 
@@ -149,7 +153,7 @@ export class AzureSecretSource extends BaseSecretSource {
     // The `KeyVaultSecret` stops here. Its `properties` bag has already been
     // reduced to non-secret metadata and the value is on the payload.
     return {
-      payload: { kind: 'string', value: secret.value },
+      payload: { kind: 'string', value },
       ref: resolved,
       ...(lifetime === undefined ? {} : { lifetime }),
     };

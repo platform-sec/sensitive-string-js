@@ -4,6 +4,7 @@ import {
   SecretPayloadError,
   decodeBase64Map,
   parsePayload,
+  responseField,
 } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
@@ -168,7 +169,10 @@ export class K8sSecretSource extends BaseSecretSource {
       metadata: k8sMetadata(secret),
     };
 
-    const data = secret.data;
+    // An own field. An empty Secret has no `data`, and read plainly that absent
+    // field would be a map a polluting merge wrote to `Object.prototype`,
+    // decoded and served as the Secret's keys.
+    const data = responseField(secret, 'data');
 
     if (data === undefined || Object.keys(data).length === 0) {
       if (secret[WRITE_ONLY] !== undefined) {
@@ -239,7 +243,10 @@ export function expandDockerConfig(
   const expanded: Record<string, unknown> = { ...decoded };
 
   for (const key of DOCKER_KEYS) {
-    const raw = decoded[key];
+    // An own field. A Secret carries at most one of the two keys, and read
+    // plainly the other would be a pull secret a polluting merge wrote to
+    // `Object.prototype`, its registries lifted into this Secret's keys.
+    const raw = responseField(decoded, key);
 
     if (raw === undefined) {
       continue;

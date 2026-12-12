@@ -1,5 +1,5 @@
 import { ownOptions } from '@platform-sec/sensitive-string-core';
-import { BaseSecretSource } from '@platform-sec/sensitive-string-secrets';
+import { BaseSecretSource, responseField } from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
   SecretLifetime,
@@ -138,7 +138,9 @@ export class GcpSecretSource extends BaseSecretSource {
     }
 
     const resolved = gcpResolvedRef(response, ref);
-    const payload = response.payload;
+    // An own field, so a response with no payload is an absence rather than
+    // one a polluting merge wrote to `Object.prototype`.
+    const payload = responseField(response, 'payload');
 
     if (payload === null || payload === undefined) {
       return null;

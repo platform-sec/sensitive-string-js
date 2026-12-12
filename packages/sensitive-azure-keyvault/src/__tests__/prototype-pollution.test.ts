@@ -11,9 +11,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { SecretNotYetValidError } from '../wire.js';
-import { FakeSecretClient, source } from './fake-client.js';
+import { FakeSecretClient, keyVaultSecret, source } from './fake-client.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_azure_5g6h';
+const INHERITED = 'INHERITED_pollution_azure_value';
 
 const prototype = Object.prototype as unknown as Record<string, unknown>;
 
@@ -58,5 +59,25 @@ describe('AzureSecretSource', () => {
         SecretNotYetValidError
       );
     });
+  });
+});
+
+describe('AzureSecretSource responses', () => {
+  it('reads a secret answered without a value as absent, not as an inherited value', async () => {
+    const own = await source(client({})).get('db-password');
+    expect(own.value.reveal({ name: 'pollution-test' })).toBe(CANARY);
+
+    // Built before the pollution, since the fake reads its fixture plainly.
+    const response = keyVaultSecret('db-password', {});
+    const valueless = { getSecret: () => Promise.resolve(response) };
+    expect(await source(valueless).getOptional('db-password')).toBeNull();
+
+    // Read under the pollution and asserted after it: a `value` on
+    // `Object.prototype` breaks every property descriptor in the process,
+    // the assertion library's included.
+    const reading = source(valueless);
+    const read = await polluted('value', INHERITED, () => reading.getOptional('db-password'));
+
+    expect(read?.value.reveal({ name: 'pollution-test' }) ?? null).toBeNull();
   });
 });

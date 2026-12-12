@@ -74,6 +74,10 @@ export { DECLARED_FALLBACK, allSpec, jsonSpec } from './classify.js';
 
 export { asObject, decodeBase64, decodeBase64Map, guardDecode, parsePayload } from './decode.js';
 
+// A response field read as absent when only `Object.prototype` has it, for the
+// provider packages, whose responses arrive with fields legitimately left out.
+export { responseField } from './response-field.js';
+
 export { materialize, lifetimeOptions } from './materialize.js';
 export type { Materialized, MaterializeOptions, PlainFieldValue } from './materialize.js';
 

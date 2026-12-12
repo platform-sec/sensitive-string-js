@@ -1,5 +1,10 @@
 import { ownOptions } from '@platform-sec/sensitive-string-core';
-import { BaseSecretSource, logicalLabel } from '@platform-sec/sensitive-string-secrets';
+import {
+  BaseSecretSource,
+  SecretPayloadError,
+  logicalLabel,
+  responseField,
+} from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
   SecretRef,
@@ -144,7 +149,7 @@ export class OciSecretSource extends BaseSecretSource {
       );
     }
 
-    let bundle: SecretBundle;
+    let bundle: SecretBundle | undefined;
 
     try {
       const response = byOcid
@@ -158,13 +163,23 @@ export class OciSecretSource extends BaseSecretSource {
             ...versionFields(ref.version),
           });
 
-      bundle = response.secretBundle;
+      // An own field, so a response without a bundle is not completed with one
+      // a polluting merge wrote to `Object.prototype`.
+      bundle = responseField(response, 'secretBundle');
     } catch (error) {
       if (isAbsence(error)) {
         return null;
       }
 
       throw error;
+    }
+
+    if (bundle === undefined) {
+      throw new SecretPayloadError(
+        `Secret '${byOcid ? 'oci-secret' : ref.path}' carried no secret bundle.`,
+        byOcid ? 'oci-secret' : ref.path,
+        ref.version ?? 'current'
+      );
     }
 
     // A read by OCID has no name to use, and the OCID cannot be one. The

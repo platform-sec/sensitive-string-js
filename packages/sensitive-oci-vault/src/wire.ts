@@ -9,7 +9,11 @@
  * enough that the README says so too.
  */
 
-import { SecretPayloadError, decodeBase64 } from '@platform-sec/sensitive-string-secrets';
+import {
+  SecretPayloadError,
+  decodeBase64,
+  responseField,
+} from '@platform-sec/sensitive-string-secrets';
 import type {
   ResolvedSecretRef,
   SecretLifetime,
@@ -106,7 +110,10 @@ export function versionFields(version: string | undefined): {
  * README under what this does not protect.
  */
 export function ociPayload(bundle: SecretBundle, ref: ResolvedSecretRef): string {
-  const content = bundle.secretBundleContent;
+  // Own fields at each level. Every absence below is refused, and read plainly
+  // each would take a field a polluting merge wrote to `Object.prototype`,
+  // ending in the attacker's content decoded and handed out as the secret.
+  const content = responseField(bundle, 'secretBundleContent');
 
   if (content === undefined) {
     throw new SecretPayloadError(
@@ -116,17 +123,21 @@ export function ociPayload(bundle: SecretBundle, ref: ResolvedSecretRef): string
     );
   }
 
-  if (content.contentType !== 'BASE64') {
+  const contentType = responseField(content, 'contentType');
+
+  if (contentType !== 'BASE64') {
     throw new SecretPayloadError(
       `Secret '${ref.path}' version '${ref.version}' arrived with content type ` +
-        `'${content.contentType}', which this package does not decode. Decoding an ` +
+        `'${String(contentType)}', which this package does not decode. Decoding an ` +
         `unrecognized type as base64 would produce garbage that looks like a secret.`,
       ref.path,
       ref.version
     );
   }
 
-  if (typeof content.content !== 'string') {
+  const encoded = responseField(content, 'content');
+
+  if (typeof encoded !== 'string') {
     throw new SecretPayloadError(
       `Secret '${ref.path}' version '${ref.version}' arrived with a BASE64 bundle carrying ` +
         `no content.`,
@@ -135,7 +146,7 @@ export function ociPayload(bundle: SecretBundle, ref: ResolvedSecretRef): string
     );
   }
 
-  return decodeBase64(content.content, ref);
+  return decodeBase64(encoded, ref);
 }
 
 /**

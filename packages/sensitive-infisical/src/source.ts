@@ -4,7 +4,11 @@ import {
   ownOptions,
 } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
-import { BaseSecretSource, SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
+import {
+  BaseSecretSource,
+  SecretPayloadError,
+  responseField,
+} from '@platform-sec/sensitive-string-secrets';
 import type {
   ProviderResult,
   ResolvedSecretRef,
@@ -190,7 +194,12 @@ export class InfisicalSecretSource extends BaseSecretSource {
       );
     }
 
-    const secrets = (body as { secrets?: unknown }).secrets;
+    // Own fields only, here and for each entry. A body with no `secrets` is
+    // refused, and read plainly it would take an array a polluting merge wrote
+    // to `Object.prototype`: a map of secrets nobody stored. An entry's missing
+    // key or value would likewise be the attacker's, which can file a secret
+    // under a name its classification calls plain.
+    const secrets = responseField(body, 'secrets');
 
     if (!Array.isArray(secrets)) {
       throw new SecretPayloadError(
@@ -203,7 +212,7 @@ export class InfisicalSecretSource extends BaseSecretSource {
     const map: Record<string, unknown> = {};
 
     for (const entry of secrets as readonly RawSecret[]) {
-      const key = entry.secretKey;
+      const key = responseField(entry, 'secretKey');
 
       if (typeof key !== 'string' || key === '') {
         throw new SecretPayloadError(
@@ -223,7 +232,7 @@ export class InfisicalSecretSource extends BaseSecretSource {
         );
       }
 
-      map[key] = entry.secretValue;
+      map[key] = responseField(entry, 'secretValue');
     }
 
     return map;

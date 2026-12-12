@@ -10,6 +10,7 @@ import {
   allSpec,
   materialize,
   normalizeRef,
+  responseField,
 } from '@platform-sec/sensitive-string-secrets';
 import type {
   GetAllOptions,
@@ -252,7 +253,12 @@ export class VaultSecretSource extends BaseSecretSource {
       lease_duration?: unknown;
       renewable?: unknown;
     };
-    const data = envelope.data;
+    // Own fields only, for every field of this envelope that decides what is
+    // served. A missing `data` would otherwise be credential fields a polluting
+    // merge wrote to `Object.prototype`, a missing `renewable` an inherited
+    // permission to extend the lease, and a missing `lease_id` the lease that
+    // `renew()` and `revoke()` then act on.
+    const data = responseField(envelope, 'data');
 
     if (data === null || typeof data !== 'object' || Array.isArray(data)) {
       throw new SecretPayloadError(
@@ -262,8 +268,9 @@ export class VaultSecretSource extends BaseSecretSource {
       );
     }
 
-    const leaseId = typeof envelope.lease_id === 'string' ? envelope.lease_id : '';
-    const renewable = envelope.renewable === true;
+    const leaseIdField = responseField(envelope, 'lease_id');
+    const leaseId = typeof leaseIdField === 'string' ? leaseIdField : '';
+    const renewable = responseField(envelope, 'renewable') === true;
     // The lease id is what says a lease exists, not the duration. A response
     // carrying a duration and no lease id is reporting a cache hint, which is
     // what a KV v1 read does, and binding it would expire a credential nothing
@@ -320,9 +327,13 @@ export class VaultSecretSource extends BaseSecretSource {
       headers: { ...this.#headers(), 'X-Vault-Wrap-TTL': String(wrapTtlSeconds) },
     });
 
-    const info = (response.body as { wrap_info?: Record<string, unknown> } | undefined)?.wrap_info;
+    // Own fields at both levels. A response that came back unwrapped has no
+    // `wrap_info`, and read plainly it would take a wrapping token a polluting
+    // merge wrote to `Object.prototype`, whose unwrap serves the attacker's data.
+    const info = responseField(responseField(response, 'body'), 'wrap_info');
+    const wrapToken = responseField(info, 'token');
 
-    if (info === undefined || typeof info['token'] !== 'string') {
+    if (info === undefined || info === null || typeof wrapToken !== 'string') {
       throw new SecretPayloadError(
         `Secret '${ref.path}' did not come back wrapped. Check that response wrapping is ` +
           `permitted for this path.`,
@@ -331,17 +342,19 @@ export class VaultSecretSource extends BaseSecretSource {
       );
     }
 
-    const ttlSeconds = typeof info['ttl'] === 'number' ? info['ttl'] : undefined;
+    const wrapInfo = info as Record<string, unknown>;
+    const ttlSeconds = typeof wrapInfo['ttl'] === 'number' ? wrapInfo['ttl'] : undefined;
     const ttl = leaseTtlMs(ttlSeconds);
 
     return {
       token: new SensitiveString(
-        info['token'],
+        wrapToken,
         'credential',
         `${this.deriveLabel(ref)}#wrapping-token`,
         ttl === undefined ? undefined : { ttl }
       ),
-      accessor: typeof info['wrapped_accessor'] === 'string' ? info['wrapped_accessor'] : undefined,
+      accessor:
+        typeof wrapInfo['wrapped_accessor'] === 'string' ? wrapInfo['wrapped_accessor'] : undefined,
       ttlSeconds,
     };
   }
@@ -372,7 +385,9 @@ export class VaultSecretSource extends BaseSecretSource {
       version: 'unwrapped',
       metadata: { flavor: this.flavor },
     };
-    const data = (response.body as { data?: unknown } | undefined)?.data;
+    // An own field: a response with no `data` is refused, rather than serving
+    // a map a polluting merge wrote to `Object.prototype`.
+    const data = responseField(responseField(response, 'body'), 'data');
 
     if (data === null || data === undefined || typeof data !== 'object' || Array.isArray(data)) {
       throw new SecretPayloadError('The unwrap response carried no data.', ref.path, ref.version);
@@ -481,7 +496,10 @@ export class VaultSecretSource extends BaseSecretSource {
         ...(version === undefined ? {} : { query: { version } }),
       });
 
-      return response.body;
+      // An own field, as every response read below is: a transport of the
+      // caller's that leaves `body` out for an empty response would otherwise
+      // hand on a body a polluting merge wrote to `Object.prototype`.
+      return responseField(response, 'body');
     } catch (error) {
       // A 404 is an absence. A 403 is an authorization failure and keeps
       // throwing, so `getOptional` never turns a broken policy into a missing

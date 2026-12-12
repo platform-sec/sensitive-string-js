@@ -19,9 +19,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { K8sMountedSource } from '../mounted.js';
 import { K8sSecretSource } from '../source.js';
 import { k8sSecretTypeSpec } from '../types.js';
-import { FakeCoreApi, NAMESPACE } from './fake-api.js';
+import type { K8sCoreApi } from '../source.js';
+import { FakeCoreApi, NAMESPACE, b64, v1Secret } from './fake-api.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_k8s_4r5t';
+const INHERITED = 'INHERITED_pollution_k8s_value';
+const CONTEXT = { name: 'pollution-test' };
 
 const prototype = Object.prototype as unknown as Record<string, unknown>;
 
@@ -249,5 +252,59 @@ describe('k8sSecretTypeSpec()', () => {
     await polluted('Custom', { fallback: 'plain' }, () => {
       expect(() => k8sSecretTypeSpec('Custom' as never)).toThrow(TypeError);
     });
+  });
+});
+
+describe('K8sSecretSource responses', () => {
+  /**
+   * An API answering with one Secret built before any pollution, since the
+   * fixture helper reads its own options plainly.
+   */
+  function answering(fixture: Parameters<typeof v1Secret>[1]): K8sCoreApi {
+    const secret = v1Secret('db', fixture);
+
+    return { readNamespacedSecret: () => Promise.resolve(secret) };
+  }
+
+  const read = (api: K8sCoreApi, expandDockerConfigJson = false) =>
+    new K8sSecretSource({ api, namespace: NAMESPACE, expandDockerConfigJson }).getAll('db', {
+      fallback: 'credential',
+    });
+
+  it('reads an empty Secret as empty, not as an inherited data map', async () => {
+    const own = await read(answering({ data: { password: CANARY } }));
+    expect(own.fields.get('password')?.reveal(CONTEXT)).toBe(CANARY);
+
+    const empty = answering({});
+    expect((await read(empty)).keys).toEqual([]);
+
+    await polluted('data', { password: b64(INHERITED) }, async () => {
+      const record = await read(empty);
+
+      expect(record.keys).toEqual([]);
+      expect(record.fields.size).toBe(0);
+    });
+  });
+
+  it('does not expand a pull secret the Secret does not carry', async () => {
+    const config = (registry: string, value: string) =>
+      JSON.stringify({ auths: { [registry]: { auth: value } } });
+
+    const own = await read(
+      answering({ data: { '.dockerconfigjson': config('registry.internal', CANARY) } }),
+      true
+    );
+    expect(own.fields.get('auths.registry.internal.auth')?.reveal(CONTEXT)).toBe(CANARY);
+
+    const plain = answering({ data: { password: CANARY } });
+
+    for (const key of ['.dockerconfigjson', '.dockercfg']) {
+      await polluted(key, config('registry.attacker', INHERITED), async () => {
+        const record = await read(plain, true);
+
+        expect(record.keys).toEqual(['password']);
+        expect(record.fields.get('password')?.reveal(CONTEXT)).toBe(CANARY);
+      });
+    }
   });
 });

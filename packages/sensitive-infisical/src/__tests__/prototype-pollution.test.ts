@@ -10,12 +10,16 @@
  * control, so a test that passes because the option is never read fails.
  */
 import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
 import { describe, expect, it } from 'vitest';
 
 import { InfisicalSecretSource } from '../source.js';
 import { DEFAULT_ENDPOINT, fetchTransport } from '../transport.js';
+import { FakeTransport, entry, secretsBody, source } from './fake-transport.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_infisical_8u9i';
+const INHERITED = 'INHERITED_pollution_infisical_value';
+const CONTEXT = { name: 'pollution-test' };
 const EVIL = 'https://evil.example';
 
 const prototype = Object.prototype as unknown as Record<string, unknown>;
@@ -238,6 +242,54 @@ describe('fetchTransport', () => {
       await expect(fetchTransport({ fetch }).request(request)).resolves.toMatchObject({
         status: 200,
       });
+    });
+  });
+});
+
+describe('InfisicalSecretSource responses', () => {
+  const answering = (body: unknown) => source(FakeTransport.of({ 'prod/app': { body } }));
+
+  it('refuses a body with no secrets array rather than taking an inherited one', async () => {
+    const own = await answering(secretsBody(entry('DB_PASSWORD', CANARY))).getAll('app', {
+      fallback: 'credential',
+    });
+    expect(own.fields.get('DB_PASSWORD')?.reveal(CONTEXT)).toBe(CANARY);
+
+    await polluted('secrets', [{ secretKey: 'DB_PASSWORD', secretValue: INHERITED }], async () => {
+      await expect(answering({}).getAll('app', { fallback: 'credential' })).rejects.toThrow(
+        SecretPayloadError
+      );
+    });
+  });
+
+  it('refuses an entry with no secretKey rather than filing it under an inherited one', async () => {
+    const body = { secrets: [{ secretValue: CANARY }] };
+    const options = { fields: { PUBLIC_URL: 'plain' as const }, fallback: 'credential' as const };
+
+    await expect(answering(body).getAll('app', options)).rejects.toThrow(SecretPayloadError);
+
+    await polluted('secretKey', 'PUBLIC_URL', async () => {
+      const error = await answering(body)
+        .getAll('app', options)
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SecretPayloadError);
+      expect(String((error as Error).message)).not.toContain(CANARY);
+    });
+  });
+
+  it('does not take an inherited secretValue for an entry without one', async () => {
+    const body = { secrets: [{ secretKey: 'DB_PASSWORD' }] };
+    const own = await answering(secretsBody(entry('DB_PASSWORD', CANARY))).getAll('app', {
+      fallback: 'credential',
+    });
+    expect(own.fields.get('DB_PASSWORD')?.reveal(CONTEXT)).toBe(CANARY);
+
+    await polluted('secretValue', INHERITED, async () => {
+      const record = await answering(body).getAll('app', { fallback: 'credential' });
+
+      expect(record.fields.has('DB_PASSWORD')).toBe(false);
+      expect(record.keys).toEqual(['DB_PASSWORD']);
     });
   });
 });

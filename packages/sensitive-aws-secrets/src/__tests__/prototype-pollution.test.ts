@@ -7,12 +7,15 @@
  * secret goes or how it is classified, so the test pollutes every one of them
  * at once and asserts the result matches a clean run.
  */
+import { SecretPayloadError } from '@platform-sec/sensitive-string-secrets';
 import { describe, expect, it } from 'vitest';
 
 import { FakeSecretsManager, getResponse, describeResponse } from './fake-client.js';
 import { AwsSecretSource } from '../source.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_aws_7y8u';
+const INHERITED = 'INHERITED_pollution_aws_value';
+const CONTEXT = { name: 'pollution-test' };
 
 const prototype = Object.prototype as unknown as Record<string, unknown>;
 
@@ -78,5 +81,34 @@ describe('AwsSecretSource', () => {
         expect(await run()).toEqual(clean);
       }
     );
+  });
+});
+
+describe('AwsSecretSource responses', () => {
+  const read = async (fields: Parameters<typeof getResponse>[1]) => {
+    const client = FakeSecretsManager.of({ 'prod/db': { get: getResponse('prod/db', fields) } });
+    const record = await new AwsSecretSource({ client, cache: { ttl: 0 } }).get('prod/db');
+
+    return record.value.reveal(CONTEXT);
+  };
+
+  it('reads SecretBinary for a binary secret, not an inherited SecretString', async () => {
+    expect(await read({ SecretString: CANARY })).toBe(CANARY);
+    expect(await read({ SecretBinary: Buffer.from(CANARY) })).toBe(CANARY);
+
+    await polluted('SecretString', INHERITED, async () => {
+      expect(await read({ SecretBinary: Buffer.from(CANARY) })).toBe(CANARY);
+    });
+  });
+
+  it('refuses a response carrying neither field, whatever SecretBinary is inherited', async () => {
+    expect(await read({ SecretBinary: Buffer.from(INHERITED) })).toBe(INHERITED);
+
+    await polluted('SecretBinary', Buffer.from(INHERITED), async () => {
+      const error = await read({}).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(SecretPayloadError);
+      expect(String((error as Error).message)).not.toContain(INHERITED);
+    });
   });
 });
