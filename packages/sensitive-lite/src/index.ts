@@ -79,6 +79,7 @@ export { bindSensitive, createSensitive } from './factory.js';
 export type {
   BindSensitiveOptions,
   CreateSensitiveOptions,
+  CreateSensitiveWithOptions,
   SensitiveWithOptions,
 } from './factory.js';
 export type { LivePolicies, OptionReader } from './class-policies.js';

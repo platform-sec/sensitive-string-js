@@ -70,7 +70,9 @@ write, which `SensitiveString` reads; a class given them is revoked with it.
 
 A class declared as `class X extends Sensitive` is bound from its own static block with
 `bindSensitive(this, options)`, which takes the options `createSensitive()` takes other than
-`extend`.
+`extend`. Bound with `options: sensitiveStringOptions`, it declares `extends (Sensitive as
+SensitiveWithOptions)<C>` for its constructor's type to take `ttl` and the rest, since a call in the
+static block cannot change the declared type.
 
 ## Entry points
 

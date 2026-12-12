@@ -2771,6 +2771,34 @@ export class Token<K extends SensitivityClass = SensitivityClass> extends Sensit
 `SensitiveString` is, and `sensitiveStringOptions` (from `/options`) gives it `SensitiveString`'s
 options, `ttl`, `maxReveals` and the rest, read as guards. Only the package makes either.
 
+A type follows the reader only as far as it can see it. `createSensitive()` types its class as
+`SensitiveWithOptions` when the config it is given says it has the reader: a literal does, and so
+does a variable written with `satisfies CreateSensitiveOptions` or annotated
+`CreateSensitiveWithOptions`. A variable annotated `CreateSensitiveOptions` may or may not have it, so
+its class is typed as one without, and refuses `ttl` at compile time that it takes at runtime. An
+`extend` beside the reader receives the class as `SensitiveWithOptions`, so its subclass takes the
+options too. A declared class is typed by its declaration, which `bindSensitive()` in its static
+block cannot change, so a class bound with the reader extends the base under the reader's type:
+
+```typescript
+import { bindSensitive, Sensitive, type SensitiveWithOptions, type SensitivityClass } from '@platform-sec/sensitive-string-lite';
+import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/options';
+import { ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
+
+export class Token<K extends SensitivityClass = SensitivityClass> extends (
+  Sensitive as SensitiveWithOptions
+)<K> {
+  static {
+    bindSensitive(this, { options: sensitiveStringOptions, kinds: [ttlGuardKind] });
+  }
+}
+
+new Token(raw, 'credential', 'token', { ttl: 60_000 });
+```
+
+That cast is a promise the binding has to keep: without `options: sensitiveStringOptions` the
+class compiles `{ ttl }` and refuses it when constructed.
+
 `SensitiveString` is the same mechanism bound to the live registry. Every class the factory makes,
 and `SensitiveString` itself, extends the base class `Sensitive`, whose gated members take the
 reveal context as a required argument. Pass `undefined` to state that there is none.

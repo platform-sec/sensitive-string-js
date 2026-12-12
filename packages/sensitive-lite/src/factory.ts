@@ -48,7 +48,9 @@ export interface BindSensitiveOptions {
    * `registryPolicies`, to read the registry live, as `SensitiveString` does.
    */
   readonly policies?:
-    Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>> | LivePolicies;
+    | Readonly<Partial<Record<SensitivityClass, SensitivityPolicy | BoundPolicy>>>
+    | LivePolicies
+    | undefined;
   /**
    * The guard kinds the class accepts. A kind shapes every new value's guards
    * of its name, and gives them a wire form; a guard of any other kind refuses
@@ -56,7 +58,7 @@ export interface BindSensitiveOptions {
    * refuses `deserialize()`. A field a policy sets must be read by the class or
    * by one of these.
    */
-  readonly kinds?: readonly GuardKind[];
+  readonly kinds?: readonly GuardKind[] | undefined;
   /**
    * What hears of the class's values: `devModeObserver`, `redactionValueObserver`
    * and `memoryHygieneObserver`, which `SensitiveString` has all three of. Each
@@ -65,7 +67,7 @@ export interface BindSensitiveOptions {
    * `observeRedactions()`, and neither tracked nor frozen by memory hygiene
    * unless its class was given the observer that does it.
    */
-  readonly observers?: readonly ValueObserver[];
+  readonly observers?: readonly ValueObserver[] | undefined;
   /**
    * How the class may store a value: `sealedStorage`, which `SensitiveString`
    * has, holds a value as ciphertext when it is constructed with
@@ -74,7 +76,7 @@ export interface BindSensitiveOptions {
    * every value is a string, and `{ sealed: true }` and `fromBuffer()` are
    * refused rather than given one.
    */
-  readonly storage?: ValueStorage;
+  readonly storage?: ValueStorage | undefined;
   /**
    * `sensitiveStringOptions`, to read `SensitiveString`'s options (`ttl`,
    * `maxReveals`, `revocationRegistry`, `restrictions`, `destinations`,
@@ -82,7 +84,7 @@ export interface BindSensitiveOptions {
    * takes guards through `guards` alone and refuses those options, naming the
    * guard to use instead.
    */
-  readonly options?: OptionReader;
+  readonly options?: OptionReader | undefined;
   /**
    * The label and pattern lists the class's values are revoked by, which
    * needs `revocationGuardKind` among the kinds. `processRevocations` are the lists
@@ -91,27 +93,67 @@ export interface BindSensitiveOptions {
    * class is refused only by `revoke()`, a registry or a payload marked revoked,
    * never by a label.
    */
-  readonly revocations?: Revocations;
+  readonly revocations?: Revocations | undefined;
 }
 
-/** What `createSensitive()` takes. */
+/**
+ * What `createSensitive()` takes.
+ *
+ * A config held in a variable keeps what the call returns only if its type says
+ * whether it has `options: sensitiveStringOptions`. Annotated as
+ * `CreateSensitiveOptions`, it could have the reader or not, so the class is
+ * typed as one without it and its constructor refuses `ttl` and the rest at
+ * compile time, though the class takes them. Write `satisfies
+ * CreateSensitiveOptions`, or annotate a config with the reader as
+ * `CreateSensitiveWithOptions`.
+ */
 export interface CreateSensitiveOptions<
   R extends BoundClass = typeof Sensitive,
+  B extends BoundClass = typeof Sensitive,
 > extends BindSensitiveOptions {
   /**
    * Receives the bound class and returns a subclass of it, which the factory
    * binds to the same policies and returns instead. How a class adds members,
    * or a constructor of its own: the package never runs that constructor for a
-   * value it builds, so it may fix the class or the label.
+   * value it builds, so it may fix the class or the label. Given
+   * `options: sensitiveStringOptions` beside it, the class it receives is typed
+   * `SensitiveWithOptions`, so a subclass takes `ttl` and the rest as well.
    */
-  readonly extend?: (base: typeof Sensitive) => R;
+  readonly extend?: ((base: B) => R) | undefined;
 }
+
+/**
+ * What `createSensitive()` takes for a class that reads `SensitiveString`'s
+ * options, `options: sensitiveStringOptions`: the type to annotate such a
+ * config with, so the call still returns a `SensitiveWithOptions`.
+ */
+export type CreateSensitiveWithOptions<R extends BoundClass = SensitiveWithOptions> =
+  CreateSensitiveOptions<R, SensitiveWithOptions> & { readonly options: OptionReader };
 
 /**
  * A class given `options: sensitiveStringOptions`, whose constructor also takes
  * `SensitiveString`'s options (`ttl`, `maxReveals` and the rest), since it reads
  * them as the package's guards. Every other class's constructor takes
  * `SensitiveOptions` alone and refuses those at runtime.
+ *
+ * A class bound with `bindSensitive()` is typed by its declaration, which a call
+ * in its static block cannot change. To give it these options, extend the base
+ * under this type, or declare a constructor that takes them as
+ * `SensitiveString` does:
+ *
+ * ```ts
+ * class Token<C extends SensitivityClass = SensitivityClass> extends (
+ *   Sensitive as SensitiveWithOptions
+ * )<C> {
+ *   static {
+ *     bindSensitive(this, { options: sensitiveStringOptions, kinds: [ttlGuardKind] });
+ *   }
+ * }
+ * ```
+ *
+ * The type does not bind the reader: a class typed this way without
+ * `options: sensitiveStringOptions` in its binding compiles `{ ttl }` and
+ * refuses it when constructed.
  */
 export type SensitiveWithOptions = typeof Sensitive & {
   new <C extends SensitivityClass = 'sensitive'>(
@@ -145,14 +187,18 @@ export type SensitiveWithOptions = typeof Sensitive & {
  * @throws Error For a `redact` that returns the value it was given.
  */
 export function createSensitive<R extends BoundClass>(
+  options: CreateSensitiveWithOptions<R> & {
+    readonly extend: (base: SensitiveWithOptions) => R;
+  }
+): R;
+export function createSensitive<R extends BoundClass>(
   options: CreateSensitiveOptions<R> & { readonly extend: (base: typeof Sensitive) => R }
 ): R;
-export function createSensitive(
-  options: CreateSensitiveOptions & { readonly options: OptionReader; readonly extend?: undefined }
-): SensitiveWithOptions;
+export function createSensitive(options: CreateSensitiveWithOptions): SensitiveWithOptions;
 export function createSensitive(options?: CreateSensitiveOptions): typeof Sensitive;
 export function createSensitive<R extends BoundClass>(
-  options: CreateSensitiveOptions<R> = {}
+  // `never`: each overload's `extend` takes the class it is typed to receive.
+  options: CreateSensitiveOptions<R, never> = {}
 ): typeof Sensitive | R {
   const binding = compileBinding(options, 'createSensitive');
 
@@ -169,7 +215,7 @@ export function createSensitive<R extends BoundClass>(
     throw new TypeError('createSensitive: extend must be a function that returns a class');
   }
 
-  const extended: unknown = options.extend(Bound);
+  const extended: unknown = (options.extend as (base: typeof Sensitive) => unknown)(Bound);
 
   if (
     typeof extended !== 'function' ||

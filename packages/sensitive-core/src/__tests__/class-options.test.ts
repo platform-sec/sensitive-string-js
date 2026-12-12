@@ -26,6 +26,8 @@ import {
   bindSensitive,
   createSensitive,
   guardsOf,
+  type CreateSensitiveOptions,
+  type CreateSensitiveWithOptions,
   type SensitiveWithOptions,
 } from '@platform-sec/sensitive-string-lite';
 import type { SensitiveOptions as SensitiveOptionsFromRoot } from '../index.js';
@@ -427,6 +429,91 @@ describe('the option types', () => {
     });
 
     expect(new Token(CANARY, 'credential', 't').hello()).toBe('hello');
+  });
+
+  it('admit them in a subclass an extend makes of a class given the reader', () => {
+    const Reader = createSensitive({
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+      extend: (base) =>
+        class Token<C extends SensitivityClass = 'credential'> extends base<C> {
+          hello(): string {
+            return 'hello';
+          }
+        },
+    });
+    const Plain = createSensitive({
+      extend: (base) => class Token<C extends SensitivityClass = 'credential'> extends base<C> {},
+    });
+
+    const token = new Reader(CANARY, 'credential', 't', { ttl: 60_000 });
+    expect(token.hello()).toBe('hello');
+    expect(guardsOf(token).map(({ guard }) => guard.kind)).toEqual(['ttl']);
+    // @ts-expect-error without the reader the subclass refuses them still
+    expect(() => new Plain(CANARY, 'credential', 't', { ttl: 60_000 })).toThrow(/'ttl'/);
+  });
+
+  it('keep the reader in a config held in a variable that says it has one', () => {
+    const annotated: CreateSensitiveWithOptions = {
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+    };
+    const satisfied = {
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+    } satisfies CreateSensitiveOptions;
+    const vague: CreateSensitiveOptions = {
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+    };
+
+    const Annotated = createSensitive(annotated);
+    const Satisfied = createSensitive(satisfied);
+    expect(new Annotated(CANARY, 'sensitive', 'l', { ttl: 60_000 }).klass).toBe('sensitive');
+    expect(new Satisfied(CANARY, 'sensitive', 'l', { ttl: 60_000 }).klass).toBe('sensitive');
+
+    // A config that may or may not have the reader is typed as one without it:
+    // the class takes the options at runtime, and the type refuses them.
+    const Vague = createSensitive(vague);
+    // @ts-expect-error the type cannot tell this class reads them
+    expect(new Vague(CANARY, 'sensitive', 'l', { ttl: 60_000 }).klass).toBe('sensitive');
+  });
+
+  it('take undefined for every option, as an absent one', () => {
+    const Plain = createSensitive({
+      policies: undefined,
+      kinds: undefined,
+      observers: undefined,
+      storage: undefined,
+      options: undefined,
+      revocations: undefined,
+      extend: undefined,
+    });
+
+    expect(String(new Plain(CANARY, 'sensitive'))).not.toContain(CANARY);
+    // @ts-expect-error an options reader left undefined is no reader
+    expect(() => new Plain(CANARY, 'sensitive', 'l', { ttl: 1 })).toThrow(/'ttl'/);
+  });
+
+  it('admit them in a declared class bound with the reader and extending the base under its type', () => {
+    class Token<
+      C extends SensitivityClass = SensitivityClass,
+    > extends (Sensitive as SensitiveWithOptions)<C> {
+      static {
+        bindSensitive(this, { options: sensitiveStringOptions, kinds: [ttlGuardKind] });
+      }
+    }
+    class Plain<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
+      static {
+        bindSensitive(this, { options: sensitiveStringOptions, kinds: [ttlGuardKind] });
+      }
+    }
+
+    const token = new Token(CANARY, 'credential', 't', { ttl: 60_000 });
+    expect(token).toBeInstanceOf(Token);
+    expect(guardsOf(token).map(({ guard }) => guard.kind)).toEqual(['ttl']);
+    // @ts-expect-error declared over Sensitive itself, the type stays the base's
+    expect(guardsOf(new Plain(CANARY, 'credential', 't', { ttl: 60_000 }))).toHaveLength(1);
   });
 
   it('type wrapFor() with the options of the class it wraps for', () => {
