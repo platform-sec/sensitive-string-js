@@ -878,6 +878,13 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
+    // `null` is no options, as 0.6.1 took it and as fromBuffer() still does.
+    // Untyped code that writes `opts ?? null` reached the option readers here
+    // and failed on a property read naming neither the constructor nor `null`.
+    if ((options as unknown) === null) {
+      options = undefined;
+    }
+
     const bound = resolveBinding(new.target);
     this.#binding = bound.binding;
     this.#boundClass = bound.cls;
