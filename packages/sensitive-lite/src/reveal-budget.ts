@@ -4,7 +4,10 @@ import {
   builtinHooksFor,
   guardKind,
   defineBuiltinGuard,
+  type BuiltinContext,
+  type GroupCheck,
   type Guard,
+  type GuardAccess,
   type GuardHooks,
   type GuardSpec,
   defineInspectMarker,
@@ -487,42 +490,81 @@ export function budgetGuard(limits: RevealLimits): GuardSpec {
   return guardFor(budget);
 }
 
+/**
+ * One value's budget guard's hooks. A budget with no rate limit is read-only
+ * all the way down, so every value built from the spec shares it; a rate
+ * window is written on every charge, so each value gets its own.
+ */
+function createBudget(_handle: Guard, _context: BuiltinContext, budget: RevealBudget): BudgetHooks {
+  return {
+    reveals: 0,
+    budget:
+      budget.rate === undefined
+        ? budget
+        : {
+            maxReveals: budget.maxReveals,
+            rate: { window: budget.rate.window, limit: budget.rate.limit, times: [], head: 0 },
+          },
+    check: neverCalled,
+    commit: chargeExposure,
+  };
+}
+
+// Never called: the first budget guard of a value carries the group check,
+// which decides for all of them, and the rest carry none.
+function neverCalled(): void {}
+
+/** `commit` of every budget guard's hooks, called as their method. */
+function chargeExposure(this: BudgetHooks, access: GuardAccess): void {
+  if (access === 'expose') {
+    chargeOne(this);
+  }
+}
+
+/**
+ * All of a value's budgets at once, as the inline check did: a spent lifetime
+ * limit anywhere is reported ahead of any rate limit, and a rate limit with the
+ * longest wait of all of them.
+ */
+const checkBudgets: GroupCheck = (hooks, access, _ctx, label) => {
+  if (access === 'expose') {
+    if (Array.isArray(hooks)) {
+      checkRevealBudget(hooks as readonly BudgetHooks[], label);
+    } else {
+      checkOneBudget(hooks as BudgetHooks, label);
+    }
+  }
+};
+
+/** {@link checkRevealBudget} for a value's one budget, without the array. */
+function checkOneBudget(state: RevealConstrained, label: string | undefined): void {
+  const { maxReveals, rate } = state.budget;
+
+  if (maxReveals !== undefined && state.reveals >= maxReveals) {
+    throw new RevealLimitExceededError(maxReveals, state.reveals + 1, label);
+  }
+
+  if (rate === undefined) {
+    return;
+  }
+
+  const now = Date.now();
+
+  if (prune(rate, now) < rate.limit) {
+    return;
+  }
+
+  const oldest = rate.times[rate.head] ?? now;
+  const wait = oldest + rate.window - now;
+
+  if (wait > 0) {
+    throw new RevealRateLimitError(wait, rate.limit, label);
+  }
+}
+
 /** The spec for limits already read and checked. */
 function guardFor(budget: RevealBudget): GuardSpec {
-  return defineBuiltinGuard(
-    'budget',
-    'budget',
-    () => {
-      const hooks: BudgetHooks = {
-        reveals: 0,
-        budget: {
-          maxReveals: budget.maxReveals,
-          rate:
-            budget.rate === undefined
-              ? undefined
-              : { window: budget.rate.window, limit: budget.rate.limit, times: [], head: 0 },
-        },
-        // Never called: the first budget guard of a value carries the group
-        // check below, which decides for all of them, and the rest carry none.
-        check() {},
-        commit(access) {
-          if (access === 'expose') {
-            chargeOne(hooks);
-          }
-        },
-      };
-
-      return hooks;
-    },
-    // All of a value's budgets at once, as the inline check did: a spent
-    // lifetime limit anywhere is reported ahead of any rate limit, and a rate
-    // limit with the longest wait of all of them.
-    (hooks, access, _ctx, label) => {
-      if (access === 'expose') {
-        checkRevealBudget(hooks as readonly BudgetHooks[], label);
-      }
-    }
-  );
+  return defineBuiltinGuard('budget', 'budget', createBudget, checkBudgets, budget);
 }
 
 /**

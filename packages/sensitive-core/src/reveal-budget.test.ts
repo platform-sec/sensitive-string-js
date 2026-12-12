@@ -17,6 +17,7 @@ import {
   checkRevealBudget,
   planRevealBudget,
 } from '../../sensitive-lite/src/reveal-budget.js';
+import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 import type { RevealDetails } from './index.js';
 
 const MINUTE = 60_000;
@@ -437,6 +438,31 @@ describe('reveal counting and rate limiting', () => {
       expect(() => key.reveal()).toThrow(RevealLimitExceededError);
       advance(MINUTE);
       expect(() => key.reveal()).toThrow(RevealLimitExceededError);
+    });
+
+    it('reports the lifetime limit of one budget that is also rate limited', () => {
+      // One budget, so the check takes the path that reads a single guard: the
+      // lifetime limit must still be the one reported, as it is among several.
+      const key = new SensitiveString('api-key', 'credential', 'strict', {
+        maxReveals: 2,
+        revealWindow: MINUTE,
+        maxRevealsPerWindow: 2,
+      });
+
+      key.reveal();
+      key.reveal();
+
+      expect(() => key.reveal()).toThrow(RevealLimitExceededError);
+    });
+
+    it('gives every value built from one spec its own window', () => {
+      const spec = budgetGuard({ revealWindow: MINUTE, maxRevealsPerWindow: 1 });
+      const first = new SensitiveString('first', 'sensitive', 'a', { guards: [spec] });
+      const second = new SensitiveString('second', 'sensitive', 'b', { guards: [spec] });
+
+      first.reveal();
+      expect(() => first.reveal()).toThrow(RevealRateLimitError);
+      expect(second.reveal()).toBe('second');
     });
 
     it('keeps no more timestamps than the limit needs, whatever the traffic', () => {

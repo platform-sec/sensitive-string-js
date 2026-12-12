@@ -21,8 +21,8 @@ import {
   NO_KINDS,
   decodeGuards,
   encodeGuards,
-  kindsShape,
   leadOf,
+  shapingKinds,
   shapeSpecs,
   type BoundPolicy,
   type CompiledKind,
@@ -273,6 +273,10 @@ export interface OptionGuards {
  */
 interface ClassBinding extends PolicySource {
   readonly lead: GuardSpec | undefined;
+  /** The lead's kind, read once so a construction compares strings. */
+  readonly leadKind: string | undefined;
+  /** The kinds whose `shape()` a construction asks, from `shapingKinds()`. */
+  readonly shaping: readonly CompiledKind[];
 }
 
 /**
@@ -335,7 +339,14 @@ export function bindClass(cls: BoundClass, binding: PolicySource): void {
 }
 
 function classBinding(binding: PolicySource): ClassBinding {
-  return Object.freeze({ ...binding, lead: leadOf(binding.kinds) });
+  const lead = leadOf(binding.kinds);
+
+  return Object.freeze({
+    ...binding,
+    lead,
+    leadKind: lead === undefined ? undefined : specKind(lead),
+    shaping: shapingKinds(binding.kinds),
+  });
 }
 
 /** The nearest bound class at or above `target`, and its binding. */
@@ -563,9 +574,15 @@ function refuseFacadeOptions(options: SensitiveStringOptions): void {
 }
 
 /** Whether a spec is of the same kind as `spec`. */
-function sameKindAs(spec: GuardSpec): (candidate: GuardSpec) => boolean {
-  const kind = specKind(spec);
-  return (candidate) => specKind(candidate) === kind;
+/** Whether any of these specs is of `kind`. */
+function hasSpecOfKind(specs: readonly GuardSpec[], kind: string): boolean {
+  for (const spec of specs) {
+    if (specKind(spec) === kind) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -843,7 +860,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       specs = given.length === 0 ? made : made.length === 0 ? given : [...made, ...given];
     }
 
-    const { kinds, lead } = binding;
+    const { shaping, lead } = binding;
     const policy = binding.policyFor(klass);
 
     // A value with a registry checks it whatever its class, as a value with an
@@ -854,14 +871,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const first =
       registered !== undefined
         ? registered
-        : lead !== undefined && (specs.length === 0 || !specs.some(sameKindAs(lead)))
+        : lead !== undefined && !hasSpecOfKind(specs, binding.leadKind!)
           ? lead
           : undefined;
 
     return createGuards(
-      kinds.size === 0 || !kindsShape(kinds)
-        ? specs
-        : shapeSpecs(kinds, specs, policy as BoundPolicy, klass),
+      shaping.length === 0 ? specs : shapeSpecs(shaping, specs, policy as BoundPolicy, klass),
       { klass, policy, label, revocations: binding.revocations },
       first
     );

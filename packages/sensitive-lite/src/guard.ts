@@ -114,9 +114,12 @@ export interface GuardEntry {
  * kind whose answer depends on them together: a reveal budget reports a spent
  * lifetime limit ahead of any rate limit, and the longest wait of all its rate
  * limits, which no single guard knows.
+ *
+ * Handed the one guard's hooks, not an array, when the value has one guard of
+ * the kind, which is nearly always: a value then builds no array for the check.
  */
 export type GroupCheck = (
-  hooks: readonly GuardHooks[],
+  hooks: GuardHooks | readonly GuardHooks[],
   access: GuardAccess,
   ctx: RevealContext | undefined,
   label: string | undefined
@@ -133,16 +136,11 @@ export interface GroupRun {
 }
 
 /**
- * What this module knows of a spec: how to create one value's hooks, and, for
- * the package's own, that it is built in and the check of its group. One entry
- * per spec rather than one map per fact, because a value with an option set
- * makes a spec for it on every construction.
+ * How a built-in guard's hooks are made: from the value's handle and context,
+ * and the data its spec was defined with, so a spec made per construction (one
+ * per option set) is one object and not a closure over its options.
  */
-interface SpecRecord {
-  readonly create: (handle: Guard, context: BuiltinContext) => GuardHooks;
-  readonly builtin: boolean;
-  readonly group: GroupCheck | undefined;
-}
+type BuiltinCreate = (handle: Guard, context: BuiltinContext, data: unknown) => GuardHooks;
 
 /**
  * What a built-in guard's `create` is told of the value it is made for, which a
@@ -181,28 +179,47 @@ export const HAS_COMMIT = 128;
 const MINT = Symbol('guard');
 
 // Assigned by the class's static block: the only reads of its private fields.
-let recordOf: (value: unknown) => SpecRecord | undefined;
+let isRecipe: (value: unknown) => value is GuardRecipe;
 let specSlotOf: (spec: GuardRecipe) => GuardSlot;
 let specKindOf: (spec: GuardRecipe) => string;
+let createOf: (spec: GuardRecipe) => BuiltinCreate;
+let builtinOf: (spec: GuardRecipe) => boolean;
+let specGroupOf: (spec: GuardRecipe) => GroupCheck | undefined;
+let dataOf: (spec: GuardRecipe) => unknown;
 
 /**
- * A spec. The record is a private field rather than a `WeakMap` entry: a value
- * with an option set makes a spec on every construction, and a `WeakMap` with
- * an entry per value is paid again by every collection that has to trace it.
+ * A spec. What it knows sits in private fields rather than a `WeakMap` entry
+ * or a record beside it: a value with an option set makes a spec on every
+ * construction, and every object made for it is paid again by every
+ * collection that has to trace it.
  */
 class GuardRecipe {
   readonly #slot: GuardSlot;
   readonly #kind: string;
-  readonly #record: SpecRecord;
+  readonly #create: BuiltinCreate;
+  readonly #builtin: boolean;
+  readonly #group: GroupCheck | undefined;
+  readonly #data: unknown;
 
-  constructor(mint: symbol, slot: GuardSlot, kind: string, record: SpecRecord) {
+  constructor(
+    mint: symbol,
+    slot: GuardSlot,
+    kind: string,
+    create: BuiltinCreate,
+    builtin: boolean,
+    group: GroupCheck | undefined,
+    data: unknown
+  ) {
     if (mint !== MINT) {
       throw new TypeError('A guard spec is made by defineGuard()');
     }
 
     this.#slot = slot;
     this.#kind = kind;
-    this.#record = record;
+    this.#create = create;
+    this.#builtin = builtin;
+    this.#group = group;
+    this.#data = data;
   }
 
   // As on a handle: views for the holder, which the package never reads, so
@@ -219,10 +236,14 @@ class GuardRecipe {
   // methods: a static method is public, and a spec's constructor is one
   // `Object.getPrototypeOf()` away from whoever holds the spec.
   static {
-    recordOf = (value) =>
-      typeof value === 'object' && value !== null && #record in value ? value.#record : undefined;
+    isRecipe = (value): value is GuardRecipe =>
+      typeof value === 'object' && value !== null && #create in value;
     specSlotOf = (spec) => spec.#slot;
     specKindOf = (spec) => spec.#kind;
+    createOf = (spec) => spec.#create;
+    builtinOf = (spec) => spec.#builtin;
+    specGroupOf = (spec) => spec.#group;
+    dataOf = (spec) => spec.#data;
   }
 }
 
@@ -378,42 +399,51 @@ export function defineGuard(
     );
   }
 
-  return makeSpec(slot, kind, create, false, undefined);
+  if (typeof create !== 'function') {
+    throw new TypeError('defineGuard: create must be a function that returns the guard hooks');
+  }
+
+  return new GuardRecipe(
+    MINT,
+    slot,
+    kind,
+    create,
+    false,
+    undefined,
+    undefined
+  ) as unknown as GuardSpec;
 }
 
 /**
  * `defineGuard()` for the package's own guards: a reserved kind, and a guard
  * that runs ahead of every other in its slot, where the built-in check of the
- * slot ran before the check became a guard.
+ * slot ran before the check became a guard. `create` is handed `data` with the
+ * value's handle and context, so a module defines it once and a spec per
+ * option set carries only the options.
  *
  * @internal
  */
-export function defineBuiltinGuard(
+export function defineBuiltinGuard<D>(
   slot: GuardSlot,
   kind: string,
-  create: (handle: Guard, context: BuiltinContext) => GuardHooks,
-  group?: GroupCheck
+  create: (handle: Guard, context: BuiltinContext, data: D) => GuardHooks,
+  group?: GroupCheck,
+  data?: D
 ): GuardSpec {
-  return makeSpec(slot, kind, create, true, group);
-}
-
-function makeSpec(
-  slot: GuardSlot,
-  kind: string,
-  create: (handle: Guard, context: BuiltinContext) => GuardHooks,
-  builtin: boolean,
-  group: GroupCheck | undefined
-): GuardSpec {
-  if (typeof create !== 'function') {
-    throw new TypeError('defineGuard: create must be a function that returns the guard hooks');
-  }
-
-  return new GuardRecipe(MINT, slot, kind, { create, builtin, group }) as unknown as GuardSpec;
+  return new GuardRecipe(
+    MINT,
+    slot,
+    kind,
+    create as BuiltinCreate,
+    true,
+    group,
+    data
+  ) as unknown as GuardSpec;
 }
 
 /** Whether `value` is a spec `defineGuard()` made. */
 export function isGuardSpec(value: unknown): value is GuardSpec {
-  return typeof value === 'object' && value !== null && recordOf(value) !== undefined;
+  return isRecipe(value);
 }
 
 /**
@@ -515,15 +545,16 @@ export function createGuards(
 
 function createGuard(spec: GuardSpec, context: BuiltinContext): Guard {
   const recipe = spec as unknown as GuardRecipe;
-  const { create, builtin, group } = recordOf(recipe)!;
+  const create = createOf(recipe);
+  const builtin = builtinOf(recipe);
   const kind = specKindOf(recipe);
-  const handle = new GuardHandle(MINT, specSlotOf(recipe), kind, builtin, group);
+  const handle = new GuardHandle(MINT, specSlotOf(recipe), kind, builtin, specGroupOf(recipe));
 
   // Only the package's own are told about the value: a caller's guard gets
   // its handle, and never the policy object, which it could change.
   const made = builtin
-    ? create(handle as unknown as Guard, context)
-    : (create as (handle: Guard) => GuardHooks)(handle as unknown as Guard);
+    ? create(handle as unknown as Guard, context, dataOf(recipe))
+    : (create as unknown as (handle: Guard) => GuardHooks)(handle as unknown as Guard);
 
   // The package's own hooks are taken as they are: each is a fresh object
   // nothing outside the package holds, so there is nobody to swap a hook,
@@ -618,9 +649,15 @@ export function orderGuards(groups: readonly (readonly Guard[])[]): readonly Gua
 
 /**
  * The runs of a value's grouped built-in kinds, at the index of the first guard
- * of each, or `undefined` for a value with none, which is most of them.
+ * of each, or `undefined` when no grouped kind has two guards in the value,
+ * which is nearly every value: `checkGuards()` then hands each grouped guard's
+ * hooks to its kind's check alone.
  */
 export function runsOf(guards: readonly Guard[]): readonly (GroupRun | undefined)[] | undefined {
+  if (!repeatsGroupedKind(guards)) {
+    return undefined;
+  }
+
   let runs: (GroupRun | undefined)[] | undefined;
   // The kinds met so far and their runs, side by side; a value has a handful
   // of guards, so lists are enough, and most values never make them.
@@ -654,6 +691,32 @@ export function runsOf(guards: readonly Guard[]): readonly (GroupRun | undefined
 }
 
 /**
+ * Whether two of these guards are of one grouped kind. A value has a handful
+ * of guards, so a nested walk is cheaper than building anything to answer it.
+ */
+function repeatsGroupedKind(guards: readonly Guard[]): boolean {
+  for (let index = 0; index < guards.length; index++) {
+    const handle = handleOf(guards[index]!);
+
+    if (groupOf(handle) === undefined) {
+      continue;
+    }
+
+    const kind = handleKindOf(handle);
+
+    for (let other = index + 1; other < guards.length; other++) {
+      const next = handleOf(guards[other]!);
+
+      if (groupOf(next) !== undefined && handleKindOf(next) === kind) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
  * The slots a value has guards in, and whether any has a commit, as bits. The
  * gate reads the commit bit, so a value whose guards commit nothing skips both
  * commit walks.
@@ -679,7 +742,8 @@ export function slotsOf(guards: readonly Guard[]): number {
  * one walk runs the slots in order: since every built-in check became a guard
  * nothing runs between two slots, and a walk per slot would only repeat this
  * one. A guard of a grouped kind is checked through its value's run, once, at
- * the first of them; the rest are answered by that.
+ * the first of them; the rest are answered by that. With no run, every grouped
+ * guard is alone in its kind and is checked by itself.
  */
 export function checkGuards(
   guards: readonly Guard[],
@@ -690,11 +754,15 @@ export function checkGuards(
 ): void {
   for (let index = 0; index < guards.length; index++) {
     const handle = handleOf(guards[index]!);
+    const group = groupOf(handle);
 
-    if (groupOf(handle) === undefined) {
+    if (group === undefined) {
       hooksOfHandle(handle).check(access, ctx, label);
+    } else if (runs === undefined) {
+      // The only guard of its kind in the value.
+      group(hooksOfHandle(handle), access, ctx, label);
     } else {
-      const run = runs?.[index];
+      const run = runs[index];
       run?.group(run.hooks, access, ctx, label);
     }
   }

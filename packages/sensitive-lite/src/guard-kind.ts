@@ -118,15 +118,21 @@ export interface CompiledKind {
  */
 export const keepSpecs: GuardKind['shape'] = (specs) => specs;
 
-/** Whether any of these kinds has a `shape()` that must be asked. */
-export function kindsShape(kinds: ReadonlyMap<string, CompiledKind>): boolean {
+/**
+ * The kinds among these whose `shape()` must be asked, in the class's order.
+ * Asked once per class, when it is bound, so a construction neither walks the
+ * map nor asks a passive kind.
+ */
+export function shapingKinds(kinds: ReadonlyMap<string, CompiledKind>): readonly CompiledKind[] {
+  const shaping: CompiledKind[] = [];
+
   for (const kind of kinds.values()) {
     if (!kind.passive) {
-      return true;
+      shaping.push(kind);
     }
   }
 
-  return false;
+  return Object.freeze(shaping);
 }
 
 /**
@@ -305,7 +311,11 @@ function compileKind(candidate: unknown): CompiledKind {
     kind,
     fields,
     policyFields,
-    shape: (specs, policy, klass) => Reflect.apply(shapeHook, candidate, [specs, policy, klass]),
+    // A package kind's `shape()` reads no `this` and is called as it is, since
+    // it runs on every construction; a caller's is called on its own object.
+    shape: builtinKinds.has(candidate)
+      ? shapeHook
+      : (specs, policy, klass) => Reflect.apply(shapeHook, candidate, [specs, policy, klass]),
     encode: (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
     decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
     passive: builtinKinds.has(candidate) && shapeHook === keepSpecs,
@@ -428,6 +438,17 @@ const NO_SPECS: readonly GuardSpec[] = Object.freeze([]);
  * A kind's answer, checked: an array of specs of that kind and no other, so a
  * kind cannot add a guard another kind answers for.
  */
+/**
+ * What a kind's `shape()` returned, checked unless the kind is one of the
+ * package's, whose answer is its own specs or the list it was handed and is
+ * taken as it is on every construction.
+ */
+function ownSpecs(kind: CompiledKind, result: unknown): readonly GuardSpec[] {
+  return kind.builtin
+    ? (result as readonly GuardSpec[])
+    : requireOwnSpecs(result, kind.kind, 'shape');
+}
+
 function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly GuardSpec[] {
   if (!Array.isArray(result)) {
     throw new TypeError(`kind '${kind}': ${hook}() must return an array of guard specs`);
@@ -462,58 +483,38 @@ function requireOwnSpecs(result: unknown, kind: string, hook: string): readonly 
  * were none, and every spec no kind answers for left where it was.
  */
 export function shapeSpecs(
-  kinds: ReadonlyMap<string, CompiledKind>,
+  shaping: readonly CompiledKind[],
   specs: readonly GuardSpec[],
   policy: BoundPolicy,
   klass: SensitivityClass
 ): readonly GuardSpec[] {
+  // One kind that shapes, which is the facade's case: place its answer where
+  // its first spec was, without the bookkeeping several kinds need.
+  if (shaping.length === 1) {
+    return shapeOne(shaping[0]!, specs, policy, klass);
+  }
+
   // The common construction passes no guards: each kind may still add its own,
   // and nothing needs placing among a caller's.
   if (specs.length === 0) {
     let added: GuardSpec[] | undefined;
 
-    for (const kind of kinds.values()) {
-      if (!kind.passive) {
-        const own = requireOwnSpecs(kind.shape([], policy, klass), kind.kind, 'shape');
+    for (const kind of shaping) {
+      const own = ownSpecs(kind, kind.shape([], policy, klass));
 
-        if (own.length !== 0) {
-          (added ??= []).push(...own);
-        }
+      if (own.length !== 0) {
+        (added ??= []).push(...own);
       }
     }
 
     return added ?? specs;
   }
 
-  let active: CompiledKind | undefined;
-  let several = false;
-
-  for (const kind of kinds.values()) {
-    if (!kind.passive) {
-      several = active !== undefined;
-      active ??= kind;
-
-      if (several) {
-        break;
-      }
-    }
-  }
-
-  // One kind that shapes, which is the facade's case: place its answer where
-  // its first spec was, without the bookkeeping several kinds need.
-  if (active !== undefined && !several) {
-    return shapeOne(active, specs, policy, klass);
-  }
-
   const shaped = new Map<string, readonly GuardSpec[]>();
 
-  for (const kind of kinds.values()) {
-    if (kind.passive) {
-      continue;
-    }
-
+  for (const kind of shaping) {
     const mine = specs.filter((spec) => specKind(spec) === kind.kind);
-    shaped.set(kind.kind, requireOwnSpecs(kind.shape(mine, policy, klass), kind.kind, 'shape'));
+    shaped.set(kind.kind, ownSpecs(kind, kind.shape(mine, policy, klass)));
   }
 
   const result: GuardSpec[] = [];
@@ -560,7 +561,13 @@ function shapeOne(
     }
   }
 
-  const own = requireOwnSpecs(kind.shape(mine, policy, klass), kind.kind, 'shape');
+  const own = ownSpecs(kind, kind.shape(mine, policy, klass));
+
+  // A kind that kept the one spec of its own it was given, which is the
+  // facade's ttl kind for a value with a deadline: nothing moves.
+  if (own === mine && mine.length <= 1) {
+    return specs;
+  }
 
   if (first < 0) {
     return own.length === 0 ? specs : [...specs, ...own];

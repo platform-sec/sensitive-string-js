@@ -11,6 +11,8 @@ import {
   builtinHooksFor,
   guardKind,
   defineBuiltinGuard,
+  type BuiltinContext,
+  type GroupCheck,
   type Guard,
   type GuardHooks,
   type GuardSpec,
@@ -310,10 +312,10 @@ function readExpiryRequest(options: ExpiryOptions): ExpiryRequest {
  * @throws Error If the policy requires an expiration and none was set.
  */
 function planExpiry(
-  request: ExpiryRequest,
-  klass: SensitivityClass,
-  policy: SensitivityPolicy
-): ExpiryState {
+  _handle: Guard,
+  { klass, policy, label }: BuiltinContext,
+  request: ExpiryRequest
+): ExpiryHooks {
   const createdAt = Date.now();
   const { ttl, absolute } = request;
 
@@ -350,6 +352,9 @@ function planExpiry(
     );
   }
 
+  // One literal, with the hooks shared by every expiry guard rather than
+  // closures made per value, so every expiry guard has one shape and the
+  // gate's read of it stays fast.
   return {
     deadline,
     lifetimeCap,
@@ -358,6 +363,30 @@ function planExpiry(
     renewalCount: 0,
     onExpire: request.onExpire,
     notified: false,
+    label,
+    check: neverCalled,
+    planRenewal: planGuardRenewal,
+  };
+}
+
+// Never called: the first expiry guard of a value carries the group check,
+// which decides for all of them, and the rest carry none.
+function neverCalled(): void {}
+
+/** `planRenewal` of every expiry guard's hooks, called as their method. */
+function planGuardRenewal(this: ExpiryHooks, given: unknown): GuardRenewalPlan {
+  const { additionalTtl, options } = requireRenewal(given);
+  const plan = planRenewal(this, additionalTtl, options, this.label);
+
+  return {
+    details: renewAuditDetails(this, plan),
+    // An arrow, so the commit writes the hooks it was planned on.
+    commit: () => {
+      this.deadline = plan.next;
+      this.renewalCount++;
+      // The new deadline is a new expiration, so its own notification is due.
+      this.notified = false;
+    },
   };
 }
 
@@ -556,7 +585,7 @@ function isoDeadline(deadline: number): string {
  * An expiry guard's hooks, which are its expiry state too, so the group check
  * and the members read the deadline without a map or an array per read.
  */
-type ExpiryHooks = GuardHooks & ExpiryState;
+type ExpiryHooks = GuardHooks & ExpiryState & { readonly label: string | undefined };
 
 /** What a renewal through the guard asks for: `renew()`'s two arguments. */
 export interface DeadlineRenewal {
@@ -583,60 +612,33 @@ function requireRenewal(request: unknown): { additionalTtl: number; options: Ren
   return { additionalTtl, options: options === undefined ? {} : options };
 }
 
+/**
+ * Every deadline of a value at once, as the inline check did: the earliest
+ * that has passed is reported, and every expired source is notified. A renewal
+ * passes, since extending a lapsed deadline is what it is for.
+ */
+const checkDeadlines: GroupCheck = (hooks, access, _ctx, label) => {
+  if (access === 'renew') {
+    return;
+  }
+
+  const expired = Array.isArray(hooks)
+    ? expiredAmong(hooks as readonly ExpiryHooks[], true)
+    : expiredOne(hooks as ExpiryHooks);
+
+  if (expired !== undefined) {
+    throw new ExpiredSensitiveValueError(new Date(expired), new Date(), label);
+  }
+};
+
+/** `expiredAmong()` of a value's one deadline, without the array. */
+function expiredOne(state: ExpiryState): number | undefined {
+  return state.deadline === undefined ? undefined : expiredDeadline(state, Date.now(), true);
+}
+
 /** The spec for an expiry request already read and checked. */
 function guardFor(request: ExpiryRequest): GuardSpec {
-  return defineBuiltinGuard(
-    'expired',
-    'ttl',
-    (_handle, { klass, policy, label }) => {
-      const state = planExpiry(request, klass, policy);
-      // One literal rather than the state with the hooks assigned onto it, so
-      // every expiry guard has one shape and the gate's read of it stays fast.
-      const hooks: ExpiryHooks = {
-        deadline: state.deadline,
-        lifetimeCap: state.lifetimeCap,
-        allowRenewal: state.allowRenewal,
-        maxRenewals: state.maxRenewals,
-        renewalCount: state.renewalCount,
-        onExpire: state.onExpire,
-        notified: state.notified,
-        // Never called: the first expiry guard of a value carries the group
-        // check below, which decides for all of them, and the rest carry none.
-        check(): void {},
-        planRenewal(given: unknown): GuardRenewalPlan {
-          const { additionalTtl, options } = requireRenewal(given);
-          const plan = planRenewal(hooks, additionalTtl, options, label);
-
-          return {
-            details: renewAuditDetails(hooks, plan),
-            commit() {
-              hooks.deadline = plan.next;
-              hooks.renewalCount++;
-              // The new deadline is a new expiration, so its own notification
-              // is due.
-              hooks.notified = false;
-            },
-          };
-        },
-      };
-
-      return hooks;
-    },
-    // Every deadline of a value at once, as the inline check did: the earliest
-    // that has passed is reported, and every expired source is notified. A
-    // renewal passes, since extending a lapsed deadline is what it is for.
-    (hooks, access, _ctx, label) => {
-      if (access === 'renew') {
-        return;
-      }
-
-      const expired = expiredAmong(hooks as readonly ExpiryHooks[], true);
-
-      if (expired !== undefined) {
-        throw new ExpiredSensitiveValueError(new Date(expired), new Date(), label);
-      }
-    }
-  );
+  return defineBuiltinGuard('expired', 'ttl', planExpiry, checkDeadlines, request);
 }
 
 /** The guard a policy's deadline gives a value whose caller set none. */
