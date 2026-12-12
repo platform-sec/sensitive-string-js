@@ -2,6 +2,7 @@ import {
   SENSITIVITY_PRECEDENCE,
   SensitiveString,
   defaultCombineClasses,
+  isSensitiveStringValue,
   type SensitivityClass,
   type SensitiveStringOptions,
 } from '@platform-sec/sensitive-string-core';
@@ -57,7 +58,7 @@ function isSensitivityClass(value: unknown): value is SensitivityClass {
  * check comparing against a type that says the answer in advance.
  */
 function isWrapped(value: unknown): value is SensitiveString<SensitivityClass> {
-  return value instanceof SensitiveString;
+  return isSensitiveStringValue(value, '@Sensitive');
 }
 
 /**

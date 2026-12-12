@@ -1,6 +1,7 @@
 import {
   SensitiveString,
   containsRedactionMarker,
+  isSensitiveStringValue,
   getCurrentRevealContext,
   getDevModeConfig,
   hasPolicy,
@@ -146,7 +147,7 @@ export function sensitiveColumn(
       // object omits.
       if (value == null) return value;
 
-      if (value instanceof SensitiveString) {
+      if (isSensitiveStringValue(value, path)) {
         // Before the context is built, so a refusal costs nothing and so the
         // refusal is unambiguously about the absence rather than about
         // something the synthesised context did.
@@ -159,7 +160,7 @@ export function sensitiveColumn(
           );
         }
         const ctx = writeContext(brand, options);
-        const revealed = revealFor(value as SensitiveString<SensitivityClass>, ctx);
+        const revealed = revealFor(value, ctx);
         // A revealed value that is itself a marker means the instance was built
         // from one: something upstream serialised a wrapped value and wrapped
         // the result. Writing it destroys the column.

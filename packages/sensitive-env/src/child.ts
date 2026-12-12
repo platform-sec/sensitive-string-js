@@ -1,4 +1,4 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { Sensitive } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 
 import { ChildEnvRefusedError } from './types.js';
@@ -119,7 +119,9 @@ export function toChildEnv(
  * on the parts this package did not produce.
  */
 export function carriesRedactionMarker(value: unknown): boolean {
-  if (value instanceof SensitiveString) {
+  // Any sensitive value: one of a class from createSensitive() would reach the
+  // child as its marker just as a SensitiveString would.
+  if (value instanceof Sensitive) {
     return true;
   }
 

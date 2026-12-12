@@ -1,4 +1,5 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
+import type { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { probeKeys, probeProperty } from '@platform-sec/sensitive-string-env';
 import type { EnvRecord } from '@platform-sec/sensitive-string-env';
@@ -32,12 +33,10 @@ export function toEnvRecord(env: object): EnvRecord {
 
     const value = probeProperty(env, name);
 
-    if (value instanceof SensitiveString) {
-      // `instanceof` narrows to `SensitiveString<any>`, because the class is a
-      // type parameter the check cannot see. The runtime class is one of the
-      // two, and reading `.klass` off it would prove nothing the assertion does
-      // not already say.
-      fields.set(name, value as SensitiveString<SensitivityClass>);
+    // Refuses a sensitive value of another class, which would otherwise be left
+    // out of both maps below as a structural value, with no error.
+    if (isSensitiveStringValue(value, 'toEnvRecord')) {
+      fields.set(name, value);
       continue;
     }
 

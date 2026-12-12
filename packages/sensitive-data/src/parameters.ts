@@ -1,4 +1,8 @@
-import { SensitiveString, containsRedactionMarker } from '@platform-sec/sensitive-string-core';
+import {
+  Sensitive,
+  containsRedactionMarker,
+  isSensitiveValue,
+} from '@platform-sec/sensitive-string-core';
 
 /**
  * The bound parameters of a statement, on their way to a driver or to a log.
@@ -46,7 +50,10 @@ function isWalkable(value: object): boolean {
  * `undefined` and a position would be something to describe and throw away.
  */
 function scalarOffence(value: unknown): OffenceKind | undefined {
-  if (value instanceof SensitiveString) return 'instance';
+  // Any sensitive value, not only a SensitiveString: one of a class from
+  // createSensitive() reaches the driver the same way and is bound as its
+  // marker. A value of another copy of the library is refused by name.
+  if (isSensitiveValue(value, 'findUnsafeParameter')) return 'instance';
   if (typeof value === 'string') return containsRedactionMarker(value) ? 'marker' : undefined;
   return undefined;
 }
@@ -251,7 +258,9 @@ export function redactParameters(params: unknown, redactStrings: boolean, censor
   let changed = false;
 
   const redactOne = (value: unknown): unknown => {
-    if (value instanceof SensitiveString) {
+    // `instanceof Sensitive` rather than the throwing check: this feeds a log
+    // line, which must not be what fails a query.
+    if (value instanceof Sensitive) {
       changed = true;
       return censor;
     }

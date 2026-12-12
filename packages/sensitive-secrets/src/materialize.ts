@@ -1,4 +1,4 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
@@ -42,7 +42,7 @@ function leaves(payload: Readonly<Record<string, unknown>>, prefix = ''): Leaf[]
       value !== null &&
       typeof value === 'object' &&
       !Array.isArray(value) &&
-      !(value instanceof SensitiveString)
+      !isSensitiveStringValue(value, 'materialize')
     ) {
       found.push(...leaves(value as Record<string, unknown>, path));
       continue;
@@ -218,8 +218,8 @@ export function materialize(options: MaterializeOptions): Materialized {
     // A value the provider already wrapped stays as it is. Re-wrapping would
     // derive a second instance from the first and lose whichever deadline the
     // provider bound to it.
-    if (leaf.value instanceof SensitiveString) {
-      const existing = leaf.value as SensitiveString<SensitivityClass>;
+    if (isSensitiveStringValue(leaf.value, 'materialize')) {
+      const existing = leaf.value;
       classes.set(leaf.path, existing.klass);
       fields.set(leaf.path, existing);
       counts[existing.klass] += 1;

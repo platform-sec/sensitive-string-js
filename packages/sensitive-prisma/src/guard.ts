@@ -1,4 +1,5 @@
-import { SensitiveString, hasPolicy } from '@platform-sec/sensitive-string-core';
+import { hasPolicy, isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
+import type { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { PrismaUnwrappedValueError } from './errors.js';
 
@@ -15,7 +16,9 @@ import { PrismaUnwrappedValueError } from './errors.js';
  * argument copy has taken it away.
  */
 export function isSensitiveString(value: unknown): value is SensitiveString<SensitivityClass> {
-  return value instanceof SensitiveString;
+  // Throws for a sensitive value of another class or another copy, which the
+  // walks would otherwise pass to Prisma as an object it copies to its fields.
+  return isSensitiveStringValue(value, 'sensitive-prisma');
 }
 
 /**

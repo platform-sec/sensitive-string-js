@@ -1,4 +1,8 @@
-import { SensitiveString, containsRedactionMarker } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  containsRedactionMarker,
+  isSensitiveStringValue,
+} from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 import { SecretWriteRefusedError } from './errors.js';
@@ -113,7 +117,7 @@ function requireContext(options: PutOptions, ref: SecretRef): RevealContext {
 
 /** Reveal an instance under the write's context, or take a plain string as given. */
 function outgoing(value: AnySensitive | string, context: RevealContext): string {
-  return value instanceof SensitiveString ? value.reveal(context) : value;
+  return isSensitiveStringValue(value, 'put') ? value.reveal(context) : value;
 }
 
 /**

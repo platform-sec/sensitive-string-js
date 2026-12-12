@@ -1,5 +1,9 @@
 import { Injectable, type ArgumentMetadata, type PipeTransform } from '@nestjs/common';
-import { SensitiveString, type SensitivityClass } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  isSensitiveStringValue,
+  type SensitivityClass,
+} from '@platform-sec/sensitive-string-core';
 import { getSensitiveFields, type SensitiveFieldMap } from '../decorators/sensitive.decorator.js';
 
 /**
@@ -94,7 +98,7 @@ function wrapTree(value: unknown, seen: WeakSet<object>, fallback?: SensitiveFie
 
   // An already-wrapped value is a leaf. Recursing into one would find only its
   // public `klass` and `label`, and `#value` is unreachable from here anyway.
-  if (value instanceof SensitiveString || seen.has(value)) {
+  if (isSensitiveStringValue(value, 'SensitiveTransformPipe') || seen.has(value)) {
     return;
   }
 

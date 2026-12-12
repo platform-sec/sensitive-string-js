@@ -1,6 +1,7 @@
 import {
   SensitiveString,
   containsRedactionMarker,
+  isSensitiveStringValue,
   getCurrentRevealContext,
   getDevModeConfig,
   hasPolicy,
@@ -188,7 +189,7 @@ export function sensitiveMapping<C extends SensitivityClass>(
       // quietest possible path. It falls through to the refusal below.
       if (value === null) return null;
 
-      if (value instanceof SensitiveString) {
+      if (isSensitiveStringValue(value, path)) {
         // Before the context is built, so a refusal costs nothing and so the
         // refusal is unambiguously about the absence rather than about
         // something the synthesised context did.

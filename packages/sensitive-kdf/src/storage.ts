@@ -1,4 +1,5 @@
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
+
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 import { hashArgon2, verifyArgon2 } from './argon2.js';
@@ -48,7 +49,7 @@ function readValue(
   what: string,
   ctx?: RevealContext
 ): string {
-  if (value instanceof SensitiveString) {
+  if (isSensitiveStringValue(value, what)) {
     return value.reveal(ctx);
   }
 
@@ -94,7 +95,9 @@ export async function hashForStorage(
   // Validated before the password is read, so a call rejected on its
   // parameters leaves no audit record for a hash that was never taken.
   const plan = planStorageHash(options);
-  const label = value instanceof SensitiveString ? storedLabel(value.label) : 'stored';
+  const label = isSensitiveStringValue(value, 'hashForStorage: value')
+    ? storedLabel(value.label)
+    : 'stored';
   const raw = readValue(value, 'hashForStorage: value', ctx);
 
   const hashed =

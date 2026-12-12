@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 
-import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { isSensitiveStringValue } from '@platform-sec/sensitive-string-core';
+import type { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 import { isAuthHeader, renderAuthHeader } from './auth.js';
@@ -33,7 +34,9 @@ import type { SensitiveHeaders, SensitiveQuery } from './types.js';
  * the narrowing is typed `any`. The same shape `sensitive-testing` uses.
  */
 export function isSensitive(value: unknown): value is SensitiveString<SensitivityClass> {
-  return value instanceof SensitiveString;
+  // Throws for a sensitive value of another class or another copy, which this
+  // package would otherwise send as its two public fields or its marker.
+  return isSensitiveStringValue(value, 'sensitive-http');
 }
 
 /**
