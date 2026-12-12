@@ -19,6 +19,10 @@ pnpm add @platform-sec/sensitive-string-lite
 
 Node.js 22.12 or newer. The package is CommonJS and loads through `require` and `import` alike.
 
+Install one copy. Two copies of the class cannot recognise each other's values, so a second copy at
+another path throws `DuplicateCopyError` when it loads, naming both, and a value from another copy
+is refused with `ForeignCopyError` where it is handed in.
+
 ## Quick start
 
 ```typescript

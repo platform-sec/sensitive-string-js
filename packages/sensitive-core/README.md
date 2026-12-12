@@ -215,6 +215,15 @@ or as a guard before the object is logged or sent.
 
 ## Process-global state
 
+Two copies of core in one process share one copy of the lite package, which
+core declares as a peer: that is what a package manager installs when both ask
+for a lite range one version satisfies. Two copies of lite cannot recognise
+each other's values, so the second to load throws `DuplicateCopyError`, naming
+both paths and versions; install one copy. A value made before
+`vi.resetModules()`, `jest.resetModules()` or a hot reload is refused with
+`ForeignCopyError` when it reaches the reloaded code, rather than taken for a
+plain object, and the redaction walkers render it as `[Unreadable]`.
+
 The policy registry, the reveal-context storage, the development mode
 configuration, the revocation lists and the environment declaration are shared
 across duplicate installed copies of core through `Symbol.for()`. Policy

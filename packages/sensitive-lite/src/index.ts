@@ -103,3 +103,6 @@ export {
 } from './errors.js';
 export type { RenewalRefusal } from './errors.js';
 export { RevealDuringRedactionError } from './redaction-scope.js';
+// A second copy of this package refused at load, and a value of another copy
+// refused at use.
+export { DuplicateCopyError, ForeignCopyError, type CopyBrand } from './copy-brand.js';

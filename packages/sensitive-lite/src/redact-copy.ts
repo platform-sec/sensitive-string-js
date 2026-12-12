@@ -1,4 +1,4 @@
-import { Sensitive, renderStructureRedaction } from './sensitive-string.js';
+import { Sensitive, renderStructureRedaction, isForeignCopy } from './sensitive-string.js';
 import { UNREADABLE, probeEntries, probePrototype, probeProperty } from './probe.js';
 import { carriesSerializedMarker, redactSerialized } from './serialized.js';
 import { assignOwn } from './own-property.js';
@@ -89,6 +89,11 @@ function copyRedacted(value: unknown, copies: WeakMap<object, unknown>): unknown
   // the copy keeps.
   if (value instanceof Sensitive) {
     return renderStructureRedaction(value) ?? UNREADABLE;
+  }
+
+  // Another copy's value, which this copy cannot render: see `redactWalk`.
+  if (isForeignCopy(value)) {
+    return UNREADABLE;
   }
 
   if (carriesSerializedMarker(value)) {

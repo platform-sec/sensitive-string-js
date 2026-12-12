@@ -25,6 +25,7 @@ import {
   readExposed,
   requireOneBinding,
   Sensitive,
+  isSensitiveValue,
 } from './sensitive-string.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 
@@ -382,7 +383,7 @@ export function concat<D extends SensitivityClass>(
   other: string | Sensitive<D>,
   ctx: RevealContext | undefined
 ): Sensitive<SensitivityClass> {
-  if (other instanceof Sensitive) {
+  if (isSensitiveValue(other, 'concat')) {
     requireOneBinding([value, other]);
   }
 

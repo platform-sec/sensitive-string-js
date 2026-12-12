@@ -2608,7 +2608,10 @@ Its declared return type is `undefined` rather than `void`, which makes an
 that returns a value, a Promise included.
 
 The policy registry is process-global and shared across duplicate installed
-copies of core using `Symbol.for()`. This mutable configuration prevents
+copies of core using `Symbol.for()`. Two copies of core share one copy of the lite package; a
+second copy of lite throws `DuplicateCopyError` at load, since the two classes could not recognise
+each other's values, and a value from another copy, or from before a `resetModules()` or hot
+reload, is refused with `ForeignCopyError` where it is used. This mutable configuration prevents
 accidental misuse; it is not a security boundary against code already running
 inside the process, which can replace a registered policy.
 

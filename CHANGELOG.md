@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A second copy of the lite package at another path throws `DuplicateCopyError` when it loads,
+  naming the path and version of both copies. Two copies of core keep working, sharing their state
+  as before, as long as they share one lite, which a package manager installs when both cores ask
+  for a range one lite version satisfies. Between two copies of the class no brand check passes, so
+  a value from the other copy used to be taken for a plain object: `concat()` appended its
+  redaction marker as text, `equals()` called it the wrong type, the wrap helpers cloned its two
+  public fields, and the walkers copied them. Each function now refuses such a value with
+  `ForeignCopyError`, before reading either value, which is also what a value made before
+  `vi.resetModules()`, `jest.resetModules()` or a hot reload meets. The redaction walkers do not
+  throw, since a log line must not fail a request: they render it as `[Unreadable]` and count it as
+  sensitive. Both errors are exported from core and lite. A refusal recorded by the metrics
+  collector from a second copy of core, which used to fail its `instanceof` check, now counts,
+  because the refusal classes are lite's and the copies share it.
 - `equals()` refuses a comparand that is neither a string nor a sensitive value with a `TypeError`,
   on every path and before either value is read, so neither the policy nor the audit hook sees the
   comparison. The paths used to disagree: an unsealed `credential` compared a `Buffer` or a typed
@@ -52,7 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loaded only when imported: the six guards and their kinds, the operations as functions of a value,
   sealing, development mode, memory hygiene, the redaction observers, the builders made for a class,
   the registry, the walkers and the adapters. Core's root exports every name it exported in 0.6.1,
-  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError` and `SensitiveTemplate`.
+  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`,
+  `DuplicateCopyError` and `ForeignCopyError`.
   The names the entries below add for a class of one's own (`Sensitive`, `createSensitive()`,
   `bindSensitive()`, `defineGuard()`, the kinds, the guards, the observers, `sealedStorage`,
   `templateFor()`, `wrapFor()`, `workerFor()`) are imported from lite, not from core. The two

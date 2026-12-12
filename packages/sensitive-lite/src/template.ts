@@ -7,6 +7,7 @@ import {
   Sensitive,
   type BoundClass,
   type PolicySource,
+  isSensitiveValue,
 } from './sensitive-string.js';
 import { defaultCombineClasses } from './default-policies.js';
 import { registerLibraryFile } from './library-files.js';
@@ -14,16 +15,6 @@ import { registerLibraryFile } from './library-files.js';
 // These run between the caller and the class, so a stack development mode
 // captures drops their frames along with the class's.
 registerLibraryFile();
-
-/**
- * `instanceof SensitiveString` narrows to `SensitiveString<any>`, because the
- * class is generic in its sensitivity class and the check says nothing about
- * which one. The predicate names the union instead, so nothing downstream of
- * the narrowing is typed `any`.
- */
-function isSensitiveString(value: unknown): value is Sensitive<SensitivityClass> {
-  return value instanceof Sensitive;
-}
 
 /**
  * A value that may be interpolated into a sensitive template.
@@ -168,7 +159,7 @@ function planTemplate(
   const sources: Sensitive<SensitivityClass>[] = [];
 
   values.forEach((value, index) => {
-    if (isSensitiveString(value)) {
+    if (isSensitiveValue(value, 'template')) {
       klass = combine(policies, klass, value.klass);
       sources.push(value);
       return;

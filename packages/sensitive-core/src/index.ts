@@ -88,6 +88,13 @@ export {
 export { RenewalNotAllowedError } from '@platform-sec/sensitive-string-lite';
 export { ExpiredSensitiveValueError } from '@platform-sec/sensitive-string-lite/ttl';
 export { RevealDuringRedactionError } from '@platform-sec/sensitive-string-lite';
+// A second copy of the lite package refused at load, and a value of another
+// copy refused at use
+export {
+  DuplicateCopyError,
+  ForeignCopyError,
+  type CopyBrand,
+} from '@platform-sec/sensitive-string-lite';
 
 // BSON refusal.  on the class throws this; BSON honours toBSON() and
 // ignores toJSON(), so without it a Mongo write silently persists the husk.

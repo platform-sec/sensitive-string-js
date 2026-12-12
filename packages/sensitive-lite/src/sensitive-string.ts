@@ -51,10 +51,17 @@ import {
   type GuardHooks,
 } from './guard.js';
 import type { RedactionSurface } from './redaction-observer.js';
+import { claimCopy, COPY_KEY, foreignCopyOf, ForeignCopyError } from './copy-brand.js';
 
 // The constructor and the gate sit between an observer that captures a stack
 // and the caller, so development mode drops this file's frames.
 registerLibraryFile();
+
+/**
+ * This evaluation's copy brand, claimed at load: a second copy of the package
+ * at another path throws here, before its class exists (`copy-brand.ts`).
+ */
+const COPY = claimCopy();
 
 /**
  * Node.js custom inspect symbol for util.inspect() and console.log().
@@ -574,6 +581,55 @@ function sameKindAs(spec: GuardSpec): (candidate: GuardSpec) => boolean {
  * ```
  */
 const NO_SPECS: readonly GuardSpec[] = Object.freeze([]);
+
+/**
+ * Refuse a value from another copy of the package, or from an earlier
+ * evaluation of this one, with both named; return for anything else.
+ *
+ * Called where a value failed the brand check and would otherwise be taken
+ * for a plain object, a string or a non-value. It does not decide what the
+ * caller does with a plain object: it only keeps a foreign value from being
+ * one.
+ *
+ * @throws ForeignCopyError If `value` carries another copy's brand.
+ * @internal
+ */
+export function refuseForeignCopy(value: unknown, operation?: string): void {
+  const theirs = foreignCopyOf(value, COPY);
+
+  if (theirs !== undefined) {
+    throw new ForeignCopyError(operation, theirs, COPY);
+  }
+}
+
+/**
+ * Whether `value` carries another copy's brand, for the walkers, which answer
+ * rather than throw: a log line must not be what fails a request. Never throws.
+ *
+ * @internal
+ */
+export function isForeignCopy(value: unknown): boolean {
+  return foreignCopyOf(value, COPY) !== undefined;
+}
+
+/**
+ * Whether `value` is a value of this copy, as `instanceof` answers, with a
+ * value of another copy refused rather than answered `false`.
+ *
+ * @throws ForeignCopyError If `value` carries another copy's brand.
+ * @internal
+ */
+export function isSensitiveValue(
+  value: unknown,
+  operation: string
+): value is Sensitive<SensitivityClass> {
+  if (value instanceof Sensitive) {
+    return true;
+  }
+
+  refuseForeignCopy(value, operation);
+  return false;
+}
 
 export class Sensitive<C extends SensitivityClass = 'sensitive'> {
   /**
@@ -1148,6 +1204,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     sources: readonly Sensitive<SensitivityClass>[],
     binding: PolicySource | undefined
   ): void {
+    for (const source of sources) {
+      Sensitive.#refuseForeign(source);
+    }
+
     const first = sources[0];
     const expected = binding ?? (first === undefined ? undefined : first.#binding);
 
@@ -1248,6 +1308,17 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     return derived;
   }
 
+  /**
+   * Refuse a value of another copy where a binding is handed one, before its
+   * private state is read. Anything else that is not a value of this copy
+   * fails the read that follows with the engine's own `TypeError`, as before.
+   */
+  static #refuseForeign(value: unknown, operation?: string): void {
+    if (typeof value !== 'object' || value === null || !(#box in value)) {
+      refuseForeignCopy(value, operation);
+    }
+  }
+
   static {
     bindings.set(this, Object.freeze({ cls: this, binding: classBinding(BASE_POLICIES) }));
 
@@ -1260,7 +1331,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     requireOneBinding = (sources, binding) => {
       Sensitive.#requireOneBinding(sources, binding);
     };
-    serializeSensitiveString = (value, ctx, details) => value.#serialize(ctx, details, 'handoff');
+    serializeSensitiveString = (value, ctx, details) => {
+      Sensitive.#refuseForeign(value, 'toWorkerPayload');
+      return value.#serialize(ctx, details, 'handoff');
+    };
     renderStructureRedaction = (value) => {
       try {
         return (value as Sensitive<SensitivityClass>).#render('structure');
@@ -1269,27 +1343,46 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       }
     };
     checkHandoff = (value) => {
+      Sensitive.#refuseForeign(value, 'toWorkerPayload');
       if (value.#guards.length !== 0) {
         value.#encodeGuards('handoff');
       }
     };
     renewGuard = (value, guard, request, ctx) => {
+      Sensitive.#refuseForeign(value, 'renewGuard');
       value.#renewGuard(guard, request, ctx);
     };
     renewOwned = (value, kind, request, ctx, missing) => {
+      Sensitive.#refuseForeign(value, 'renew');
       value.#renewOwned(kind, request, ctx, missing);
     };
     guardsOf = (value) => {
+      Sensitive.#refuseForeign(value, 'guardsOf');
       const own = value.#own?.guards ?? [];
       return Object.freeze(
         value.#guards.map((handle) => Object.freeze({ guard: handle, owned: own.includes(handle) }))
       );
     };
-    policyOf = (value) => Object.freeze({ ...value.#policy() });
-    readExposed = (value, ctx, details) => value.#readRawValue('expose', ctx, details);
-    livePolicyOf = (value) => value.#policy();
-    classPolicyOf = (value, klass) => value.#binding.policyFor(klass);
-    sealedOf = (value) => value.#box !== undefined;
+    policyOf = (value) => {
+      Sensitive.#refuseForeign(value, 'policyOf');
+      return Object.freeze({ ...value.#policy() });
+    };
+    readExposed = (value, ctx, details) => {
+      Sensitive.#refuseForeign(value, details?.operation);
+      return value.#readRawValue('expose', ctx, details);
+    };
+    livePolicyOf = (value) => {
+      Sensitive.#refuseForeign(value);
+      return value.#policy();
+    };
+    classPolicyOf = (value, klass) => {
+      Sensitive.#refuseForeign(value);
+      return value.#binding.policyFor(klass);
+    };
+    sealedOf = (value) => {
+      Sensitive.#refuseForeign(value);
+      return value.#box !== undefined;
+    };
   }
 
   /**
@@ -1762,7 +1855,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     // the constant-time path alone. A comparison that answers at all for a
     // comparand nobody meant to pass is the wrong outcome for this method, and
     // which answer it gave depended on the class and on sealing.
-    if (typeof other !== 'string' && !(other instanceof Sensitive)) {
+    if (typeof other !== 'string' && !isSensitiveValue(other, 'equals')) {
       throw new TypeError(
         `equals expects a string or a sensitive value; received ${describeNonString(other)}`
       );
@@ -2152,3 +2245,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     ) as Sensitive<C>;
   }
 }
+
+// Every value carries this evaluation's brand through its prototype, which is
+// where a function of another copy looks for it once its own brand check has
+// failed. Not enumerable, so no walker or serializer sees it.
+Object.defineProperty(Sensitive.prototype, COPY_KEY, { value: COPY });

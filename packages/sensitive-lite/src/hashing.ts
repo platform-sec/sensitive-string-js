@@ -22,6 +22,8 @@ import {
   readExposed,
   requireOneBinding,
   Sensitive,
+  isSensitiveValue,
+  refuseForeignCopy,
 } from './sensitive-string.js';
 import type {
   HashAlgorithm,
@@ -150,7 +152,10 @@ export function hmac(
   options: HmacOptions = {},
   ctx: RevealContext | undefined
 ): Sensitive<'credential'> {
-  const sources: Sensitive<SensitivityClass>[] = key instanceof Sensitive ? [value, key] : [value];
+  refuseForeignCopy(value, 'hmac');
+  const sources: Sensitive<SensitivityClass>[] = isSensitiveValue(key, 'hmac')
+    ? [value, key]
+    : [value];
 
   // Before anything is read, as `concat()` checks: a value that is not one, or
   // a protected key of another binding, would otherwise have its key read,

@@ -1,4 +1,10 @@
-import { readExposed, resolveBinding, Sensitive, type BoundClass } from './sensitive-string.js';
+import {
+  readExposed,
+  resolveBinding,
+  Sensitive,
+  type BoundClass,
+  isSensitiveValue,
+} from './sensitive-string.js';
 import type { SensitivityClass, RevealContext, SensitiveStringOptions } from './types.js';
 import { assignOwn } from './own-property.js';
 import { compileClassification } from './classification.js';
@@ -139,7 +145,7 @@ function setByPath(obj: Record<string, unknown>, path: string, value: unknown): 
  * reveal. A value that is already protected has nothing here to do.
  */
 function refuseInstanceRoot(obj: unknown, where: string): void {
-  if (obj instanceof Sensitive) {
+  if (isSensitiveValue(obj, where)) {
     throw new TypeError(
       `${where}: expected a parsed object, received a SensitiveString. The value is already ` +
         'protected; wrap the object that holds it.'
@@ -155,7 +161,7 @@ function refuseInstanceRoot(obj: unknown, where: string): void {
  * assigned: see `assignOwn`. A webhook body is the input this function was
  * written for, and an attacker chooses its keys.
  */
-function deepClone<T>(obj: T): T {
+function deepClone<T>(obj: T, where: string): T {
   if (obj === null || typeof obj !== 'object') {
     return obj;
   }
@@ -164,17 +170,17 @@ function deepClone<T>(obj: T): T {
     return new Date(obj.getTime()) as unknown as T;
   }
 
-  if (obj instanceof Sensitive) {
+  if (isSensitiveValue(obj, where)) {
     return obj; // Don't clone SensitiveString instances
   }
 
   if (Array.isArray(obj)) {
-    return obj.map((item: unknown) => deepClone(item)) as T;
+    return obj.map((item: unknown) => deepClone(item, where)) as T;
   }
 
   const cloned: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
-    assignOwn(cloned, key, deepClone(value));
+    assignOwn(cloned, key, deepClone(value, where));
   }
 
   return cloned as T;
@@ -184,7 +190,7 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
   refuseInstanceRoot(obj, 'wrapSensitiveByPath');
 
   // Deep clone to avoid mutating the original
-  const result = deepClone(obj) as Record<string, unknown>;
+  const result = deepClone(obj, 'wrapSensitiveByPath') as Record<string, unknown>;
 
   for (const [path, fieldConfig] of Object.entries(config)) {
     const value = getByPath(result, path);
@@ -228,8 +234,8 @@ function wrapElements(cls: BoundClass, list: unknown[], resolved: SensitiveField
 /** The reverse, for `unwrapSensitiveByPath`: every instance in the list is revealed. */
 function unwrapElements(list: unknown[], ctx: RevealContext | undefined): void {
   list.forEach((item, index) => {
-    if (item instanceof Sensitive) {
-      list[index] = readExposed(item as Sensitive<SensitivityClass>, ctx);
+    if (isSensitiveValue(item, 'unwrapSensitiveByPath')) {
+      list[index] = readExposed(item, ctx);
     } else if (Array.isArray(item)) {
       unwrapElements(item, ctx);
     }
@@ -245,7 +251,7 @@ function isWrappableArray(list: unknown[]): boolean {
   return list.every(
     (item) =>
       typeof item === 'string' ||
-      item instanceof Sensitive ||
+      isSensitiveValue(item, 'validateSensitiveFieldConfig') ||
       (Array.isArray(item) && isWrappableArray(item))
   );
 }
@@ -257,7 +263,9 @@ function isWrappableArray(list: unknown[]): boolean {
  */
 function isWrappedArray(list: unknown[]): boolean {
   return list.every(
-    (item) => item instanceof Sensitive || (Array.isArray(item) && isWrappedArray(item))
+    (item) =>
+      isSensitiveValue(item, 'checkSensitiveFieldsWrapped') ||
+      (Array.isArray(item) && isWrappedArray(item))
   );
 }
 
@@ -299,7 +307,7 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
   return (
     value !== null &&
     typeof value === 'object' &&
-    !(value instanceof Sensitive) &&
+    !isSensitiveValue(value, 'a classification walk') &&
     !(value instanceof Date)
   );
 }
@@ -382,7 +390,8 @@ function wrapByClassification<T extends object>(
   refuseInstanceRoot(obj, 'wrapSensitiveByClassification');
 
   const compiled = compileClassification(spec);
-  const result = deepClone(obj) as Record<string, unknown> | unknown[];
+  const result = deepClone(obj, 'wrapSensitiveByClassification') as
+    Record<string, unknown> | unknown[];
   const { label, options: construction } = options;
 
   walkLeaves(result, compiled, '', '', '', (container, entry, value, klass, path, key) => {
@@ -473,13 +482,13 @@ export function unwrapSensitiveByPath<T extends object>(
   ctx: RevealContext | undefined
 ): T {
   // Deep clone to avoid mutating the original
-  const result = deepClone(obj) as Record<string, unknown>;
+  const result = deepClone(obj, 'unwrapSensitiveByPath') as Record<string, unknown>;
 
   for (const path of Object.keys(config)) {
     const value = getByPath(result, path);
 
-    if (value instanceof Sensitive) {
-      const raw = readExposed(value as Sensitive<SensitivityClass>, ctx);
+    if (isSensitiveValue(value, 'unwrapSensitiveByPath')) {
+      const raw = readExposed(value, ctx);
       setByPath(result, path, raw);
     } else if (Array.isArray(value)) {
       // The wrap side's counterpart: every instance in the clone's array is
@@ -536,7 +545,7 @@ export function validateSensitiveFieldConfig(
     // different fix. An array is the wrong shape only when something in it is.
     if (
       typeof value !== 'string' &&
-      !(value instanceof Sensitive) &&
+      !isSensitiveValue(value, 'validateSensitiveFieldConfig') &&
       !(Array.isArray(value) && isWrappableArray(value))
     ) {
       unwrappablePaths.push(path);
@@ -590,7 +599,10 @@ export function checkSensitiveFieldsWrapped(
     // values went out in the clear. A config that wrapped nothing was affirmed
     // by both of this module's report functions. An array is reported once,
     // under the declared path, if anything in it is not an instance.
-    if (!(value instanceof Sensitive) && !(Array.isArray(value) && isWrappedArray(value))) {
+    if (
+      !isSensitiveValue(value, 'checkSensitiveFieldsWrapped') &&
+      !(Array.isArray(value) && isWrappedArray(value))
+    ) {
       unwrappedPaths.push(path);
     }
   }

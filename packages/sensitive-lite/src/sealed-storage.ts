@@ -18,7 +18,7 @@ import {
   SealingUnavailableError,
   utf8CodeUnits,
 } from './sealing.js';
-import { sealedOf, Sensitive } from './sensitive-string.js';
+import { sealedOf, Sensitive, isSensitiveValue } from './sensitive-string.js';
 import {
   defineStorage,
   PLAIN,
@@ -126,7 +126,7 @@ export const sealedStorage: ValueStorage = defineStorage('sealed', {
  * @throws TypeError If `value` is not a protected value.
  */
 export function isSealed(value: Sensitive<SensitivityClass>): boolean {
-  if (!(value instanceof Sensitive)) {
+  if (!isSensitiveValue(value, 'isSealed')) {
     throw new TypeError('isSealed expects a protected value');
   }
 

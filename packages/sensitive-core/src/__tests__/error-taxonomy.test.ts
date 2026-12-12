@@ -152,6 +152,23 @@ const SAMPLES: readonly (readonly [string, SensitiveStringError, string])[] = [
     new core.SealedValueIntegrityError('db_password'),
     'sealed-value-integrity',
   ],
+  [
+    'DuplicateCopyError',
+    new core.DuplicateCopyError(
+      { path: '/a/sensitive-string.js', version: '0.6.1' },
+      { path: '/b/sensitive-string.js', version: '0.7.0' }
+    ),
+    'duplicate-copy',
+  ],
+  [
+    'ForeignCopyError',
+    new core.ForeignCopyError(
+      'equals',
+      { path: '/a/sensitive-string.js', version: '0.6.1', evaluation: 1 },
+      { path: '/b/sensitive-string.js', version: '0.7.0', evaluation: 1 }
+    ),
+    'foreign-copy',
+  ],
 ];
 
 describe('the error taxonomy', () => {

@@ -1,4 +1,4 @@
-import { Sensitive, renderStructureRedaction } from './sensitive-string.js';
+import { Sensitive, renderStructureRedaction, isForeignCopy } from './sensitive-string.js';
 import type { SensitivityClass } from './types.js';
 import { carriesSerializedMarker, redactSerialized, serializedClass } from './serialized.js';
 import { assignOwn } from './own-property.js';
@@ -146,6 +146,13 @@ function redactWalk(obj: unknown, seen: WeakSet<object>): unknown {
   // loses nothing, since the redaction is the whole of what the walk keeps.
   if (obj instanceof Sensitive) {
     return renderStructureRedaction(obj) ?? UNREADABLE;
+  }
+
+  // A value of another copy of the package fails every brand check here and
+  // would be walked as a plain object, its two public fields copied. It cannot
+  // be rendered through this copy, so it is what an unreadable object is.
+  if (isForeignCopy(obj)) {
+    return UNREADABLE;
   }
 
   // A serialize() result carries the raw value by design, and it is a plain
@@ -424,7 +431,7 @@ function containsWalk(obj: unknown, seen: WeakSet<object>): boolean {
     return true;
   }
 
-  if (obj instanceof Sensitive || carriesSerializedMarker(obj)) {
+  if (obj instanceof Sensitive || isForeignCopy(obj) || carriesSerializedMarker(obj)) {
     return true;
   }
 
@@ -528,7 +535,7 @@ function classesWalk(
     return found;
   }
 
-  if (obj instanceof Sensitive) {
+  if (obj instanceof Sensitive || isForeignCopy(obj)) {
     // Through a guard: a Proxy around an instance forwards the read, and a
     // hostile one may refuse it. Nothing to name then, as for any other object
     // that was never read.

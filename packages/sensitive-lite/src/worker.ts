@@ -33,6 +33,7 @@ import {
   serializeSensitiveString,
   type BoundClass,
   type PolicySource,
+  isSensitiveValue,
 } from './sensitive-string.js';
 import { UnserializableGuardError } from './guard-kind.js';
 import { cellsOf, unshareableBudgetOptions } from './reveal-budget.js';
@@ -432,11 +433,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** A guard rather than a bare `instanceof`, which narrows to `SensitiveString<any>`. */
-function isInstance(value: unknown): value is Sensitive<SensitivityClass> {
-  return value instanceof Sensitive;
-}
-
 /** The audit field for a destination, from whatever the caller named it with. */
 function describeWorker(worker: string | URL | undefined): string | undefined {
   if (worker === undefined) {
@@ -491,7 +487,7 @@ function requireValues(values: unknown): [string, Sensitive<SensitivityClass>][]
   for (const key of Object.keys(values)) {
     const value = values[key];
 
-    if (!isInstance(value)) {
+    if (!isSensitiveValue(value, 'toWorkerPayload')) {
       throw new TypeError(
         `toWorkerPayload: values.${key} is ${describeKind(value)}, not a SensitiveString. ` +
           'Non-sensitive data belongs in options.data.'

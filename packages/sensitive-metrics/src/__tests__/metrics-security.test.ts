@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -293,30 +294,36 @@ describe('the isolate boundary, which the headline number depends on', () => {
 });
 
 describe('a duplicate install of core, which rule R6 requires be tested', () => {
-  it('counts redactions from a second physical copy, and silently misses its refusals', () => {
-    // Core is built on the lite package, so a second copy of core comes with a
-    // second copy of lite, the layout npm makes when two versions are nested.
-    const packages = ['sensitive-core', 'sensitive-lite'].map((dir) =>
-      resolve(process.cwd(), 'packages', dir)
-    );
+  const packages = ['sensitive-core', 'sensitive-lite'].map((dir) =>
+    resolve(process.cwd(), 'packages', dir)
+  );
+  const built = (): boolean => packages.every((dir) => existsSync(join(dir, 'dist')));
 
-    if (!packages.every((dir) => existsSync(join(dir, 'dist')))) {
+  /** A package's `dist` and manifest, copied under `copy`'s node_modules. */
+  function install(copy: string, dir: string, name: string): void {
+    const target = join(copy, 'node_modules', '@platform-sec', name);
+    cpSync(join(dir, 'dist'), join(target, 'dist'), { recursive: true });
+    cpSync(join(dir, 'package.json'), join(target, 'package.json'));
+  }
+
+  it('counts redactions and refusals from a second copy of core over one lite', () => {
+    if (!built()) {
       // Skipped rather than passed. CI builds before it tests.
       expect(true).toBe(true);
       return;
     }
 
+    // Two copies of core that share one lite, which is what a package manager
+    // installs when both ask for a range lite's one version satisfies: lite is
+    // a peer, so the second core resolves the lite already loaded.
     const copy = mkdtempSync(join(tmpdir(), 'sensitive-core-copy-'));
 
     try {
-      for (const [dir, name] of [
-        [packages[0]!, 'sensitive-string-core'],
-        [packages[1]!, 'sensitive-string-lite'],
-      ] as const) {
-        const target = join(copy, 'node_modules', '@platform-sec', name);
-        cpSync(join(dir, 'dist'), join(target, 'dist'), { recursive: true });
-        cpSync(join(dir, 'package.json'), join(target, 'package.json'));
-      }
+      install(copy, packages[0]!, 'sensitive-string-core');
+      symlinkSync(
+        packages[1]!,
+        join(copy, 'node_modules', '@platform-sec', 'sensitive-string-lite')
+      );
 
       const load = createRequire(`${copy}/`);
       const second = load(
@@ -330,23 +337,55 @@ describe('a duplicate install of core, which rule R6 requires be tested', () => 
       void String(new SensitiveString(CANARY, 'credential', 'from_this_copy'));
       void String(new second.SensitiveString(CANARY, 'credential', 'from_other_copy'));
 
-      // Shared, because core keys its observer registry on Symbol.for(). This
-      // is the counter that matters most and it is the one that survives.
+      // Shared, because the observer registry is keyed on Symbol.for().
       expect(metrics.getSnapshot().redactions.byLabel).toEqual({
         from_this_copy: 1,
         from_other_copy: 1,
       });
 
-      // Not shared, because recognising a refusal is an instanceof check and a
-      // prototype chain does not cross a duplicate install. The miss is silent:
-      // recordRefusal reports false exactly as it does for an unrelated error.
+      // Shared too, now that the refusal classes are lite's and both cores
+      // have the one lite. With a copy of the classes per core, the second
+      // copy's refusal failed the instanceof check and was missed in silence.
+      expect(second.RevokedSensitiveValueError).toBe(RevokedSensitiveValueError);
       expect(
         metrics.recordRefusal(new RevokedSensitiveValueError('rotated', new Date(0), 'a'))
       ).toBe(true);
       expect(
         metrics.recordRefusal(new second.RevokedSensitiveValueError('rotated', new Date(0), 'b'))
-      ).toBe(false);
-      expect(metrics.getSnapshot().refusals.total).toBe(1);
+      ).toBe(true);
+      expect(metrics.getSnapshot().refusals.total).toBe(2);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a second copy of lite at load, naming both', () => {
+    if (!built()) {
+      expect(true).toBe(true);
+      return;
+    }
+
+    // Two copies of lite, the layout npm makes when two cores ask for lite
+    // ranges no one version satisfies. Between two copies of the class no
+    // brand check passes, so the second refuses to load rather than let a
+    // comparison across them answer wrong.
+    const copy = mkdtempSync(join(tmpdir(), 'sensitive-core-copy-'));
+
+    try {
+      install(copy, packages[0]!, 'sensitive-string-core');
+      install(copy, packages[1]!, 'sensitive-string-lite');
+
+      const load = createRequire(`${copy}/`);
+      let thrown: unknown;
+      try {
+        load('@platform-sec/sensitive-string-core');
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect((thrown as { code?: unknown }).code).toBe('duplicate-copy');
+      expect((thrown as Error).message).toContain(copy);
+      expect((thrown as Error).message).toContain(join(packages[1]!, 'dist'));
     } finally {
       rmSync(copy, { recursive: true, force: true });
     }

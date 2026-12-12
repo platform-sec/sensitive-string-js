@@ -33,6 +33,13 @@ export const sourceVersionTargets = [
     file: 'src/index.ts',
     pattern: /(?<=export const meta = \{\n\s+name: '[^']+',\n\s+version: ')([^']+)(?=')/g,
   },
+  {
+    // The copy brand names the version of each copy it finds, so a stale one
+    // would name the wrong version in the one message about versions.
+    packageDir: 'packages/sensitive-lite',
+    file: 'src/copy-brand.ts',
+    pattern: /(?<=export const LITE_VERSION = ')([^']+)(?=')/g,
+  },
 ];
 
 async function inspect(repoRoot, target) {
