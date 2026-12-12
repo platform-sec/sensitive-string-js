@@ -74,6 +74,7 @@ import {
   setEnvironmentInfo,
   st,
 } from '../index.js';
+import { isSealed } from '../../../sensitive-lite/src/sealed-storage.js';
 import { additionalData, openBox, sealBytes } from '../../../sensitive-lite/src/sealing.js';
 import type { SensitivityClass } from '../../../sensitive-lite/src/types.js';
 
@@ -882,5 +883,26 @@ describe('a sealed value and the canary corpus', () => {
       expect(instance.length).toBe(value.length);
       expect(instance.equals(value)).toBe(true);
     }
+  });
+});
+
+describe('fromBuffer() and isSealed() at their edges', () => {
+  const CANARY = 'LEAKED_SECRET_sealing_edges_4m8n';
+
+  it('takes a two-byte UTF-8 sequence at either end of its lead range', () => {
+    // U+00A3 encodes as C2 A3 and U+07C0 as DF 80: the lowest and highest
+    // valid two-byte leads.
+    const plain = `\u00a3\u07c0${CANARY}`;
+    const bytes = Buffer.from(plain);
+    expect([bytes[0], bytes[2]]).toEqual([0xc2, 0xdf]);
+
+    const value = SensitiveString.fromBuffer(bytes, 'credential', 'api_key');
+
+    expect(value.length).toBe(CANARY.length + 2);
+    expect(value.revealBytes({ name: 'edges' }).toString('utf8')).toBe(plain);
+  });
+
+  it('refuses a non-value by name', () => {
+    expect(() => isSealed({} as never)).toThrow(/isSealed expects a protected value/);
   });
 });

@@ -355,3 +355,19 @@ describe('Serialization Path Security', () => {
     });
   });
 });
+
+describe('the wire form at its edges', () => {
+  const CANARY = 'LEAKED_SECRET_wire_edges_2p6q';
+
+  it('refuses a payload that is not an object with the marker message', () => {
+    for (const payload of [null, undefined, 'x', 42]) {
+      expect(() => SensitiveString.deserialize(payload)).toThrow(/missing __sensitive marker/);
+    }
+  });
+
+  it('writes no label key for a value with no label', () => {
+    const wire = new SensitiveString(CANARY, 'sensitive').serialize({ name: 'edges' });
+
+    expect(Object.keys(wire).sort()).toEqual(['__sensitive', 'klass', 'value']);
+  });
+});

@@ -648,6 +648,18 @@ describe('guards belong to values', () => {
   });
 });
 
+describe('the guards option', () => {
+  it.each([
+    ['a Set', new Set([defineGuard('custom', 'set', () => ({ check() {} }))])],
+    ['an empty string', ''],
+    ['an array-like', { length: 0 }],
+  ])('refuses %s, which is not an array', (_shape, guards) => {
+    expect(() => new SensitiveString(CANARY, 'sensitive', 'g', { guards } as never)).toThrow(
+      /guards must be an array of guard specs/
+    );
+  });
+});
+
 describe('renewGuard', () => {
   it('refuses a malformed plan before the policy or the audit sees the renewal', () => {
     const log: string[] = [];

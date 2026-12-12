@@ -429,3 +429,24 @@ describe('the boundary of what a walk absorbs', () => {
     ).toThrow('[test] replacer refused');
   });
 });
+
+describe('an exotic object whose answers are empty or refused', () => {
+  it('walks an object whose Symbol.toStringTag getter throws as an ordinary one', () => {
+    class Tagless {
+      readonly token = new SensitiveString(CANARY, 'credential', 'token');
+      get [Symbol.toStringTag](): string {
+        throw new Error('[test] tag refused');
+      }
+    }
+
+    const out = redactInStructure(new Tagless()) as Record<string, unknown>;
+
+    expect(Object.keys(out)).toEqual(['token']);
+    expect(out['token']).toBe(String(new SensitiveString(CANARY, 'credential', 'token')));
+    expect(JSON.stringify(out)).not.toContain(CANARY);
+  });
+
+  it('keeps an exotic object whose string form is empty as the empty string', () => {
+    expect(redactInStructure([new String(''), new Uint8Array(0)])).toEqual(['', '']);
+  });
+});

@@ -11,8 +11,14 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as lite from '@platform-sec/sensitive-string-lite';
-import { substring, concat } from '@platform-sec/sensitive-string-lite/strings';
-import { hmac } from '@platform-sec/sensitive-string-lite/hash';
+import {
+  concat,
+  reclassify,
+  startsWith,
+  substring,
+} from '@platform-sec/sensitive-string-lite/strings';
+import { hash, hmac } from '@platform-sec/sensitive-string-lite/hash';
+import { mask } from '@platform-sec/sensitive-string-lite/mask';
 import { templateFor } from '@platform-sec/sensitive-string-lite/template';
 import { toWorkerPayload } from '../../../sensitive-lite/src/worker.js';
 import {
@@ -169,6 +175,29 @@ describe('at use, a value of another evaluation is refused, naming it', () => {
       expect((thrown as { operation?: string }).operation).toBe(operation);
     }
     // Refused before either value was read.
+    expect(audits).toEqual([]);
+  });
+
+  // Each of these reads the value's policy or binding before its plaintext,
+  // through a reader that names no operation, so the refusal carries none.
+  it.each<[string, (value: lite.Sensitive<'credential'>) => unknown]>([
+    ['concat, the foreign value first', (value) => concat(value, mine(), ctx)],
+    ['mask', (value) => mask(value, { showLast: 4 }, ctx)],
+    ['hash', (value) => hash(value, 'sha256', {}, ctx)],
+    ['startsWith', (value) => startsWith(value, 'L', undefined, ctx)],
+    ['reclassify', (value) => reclassify(value, 'sensitive', undefined, ctx)],
+  ])('%s', async (_operation, use) => {
+    const value = await foreign();
+    let thrown: unknown;
+
+    try {
+      use(value);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toMatchObject({ name: 'ForeignCopyError', code: 'foreign-copy' });
+    expect((thrown as Error).message).not.toContain(CANARY);
     expect(audits).toEqual([]);
   });
 
