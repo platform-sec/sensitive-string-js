@@ -241,6 +241,20 @@ The two detectors answer opposite ways on purpose. `containsSensitive` returns
 `true` for a value it could not read, because reporting it as clean is how a
 caller ships a payload believing it was checked. `sensitiveClassesIn` contributes
 no class, because there is no class to name for something that was never read.
+Both read the own enumerable properties of every object, an `Error`'s and a
+tagged class instance's included, though not an array's named properties, which
+the log walks drop, or a typed array's bytes. Neither recurses, so no depth of
+nesting overflows them.
+
+The walks that build output do recurse, so they stop: `redactInStructure`,
+`safeStringify` and `safeLog` put `'[Too deep]'` in place of anything more than
+2000 levels down, and `redactCopy` anything more than 1000. A `toJSON` method
+the walk did not call is never copied into the output, an `Error`'s `name`,
+`message` and `stack` are walked like any other field, and a `Date` comes back
+as a fresh one, without whatever `toJSON` the original carried. `redactCopy`
+passes an `Error`, a `RegExp`, a `Promise`, a stream and the like through by
+reference, so a serializer still sees what it is, unless one of its own
+properties holds a sensitive value: then it becomes `'[Unreadable]'`.
 
 One boundary is deliberate: `redactCopy` keeps each object's prototype so a
 serializer downstream still sees the class, and then assigns onto the copy. A

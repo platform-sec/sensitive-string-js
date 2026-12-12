@@ -14,17 +14,37 @@ const CANARY = 'LEAKED_SECRET_abc123xyz';
  * degrade to walking what can be read. Depth is what is left, and the scrub
  * path still has to be reachable to be tested.
  */
-function unredactablyDeep(): Record<string, unknown> {
+function deepChain(depth: number): Record<string, unknown> {
   const root: Record<string, unknown> = {};
   let node = root;
 
-  for (let i = 0; i < 200_000; i++) {
+  for (let i = 0; i < depth; i++) {
     const child: Record<string, unknown> = {};
     node['n'] = child;
     node = child;
   }
 
   return root;
+}
+
+const SPLAT = Symbol.for('splat');
+
+/**
+ * A record whose interpolation arguments refuse to be mapped, which the format
+ * cannot redact. Depth was the trigger until the walks gained a depth limit;
+ * what these tests are about is the scrub, not what provoked it.
+ */
+function unredactableRecord(message: string): winston.LogEntry {
+  const refusing = new Proxy([], {
+    get(target, key, receiver): unknown {
+      if (key === 'map') {
+        throw new Error('refused');
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+
+  return { level: 'info', message, [SPLAT]: refusing };
 }
 
 function sink(lines: string[], format?: WinstonFormat): winston.transport {
@@ -178,8 +198,8 @@ describe('winston format security', () => {
       // The transport writes Symbol.for('message'), not the record's fields, so
       // a scrub that only clears fields leaves the pre-error output in place.
       //
-      // The trigger is depth rather than a throwing `toJSON`, which the walk now
-      // survives. What is being tested is the scrub, not what provoked it.
+      // The trigger is a refusing splat rather than a throwing `toJSON`, which
+      // the walk survives. What is being tested is the scrub, not what provoked it.
       const onError = vi.fn();
       const lines: string[] = [];
       const logger = winston.createLogger({
@@ -189,7 +209,7 @@ describe('winston format security', () => {
         transports: [sink(lines, sensitiveFormat({ onError, warnOnLateInstall: false }))],
       });
 
-      logger.info('original output', { payload: unredactablyDeep() });
+      logger.log(unredactableRecord('original output'));
 
       expect(onError).toHaveBeenCalledTimes(1);
       expect(lines).toEqual(['[sensitive-format-error]']);
@@ -236,12 +256,32 @@ describe('winston format security', () => {
         transports: [sink(lines)],
       });
 
-      expect(() => logger.info('first', { payload: unredactablyDeep() })).not.toThrow();
+      expect(() => logger.log(unredactableRecord('first'))).not.toThrow();
       logger.info('second', { n: 2 });
 
       expect(lines).toHaveLength(2);
       expect(lines[0]).toContain('[sensitive-format-error]');
       expect(lines[1]).toContain('second');
+    });
+
+    it('TST-WF-ADV-006: a payload deeper than the walk is logged with a marker, not an error', () => {
+      const onError = vi.fn();
+      const lines: string[] = [];
+      const logger = winston.createLogger({
+        format: winston.format.combine(sensitiveFormat({ onError }), winston.format.json()),
+        transports: [sink(lines)],
+      });
+      const deep = deepChain(200_000);
+      let bottom = deep;
+      while (bottom['n'] !== undefined) bottom = bottom['n'] as Record<string, unknown>;
+      bottom['token'] = new SensitiveString(CANARY, 'credential');
+
+      expect(() => logger.info('deep', { payload: deep })).not.toThrow();
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('[Too deep]');
+      expect(lines[0]).not.toContain(CANARY);
     });
 
     it('TST-WF-ADV-005: an object that refuses every question is logged as unreadable', () => {

@@ -220,7 +220,24 @@ export function zSensitiveDeserialize<C extends SensitivityClass>(
     destinations?: unknown[] | undefined;
   }
 > {
-  return withSensitiveMethods(
+  const wire = z.preprocess(
+    (input, ctx) => {
+      // An object schema copies neither an own `__proto__` key nor an
+      // inherited field into its output, so `deserialize()` would never see
+      // either to refuse it. Refused here instead, as it would refuse them.
+      const dropped = fieldsTheSchemaDrops(input);
+
+      if (dropped.length !== 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            `Serialized sensitive value carries ${dropped.map((f) => `'${f}'`).join(', ')}, ` +
+            'which the schema cannot pass to deserialize() to be checked',
+        });
+      }
+
+      return input;
+    },
     z
       // Loose, so a key the schema does not list reaches `deserialize()`, which
       // refuses a field no kind of the receiving class owns. An object schema
@@ -268,4 +285,38 @@ export function zSensitiveDeserialize<C extends SensitivityClass>(
         }
       })
   );
+
+  return withSensitiveMethods(
+    wire as unknown as z.ZodType<
+      SensitiveString<C>,
+      {
+        __sensitive: true;
+        klass: string;
+        value: string;
+        label?: string | undefined;
+        expiresAt?: string | undefined;
+        revoked?: true | undefined;
+        revocationReason?: string | undefined;
+        restrictions?: unknown[] | undefined;
+        destinations?: unknown[] | undefined;
+      }
+    >
+  );
+}
+
+/** The fields of a payload an object schema would not copy: an own `__proto__`, and inherited ones. */
+function fieldsTheSchemaDrops(input: unknown): string[] {
+  if (typeof input !== 'object' || input === null) {
+    return [];
+  }
+
+  const dropped = Object.hasOwn(input, '__proto__') ? ['__proto__'] : [];
+
+  for (const field in input) {
+    if (!Object.hasOwn(input, field)) {
+      dropped.push(field);
+    }
+  }
+
+  return dropped;
 }

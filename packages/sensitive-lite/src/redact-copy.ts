@@ -9,6 +9,10 @@ import {
 } from './probe.js';
 import { carriesSerializedMarker, redactSerialized } from './serialized.js';
 import { assignOwn } from './own-property.js';
+import { TOO_DEEP, containsSensitive } from './redact.js';
+
+/** How deep the copy descends; lower than the log walk's, since a level costs more stack here. */
+const MAX_COPY_DEPTH = 1000;
 
 /**
  * Copy a structure with every `SensitiveString` and every serialized sensitive
@@ -73,11 +77,28 @@ export function redactCopy(value: unknown): unknown {
   return copyRedacted(value, new WeakMap());
 }
 
+let copyDepth = 0;
+
 function copyRedacted(value: unknown, copies: WeakMap<object, unknown>): unknown {
   if (value === null || typeof value !== 'object') {
     return value;
   }
 
+  // Below the depth a recursive walk can reach without overflowing the
+  // stack, the marker stands in, as it does in `redactInStructure`.
+  if (copyDepth >= MAX_COPY_DEPTH) {
+    return TOO_DEEP;
+  }
+
+  copyDepth++;
+  try {
+    return copyObject(value, copies);
+  } finally {
+    copyDepth--;
+  }
+}
+
+function copyObject(value: object, copies: WeakMap<object, unknown>): unknown {
   // Read once, used twice: this answers both "will every `instanceof` below
   // throw" and, further down, "what prototype does the copy get". An object
   // that refuses to name its prototype has to be caught before the first
@@ -107,8 +128,12 @@ function copyRedacted(value: unknown, copies: WeakMap<object, unknown>): unknown
     return redactSerialized(value);
   }
 
+  // Passed through by reference, unless an own enumerable property carries
+  // something sensitive: JSON.stringify and util.inspect emit those of an
+  // Error, a RegExp or a Promise as they do a plain object's, and a copy would
+  // break the object, so the marker stands in for it.
   if (passesThrough(value)) {
-    return value;
+    return ownPropertiesCarrySensitive(value) ? UNREADABLE : value;
   }
 
   const existing = copies.get(value);
@@ -259,6 +284,21 @@ function passesThrough(value: object): boolean {
     value instanceof String ||
     value instanceof Number ||
     value instanceof Boolean ||
-    typeof probeProperty(value, 'pipe') === 'function'
+    // A stream is a class instance. A plain object with a pipe() method is
+    // data that happens to hold a function, and is copied like any other.
+    (prototype(value) !== Object.prototype &&
+      prototype(value) !== null &&
+      typeof probeProperty(value, 'pipe') === 'function')
   );
+}
+
+function prototype(value: object): object | null | undefined {
+  return probePrototype(value);
+}
+
+/** Whether any own enumerable property of a pass-through object holds a sensitive value. */
+function ownPropertiesCarrySensitive(value: object): boolean {
+  const keys = probeKeys(value);
+
+  return keys === undefined || (keys.length !== 0 && containsSensitive(probeValues(value, keys)));
 }

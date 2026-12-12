@@ -1078,6 +1078,15 @@ function receive<T extends SensitiveValues<T>>(
   // `workerFor()` reads no ambient context, so its caller passes the hook.
   const hook = options.auditReveal;
 
+  // toWorkerPayload() always writes a boolean. Anything else is a payload
+  // assembled or altered by hand, and reading it as "not audited" would drop
+  // the one requirement the flag exists to carry.
+  if (container['audited'] !== true && container['audited'] !== false) {
+    throw new MalformedWorkerPayloadError(
+      `audited must be true or false, received ${describeKind(container['audited'])}`
+    );
+  }
+
   if (container['audited'] === true && hook === undefined && options.allowUnaudited !== true) {
     throw new UnauditedWorkerError();
   }

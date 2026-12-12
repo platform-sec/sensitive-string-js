@@ -819,6 +819,31 @@ export function decodeGuards(
     }
   }
 
+  // A payload that is not plain (a prototype of its own, a non-enumerable
+  // field) can carry a field the for-in walk above did not meet: a
+  // non-enumerable own one, or a class accessor. `in` reads a kind's field
+  // there, so an unknown one there is refused too, rather than dropped.
+  const walked = everyFieldEnumerable(wire);
+
+  if (!walked && refuseUnknownFields) {
+    for (
+      let level: object | null = wire;
+      level !== null && level !== Object.prototype;
+      level = Object.getPrototypeOf(level) as object | null
+    ) {
+      for (const field of Object.getOwnPropertyNames(level)) {
+        if (
+          !isCoreWireField(field) &&
+          !known.has(field) &&
+          !(unknown ?? []).includes(field) &&
+          !(level !== wire && field === 'constructor')
+        ) {
+          (unknown ??= []).push(field);
+        }
+      }
+    }
+  }
+
   if (unknown !== undefined) {
     throw new UnknownWireFieldError(
       unknown,
@@ -836,8 +861,6 @@ export function decodeGuards(
   // listed, and a payload with no guard field costs no lookup per kind field,
   // which is the deserialization of nearly every value. Anything else (a
   // prototype of its own, a non-enumerable field) asks `in` for every field.
-  const walked = everyFieldEnumerable(wire);
-
   if (walked && listed === undefined) {
     return NO_SPECS;
   }

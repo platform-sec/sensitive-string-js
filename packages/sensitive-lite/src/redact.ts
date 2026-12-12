@@ -66,7 +66,10 @@ function redactOwnProperties(
   for (let index = 0; index < keys.length; index++) {
     const key = keys[index] as string;
 
-    if (key === omit) {
+    // A function under `toJSON` is never copied: the walk either called it,
+    // or could not reach it through `in`, and in neither case may the output
+    // hand JSON.stringify a method to call outside the redaction scope.
+    if (key === omit || (key === 'toJSON' && typeof values[index] === 'function')) {
       continue;
     }
     assignOwn(result, key, redactWalk(values[index], seen));
@@ -120,6 +123,24 @@ export function redactInStructure(obj: unknown): unknown {
 }
 
 /**
+ * How deep a walk descends before it substitutes a marker. A recursive walk
+ * deeper than the stack throws a RangeError, which `safeStringify` promises
+ * not to, and which a guard around an array swallowed into a wrong answer.
+ */
+const MAX_WALK_DEPTH = 2000;
+
+/**
+ * What `redactInStructure` substitutes below {@link MAX_WALK_DEPTH}, and
+ * `redactCopy` below its own limit.
+ *
+ * @internal
+ */
+export const TOO_DEEP = '[Too deep]';
+
+/** How deep the walk in progress is. A getter that logs re-enters it and adds to the count. */
+let walkDepth = 0;
+
+/**
  * The walk itself, carrying the set that catches a cycle.
  *
  * Private so the accumulator stays out of the exported signature. It used to be
@@ -135,6 +156,19 @@ function redactWalk(obj: unknown, seen: WeakSet<object>): unknown {
     return obj;
   }
 
+  if (walkDepth >= MAX_WALK_DEPTH) {
+    return TOO_DEEP;
+  }
+
+  walkDepth++;
+  try {
+    return redactObject(obj, seen);
+  } finally {
+    walkDepth--;
+  }
+}
+
+function redactObject(obj: object, seen: WeakSet<object>): unknown {
   // Read once, used twice: this answers both "will every `instanceof` below
   // throw" and, forty lines down, "is this a plain object". An object that
   // refuses to name its prototype has to be caught before the first
@@ -186,7 +220,10 @@ function redactWalk(obj: unknown, seen: WeakSet<object>): unknown {
   // `toJSON()` that `JSON.stringify` calls on it later, so the walk asks it
   // one question now rather than leaving the throw for the serializer.
   if (obj instanceof Date) {
-    return probeBuiltin(() => obj.getTime()) === undefined ? UNREADABLE : obj;
+    // A fresh Date, so an own or inherited toJSON the original carried is not
+    // in the output for JSON.stringify to call later.
+    const time = probeBuiltin(() => obj.getTime());
+    return time === undefined ? UNREADABLE : new Date(time);
   }
 
   // Error: name, message and stack, each read through a guard, because any of
@@ -195,9 +232,9 @@ function redactWalk(obj: unknown, seen: WeakSet<object>): unknown {
   // `probeEntries` applies to every other object.
   if (obj instanceof Error) {
     return {
-      name: probeProperty(obj, 'name'),
-      message: probeProperty(obj, 'message'),
-      stack: probeProperty(obj, 'stack'),
+      name: redactWalk(probeProperty(obj, 'name'), seen),
+      message: redactWalk(probeProperty(obj, 'message'), seen),
+      stack: redactWalk(probeProperty(obj, 'stack'), seen),
     };
   }
 
@@ -415,7 +452,10 @@ export function createSensitiveSerializer(): (value: unknown) => unknown {
  * Useful for validation or debugging.
  *
  * Walks arrays, Map and Set entries, plain objects, and the own enumerable
- * properties of class instances.
+ * properties of every other object, an Error's and a tagged class instance's
+ * included. Not an array's named properties, whose key list costs a string per
+ * element and which the log walks drop, nor a typed array's bytes. No depth of
+ * nesting overflows it.
  *
  * @param obj - The value to check
  * @returns true if any SensitiveString or serialized sensitive value is found
@@ -424,45 +464,43 @@ export function containsSensitive(obj: unknown): boolean {
   return containsWalk(obj, new WeakSet<object>());
 }
 
-/** The walk itself. Private for the reason `redactWalk` is. */
-function containsWalk(obj: unknown, seen: WeakSet<object>): boolean {
-  if (obj === null || typeof obj !== 'object') {
-    return false;
-  }
+/**
+ * Queue the members of `items` a walk could descend into. A primitive can be
+ * neither a value nor a container, so it is never queued: a million numbers in
+ * an array cost a loop, not a million stack entries.
+ */
+function queueObjects(pending: object[], items: readonly unknown[]): void {
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
 
-  // Before the first `instanceof`, which walks the prototype chain and throws
-  // for an object that refuses to report it. Unwalkable, so unprovable: a leak
-  // detector answers `true` for a value it could not read, for the reason given
-  // at the ordinary-object branch below.
-  if (isUnreadable(obj)) {
-    return true;
+    if (item !== null && typeof item === 'object') {
+      pending.push(item);
+    }
   }
+}
 
-  if (obj instanceof Sensitive || isForeignCopy(obj) || carriesSerializedMarker(obj)) {
-    return true;
-  }
-
-  if (seen.has(obj)) {
-    return false;
-  }
-  seen.add(obj);
-
-  // Iteration is the collection's own code, and a collection that refuses it
-  // answers `true`, for the reason given at the ordinary-object branch below.
+/**
+ * Queue what a collection holds, through its own iteration, which is the
+ * collection's code: `false` when it refused, which each walk answers its own
+ * way. An array is read by index and its named properties are not read: the
+ * key list of a large array costs a string per element, and JSON.stringify
+ * does not emit them. A Map gives its keys and its values.
+ */
+function queueMembers(pending: object[], obj: object): boolean {
+  // Most of a payload is plain objects, which pay three checks here rather
+  // than a guarded call each.
   if (Array.isArray(obj)) {
-    return probeBuiltin(() => obj.some((item) => containsWalk(item, seen))) ?? true;
+    return probeBuiltin(() => (queueObjects(pending, obj), true)) === true;
   }
 
   if (obj instanceof Map) {
     return (
       probeBuiltin(() => {
         for (const [key, value] of obj) {
-          if (containsWalk(key, seen) || containsWalk(value, seen)) {
-            return true;
-          }
+          queueObjects(pending, [key, value]);
         }
-        return false;
-      }) ?? true
+        return true;
+      }) === true
     );
   }
 
@@ -470,36 +508,79 @@ function containsWalk(obj: unknown, seen: WeakSet<object>): boolean {
     return (
       probeBuiltin(() => {
         for (const value of obj) {
-          if (containsWalk(value, seen)) {
-            return true;
-          }
+          queueObjects(pending, [value]);
         }
-        return false;
-      }) ?? true
+        return true;
+      }) === true
     );
   }
 
-  if (isOrdinaryObject(obj)) {
+  return true;
+}
+
+/**
+ * Whether a walk reads an object's own enumerable properties. An array's are
+ * its elements, read already. A typed array's or a buffer's are bytes, which
+ * hold no value, and a ten-megabyte one has ten million of them.
+ */
+function readsOwnProperties(obj: object): boolean {
+  return !Array.isArray(obj) && !ArrayBuffer.isView(obj) && !(obj instanceof ArrayBuffer);
+}
+
+/**
+ * The walk itself, with an explicit stack rather than recursion, so no depth
+ * of nesting overflows it. Private for the reason `redactWalk` is.
+ */
+function containsWalk(root: unknown, seen: WeakSet<object>): boolean {
+  if (root === null || typeof root !== 'object') {
+    return false;
+  }
+
+  const pending: object[] = [root];
+
+  while (pending.length !== 0) {
+    const obj = pending.pop() as object;
+
+    // Before the first `instanceof`, which walks the prototype chain and
+    // throws for an object that refuses to report it. Unwalkable, so
+    // unprovable: a leak detector answers `true` for a value it could not read.
+    if (isUnreadable(obj)) {
+      return true;
+    }
+
+    if (obj instanceof Sensitive || isForeignCopy(obj) || carriesSerializedMarker(obj)) {
+      return true;
+    }
+
+    if (seen.has(obj)) {
+      continue;
+    }
+    seen.add(obj);
+
+    // Iteration is the collection's own code, and a collection that refuses it
+    // answers `true`, for the reason given at the own-property step below.
+    if (!queueMembers(pending, obj)) {
+      return true;
+    }
+
+    if (!readsOwnProperties(obj)) {
+      continue;
+    }
+
+    // Every object's own enumerable properties, whatever its tag: an Error's,
+    // a tagged class instance's and a Map subclass's are emitted by
+    // JSON.stringify and util.inspect as a plain object's are. An object that
+    // cannot be enumerated answers `true`, not `false`: this is a leak
+    // detector, and reporting a value it could not read as clean is how a
+    // caller ships a payload believing it was checked. `sensitiveClassesIn`
+    // deliberately answers the other way and says why.
     const keys = probeKeys(obj);
 
-    // An object that cannot be enumerated answers `true`, not `false`. This is
-    // a leak detector, and the two wrong answers are not symmetric: reporting a
-    // value it could not read as clean is how a caller ships a payload
-    // believing it was checked. `sensitiveClassesIn` deliberately answers the
-    // other way and says why.
     if (keys === undefined) {
       return true;
     }
 
-    const values = probeValues(obj, keys);
-
-    for (let index = 0; index < values.length; index++) {
-      if (containsWalk(values[index], seen)) {
-        return true;
-      }
-    }
-
-    return false;
+    queueObjects(pending, probeValues(obj, keys));
   }
 
   return false;
@@ -535,94 +616,71 @@ export function sensitiveClassesIn(obj: unknown): Set<SensitivityClass> {
  * not contain, which is a wrong answer that reads exactly like a right one.
  */
 function classesWalk(
-  obj: unknown,
+  root: unknown,
   found: Set<SensitivityClass>,
   seen: WeakSet<object>
 ): Set<SensitivityClass> {
-  if (obj === null || typeof obj !== 'object') {
+  // An explicit stack, as in `containsWalk`, so no depth of nesting overflows
+  // it and no guard around an iteration swallows the overflow.
+  if (root === null || typeof root !== 'object') {
     return found;
   }
 
-  // Unwalkable, and there is no class to name for something that was never
-  // read. `containsSensitive` answers `true` for the same object; see the note
-  // at its ordinary-object branch for why the two differ here.
-  if (isUnreadable(obj)) {
-    return found;
-  }
+  const pending: object[] = [root];
 
-  if (obj instanceof Sensitive || isForeignCopy(obj)) {
-    // Through a guard: a Proxy around an instance forwards the read, and a
-    // hostile one may refuse it. Nothing to name then, as for any other object
-    // that was never read.
-    const klass = probeProperty(obj, 'klass');
+  while (pending.length !== 0) {
+    const obj = pending.pop() as object;
 
-    if (typeof klass === 'string') {
-      found.add(klass as SensitivityClass);
+    // Unwalkable, and there is no class to name for something that was never
+    // read. `containsSensitive` answers `true` for the same object.
+    if (isUnreadable(obj)) {
+      continue;
     }
 
-    return found;
-  }
+    if (obj instanceof Sensitive || isForeignCopy(obj)) {
+      // Through a guard: a Proxy around an instance forwards the read, and a
+      // hostile one may refuse it. Nothing to name then.
+      const klass = probeProperty(obj, 'klass');
 
-  if (carriesSerializedMarker(obj)) {
-    const klass = serializedClass(obj);
+      if (typeof klass === 'string') {
+        found.add(klass as SensitivityClass);
+      }
 
-    if (klass !== undefined) {
-      found.add(klass);
+      continue;
     }
 
-    return found;
-  }
+    if (carriesSerializedMarker(obj)) {
+      const klass = serializedClass(obj);
 
-  if (seen.has(obj)) {
-    return found;
-  }
-  seen.add(obj);
-
-  // Iteration is the collection's own code. A collection that refuses it
-  // contributes nothing beyond what was read before the refusal, which is the
-  // answer this walk gives for an object it cannot enumerate.
-  if (Array.isArray(obj)) {
-    probeBuiltin(() => {
-      for (const item of obj) {
-        classesWalk(item, found, seen);
+      if (klass !== undefined) {
+        found.add(klass);
       }
-    });
-    return found;
-  }
 
-  if (obj instanceof Map) {
-    probeBuiltin(() => {
-      for (const [key, value] of obj) {
-        classesWalk(key, found, seen);
-        classesWalk(value, found, seen);
-      }
-    });
-    return found;
-  }
+      continue;
+    }
 
-  if (obj instanceof Set) {
-    probeBuiltin(() => {
-      for (const value of obj) {
-        classesWalk(value, found, seen);
-      }
-    });
-    return found;
-  }
+    if (seen.has(obj)) {
+      continue;
+    }
+    seen.add(obj);
 
-  if (isOrdinaryObject(obj)) {
-    // An object that cannot be enumerated contributes no classes, because there
-    // is no class to name. That is the one place this traversal and
-    // `containsSensitive` disagree, and the disagreement is the honest one:
-    // `containsSensitive` can say "there may be something in here" without
-    // knowing what, and this function cannot.
+    // Iteration is the collection's own code. A collection that refuses it
+    // contributes what it gave before refusing, which is the answer this walk
+    // gives for an object it cannot enumerate.
+    queueMembers(pending, obj);
+
+    if (!readsOwnProperties(obj)) {
+      continue;
+    }
+
+    // Every object's own enumerable properties, as `containsWalk` reads them.
+    // One that cannot be enumerated contributes no classes, because there is
+    // no class to name: the one place this traversal and `containsSensitive`
+    // disagree, and the disagreement is the honest one.
     const keys = probeKeys(obj);
 
     if (keys !== undefined) {
-      const values = probeValues(obj, keys);
-
-      for (let index = 0; index < values.length; index++) {
-        classesWalk(values[index], found, seen);
-      }
+      queueObjects(pending, probeValues(obj, keys));
     }
   }
 

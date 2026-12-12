@@ -150,14 +150,18 @@ function compileSpec(spec: ClassificationSpec): CompiledClassification {
     return { pattern: stateless(rule.pattern), klass: rule.klass };
   });
 
-  if (spec.fallback !== undefined) {
-    assertFieldClass(spec.fallback, 'fallback');
+  // Read once, like the fields and the rules: a spec mutated after its first
+  // use keeps the compile it had, fallback included.
+  const fallback = spec.fallback;
+
+  if (fallback !== undefined) {
+    assertFieldClass(fallback, 'fallback');
   }
 
   return {
     fields,
     rules,
-    fallback: spec.fallback,
+    fallback,
     classify(key: string, aliases?: readonly string[]): FieldClass | undefined {
       // The names are tried where they stand, the key and then each alias at
       // every level. A list of them built for the call cost a classified wrap
@@ -199,7 +203,7 @@ function compileSpec(spec: ClassificationSpec): CompiledClassification {
         }
       }
 
-      return spec.fallback;
+      return fallback;
     },
   };
 }

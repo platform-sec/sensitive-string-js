@@ -83,6 +83,55 @@ function build(
   ) as Sensitive<SensitivityClass>;
 }
 
+/** The names a dot path must not follow through the prototype chain. */
+function isReservedName(part: string): boolean {
+  return part === '__proto__' || part === 'constructor' || part === 'prototype';
+}
+
+/**
+ * The values a path reaches when an array stands before its last name and the
+ * path names a field of the array's elements, as `cards.pan` does in
+ * `{ cards: [{ pan }] }`. Neither wrap follows such a path, so a config that
+ * declares one reads as protecting the field and protects nothing; the two
+ * report functions follow it, so they can say so. Empty when the path crosses
+ * no array that way.
+ */
+function valuesAcrossArrays(
+  obj: unknown,
+  parts: readonly string[],
+  from = 0,
+  found: unknown[] = []
+): unknown[] {
+  let current = obj;
+
+  for (let index = from; index < parts.length; index++) {
+    if (current === null || typeof current !== 'object') {
+      return found;
+    }
+
+    const part = parts[index] as string;
+
+    if (Array.isArray(current) && !Object.hasOwn(current, part)) {
+      for (const element of current as unknown[]) {
+        valuesAcrossArrays(element, parts, index, found);
+      }
+      return found;
+    }
+
+    current = isReservedName(part)
+      ? Object.hasOwn(current, part)
+        ? Object.getOwnPropertyDescriptor(current, part)?.value
+        : undefined
+      : (current as Record<string, unknown>)[part];
+  }
+
+  if (from !== 0 && current !== undefined && current !== null) {
+    found.push(current);
+  }
+
+  return found;
+}
+
 function getByPath(obj: unknown, path: string): unknown {
   return getByParts(obj, path.split('.'));
 }
@@ -96,14 +145,20 @@ function getByParts(obj: unknown, parts: readonly string[]): unknown {
   let current: unknown = obj;
 
   for (const part of parts) {
-    if (part === '__proto__' || part === 'constructor' || part === 'prototype') {
-      return undefined;
-    }
     if (current === null || current === undefined) {
       return undefined;
     }
     if (typeof current !== 'object') {
       return undefined;
+    }
+    // These three names are routes into the prototype chain when they are not
+    // an own property, so they are followed only as an own data property,
+    // which is what a parsed body's key named one of them is.
+    if (isReservedName(part)) {
+      current = Object.hasOwn(current, part)
+        ? Object.getOwnPropertyDescriptor(current, part)?.value
+        : undefined;
+      continue;
     }
     current = (current as Record<string, unknown>)[part];
   }
@@ -125,8 +180,15 @@ function setByParts(obj: Record<string, unknown>, parts: readonly string[], valu
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
     if (part === undefined) continue;
-    if (part === '__proto__' || part === 'constructor' || part === 'prototype') {
-      return;
+    if (isReservedName(part)) {
+      const next: unknown = Object.hasOwn(current, part)
+        ? Object.getOwnPropertyDescriptor(current, part)?.value
+        : undefined;
+      if (next === null || typeof next !== 'object') {
+        return;
+      }
+      current = next as Record<string, unknown>;
+      continue;
     }
     if (!(part in current) || typeof current[part] !== 'object' || current[part] === null) {
       current[part] = {};
@@ -136,7 +198,10 @@ function setByParts(obj: Record<string, unknown>, parts: readonly string[], valu
 
   const lastPart = parts[parts.length - 1];
   if (lastPart !== undefined) {
-    if (lastPart === '__proto__' || lastPart === 'constructor' || lastPart === 'prototype') {
+    if (isReservedName(lastPart)) {
+      if (Object.hasOwn(current, lastPart)) {
+        assignOwn(current, lastPart, value);
+      }
       return;
     }
     current[lastPart] = value;
@@ -199,6 +264,20 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
   // Deep clone to avoid mutating the original
   const result = deepClone(obj, 'wrapSensitiveByPath') as Record<string, unknown>;
 
+  // An array path is applied after every string path, and a deeper array path
+  // before a shallower one. Two declarations overlap only through an array,
+  // `keys` and `keys.1`, and in key order the array's would wrap the element
+  // first and the element's own class would find an instance and be skipped:
+  // a field declared credential would arrive as sensitive. The more specific
+  // declaration wins instead, whatever order the config lists them in.
+  let lists:
+    | {
+        readonly list: unknown[];
+        readonly depth: number;
+        readonly resolved: SensitiveFieldOptions;
+      }[]
+    | undefined;
+
   for (const [path, fieldConfig] of Object.entries(config)) {
     const parts = path.split('.');
     const value = getByParts(result, parts);
@@ -210,14 +289,24 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
       const wrapped = build(cls, value, resolved.klass, resolved.label, resolved.options);
       setByParts(result, parts, wrapped);
     } else if (Array.isArray(value)) {
-      // The clone's own array, so wrapping in place mutates nothing the caller
-      // holds. Each element gets the class, the label and the options the path
-      // declared: one declaration is one classification, however many values
-      // stand at it.
-      wrapElements(cls, value, resolved);
+      (lists ??= []).push({ list: value, depth: parts.length, resolved });
     }
     // If already a SensitiveString, leave it alone
     // If undefined/null/other type, skip
+  }
+
+  if (lists !== undefined) {
+    if (lists.length > 1) {
+      lists.sort((a, b) => b.depth - a.depth);
+    }
+
+    // The clone's own arrays, so wrapping in place mutates nothing the caller
+    // holds. Each element gets the class, the label and the options the path
+    // declared: one declaration is one classification, however many values
+    // stand at it.
+    for (const { list, resolved } of lists) {
+      wrapElements(cls, list, resolved);
+    }
   }
 
   return result as T;
@@ -269,6 +358,14 @@ function isWrappableArray(list: unknown[]): boolean {
  * A plain string is unwrapped, and so is anything else that is not an
  * instance, on the rule `checkSensitiveFieldsWrapped` applies at the path.
  */
+/** Whether a value the check reached is wrapped: an instance, or an array of them. */
+function isWrappedLeaf(value: unknown): boolean {
+  return (
+    isSensitiveValue(value, 'checkSensitiveFieldsWrapped') ||
+    (Array.isArray(value) && isWrappedArray(value))
+  );
+}
+
 function isWrappedArray(list: unknown[]): boolean {
   return list.every(
     (item) =>
@@ -559,7 +656,13 @@ export function validateSensitiveFieldConfig(
   for (const path of Object.keys(config)) {
     const value = getByPath(sampleObj, path);
     if (value === undefined || value === null) {
-      missingPaths.push(path);
+      // A path through an array of objects is there, and is one the wrap does
+      // not follow, which is the unwrappable case rather than a typo.
+      if (valuesAcrossArrays(sampleObj, path.split('.')).length !== 0) {
+        unwrappablePaths.push(path);
+      } else {
+        missingPaths.push(path);
+      }
       continue;
     }
     // Declared, present, and something `wrapSensitiveByPath` will not act on
@@ -611,8 +714,17 @@ export function checkSensitiveFieldsWrapped(
 
     // Absent is not unwrapped. An optional field that is not there carries no
     // secret, and `validateSensitiveFieldConfig` is what reports a path that
-    // should be there and is not.
-    if (value === undefined || value === null) continue;
+    // should be there and is not. A path through an array of objects is not
+    // absent: the wrap does not follow it, so whatever the elements hold there
+    // went unwrapped unless it was wrapped some other way.
+    if (value === undefined || value === null) {
+      const across = valuesAcrossArrays(obj, path.split('.'));
+
+      if (across.some((item) => !isWrappedLeaf(item))) {
+        unwrappedPaths.push(path);
+      }
+      continue;
+    }
 
     // Anything else that is not a `SensitiveString`, or an array of them, is
     // unwrapped, whatever its type. Until 2026-09-19 this tested

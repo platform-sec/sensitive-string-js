@@ -247,6 +247,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `reclassify()` accepted a class with no registered policy, which the constructor refuses. It read,
   audited and charged the value, then returned one whose `toString()`, `toJSON()` and `inspect()`
   threw. It now refuses before reading, and any derivation to a class with no policy is refused.
+- `deserialize()` refuses an unknown field that is non-enumerable or inherited from a class, as it
+  refuses an enumerable one. `fromWorkerPayload()` refuses an `audited` flag that is not a boolean,
+  which it read as "not audited". `zSensitiveDeserialize()` reports an own `__proto__` key or an
+  inherited field, which its object schema dropped before `deserialize()` could refuse them.
+- `wrapSensitiveByPath()` follows an own key named `constructor`, `prototype` or `__proto__` instead
+  of leaving the string there unwrapped. `checkSensitiveFieldsWrapped()` reports a path through an
+  array of objects, which the wrap does not follow, and `validateSensitiveFieldConfig()` calls it
+  unwrappable rather than missing. Of two declarations overlapping through an array, the deeper
+  wins in any order. A classification spec keeps the `fallback` it was compiled with.
+
+### Security
+
+- The redaction walkers let a secret through four routes, found by property tests.
+  `redactInStructure()` and `safeStringify()` copied a `toJSON` method the walk had not called into
+  their output, where `JSON.stringify` called it outside the redaction scope; they copied an Error's
+  fields unwalked and returned a Date with its own `toJSON`. `redactCopy()` returned an Error, a
+  RegExp, a Promise or an object with `pipe()` by reference, own properties and all.
+  `containsSensitive()` and `sensitiveClassesIn()` read only plain objects and missed a value under
+  an Error's own property or a tagged class instance. Each now walks or replaces what it used to
+  pass through.
+- A payload nested deeper than the walks could recurse made `safeStringify()` throw and
+  `sensitiveClassesIn()` miss a class. The detectors no longer recurse, and `redactInStructure()`
+  and `redactCopy()` put `'[Too deep]'` in place of anything below 2000 and 1000 levels.
 
 ## First publication - 2026-09-04
 
