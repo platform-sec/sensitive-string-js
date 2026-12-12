@@ -73,7 +73,7 @@ export { SENSITIVITY_PRECEDENCE } from './types.js';
 
 // The class, and the two ways to bind one to policies, kinds, observers and
 // storage of its own
-export { Sensitive, guardsOf, policyOf, renewGuard } from './sensitive-string.js';
+export { Sensitive, guardsOf, isSensitiveValue, policyOf, renewGuard } from './sensitive-string.js';
 export type { BoundClass } from './sensitive-string.js';
 export { bindSensitive, createSensitive } from './factory.js';
 export type {

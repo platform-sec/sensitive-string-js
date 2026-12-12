@@ -236,6 +236,15 @@ both paths and versions; install one copy. A value made before
 `ForeignCopyError` when it reaches the reloaded code, rather than taken for a
 plain object, and the redaction walkers render it as `[Unreadable]`.
 
+Code of your own that treats a value which is not sensitive as plain data should
+not test it with `instanceof`, which answers `false` for a value of another copy.
+`isSensitiveValue(value, operation)` answers for a value of any class and refuses
+another copy's with `ForeignCopyError`. `isSensitiveStringValue(value,
+operation)` is the check the integration packages use: it answers for a
+`SensitiveString` and refuses every other sensitive value, a class from
+`createSensitive()` or `bindSensitive()` with `NotSensitiveStringError`, since
+an integration reveals under the ambient context, which such a class never reads.
+
 The policy registry, the reveal-context storage, the development mode
 configuration, the revocation lists and the environment declaration are shared
 across duplicate installed copies of core through `Symbol.for()`. Policy

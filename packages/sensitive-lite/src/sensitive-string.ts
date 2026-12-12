@@ -721,11 +721,24 @@ export function isForeignCopy(value: unknown): boolean {
 }
 
 /**
- * Whether `value` is a value of this copy, as `instanceof` answers, with a
- * value of another copy refused rather than answered `false`.
+ * Whether `value` is a sensitive value of this copy, of any bound class, as
+ * `instanceof Sensitive` answers, with a value of another copy refused rather
+ * than answered `false`.
  *
+ * The check for code that treats a value which is not sensitive as plain data:
+ * a bare `instanceof` sends another copy's value, or one from before a
+ * `resetModules()`, down the plain-data path, where it is stored or sent as its
+ * redaction marker with no error.
+ *
+ * @param operation - What to name in the refusal, such as the caller's function.
  * @throws ForeignCopyError If `value` carries another copy's brand.
- * @internal
+ *
+ * @example
+ * ```ts
+ * if (isSensitiveValue(value, 'buildHeaders')) {
+ *   return value.reveal(ctx);
+ * }
+ * ```
  */
 export function isSensitiveValue(
   value: unknown,

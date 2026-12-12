@@ -79,9 +79,13 @@ export { SensitiveString } from './facade.js';
 // class, SensitiveString's included, is an instance of Sensitive.
 export {
   Sensitive,
+  isSensitiveValue,
   type GuardSpec,
   type GuardWireTarget,
 } from '@platform-sec/sensitive-string-lite';
+// For code that takes SensitiveString values only: refuses a value of another
+// class or another copy, where a bare instanceof would take it for plain data.
+export { isSensitiveStringValue, NotSensitiveStringError } from './facade-functions.js';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from '@platform-sec/sensitive-string-lite';

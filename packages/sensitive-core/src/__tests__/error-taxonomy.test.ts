@@ -169,6 +169,7 @@ const SAMPLES: readonly (readonly [string, SensitiveStringError, string])[] = [
     ),
     'foreign-copy',
   ],
+  ['NotSensitiveStringError', new core.NotSensitiveStringError('toDriver'), 'not-sensitive-string'],
 ];
 
 describe('the error taxonomy', () => {
