@@ -2782,8 +2782,9 @@ options too. Neither config type, used bare, admits an `extend`: annotated, the 
 as the base, so a subclass whose own constructor drops the options would compile `{ ttl }` and lose
 it. A config with an `extend` goes in the call, or is written with `satisfies
 CreateSensitiveOptions<BoundClass>` (`CreateSensitiveWithOptions<BoundClass>` with the reader),
-which keeps the subclass's own constructor type. A declared class is typed by its declaration, which `bindSensitive()` in its static
-block cannot change, so a class bound with the reader extends the base under the reader's type:
+which keeps the subclass's own constructor type. A declared class is typed by its declaration,
+which `bindSensitive()` in its static block cannot change, so a class bound with the reader extends
+the base under the reader's type:
 
 ```typescript
 import { bindSensitive, Sensitive, type SensitiveWithOptions, type SensitivityClass } from '@platform-sec/sensitive-string-lite';

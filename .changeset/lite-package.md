@@ -16,11 +16,14 @@ variable typed `SensitiveStringOptions` does not compile against them either. A 
 `createSensitive()` given `options: sensitiveStringOptions` is typed to take `SensitiveString`'s
 options as well, on all three, and so is the subclass an `extend` beside the reader returns; a
 config held in a variable keeps that when written with `satisfies CreateSensitiveOptions` or
-annotated `CreateSensitiveWithOptions`. A config with an `extend` is written in the call or with `satisfies CreateSensitiveOptions<BoundClass>`, since a bare annotation would type its class as the base. A class bound with `bindSensitive()` and the reader declares
+annotated `CreateSensitiveWithOptions`. A config with an `extend` is written in the call or with
+`satisfies CreateSensitiveOptions<BoundClass>` (`CreateSensitiveWithOptions<BoundClass>` with the
+reader, or the subclass is typed as refusing the options), since a bare annotation would type its
+class as the base. A class bound with `bindSensitive()` and the reader declares
 `extends (Sensitive as SensitiveWithOptions)<C>` for the same. Every option of `createSensitive()`
-and `bindSensitive()` takes `undefined` as absent, `extend` included. `wrapFor(cls)` types its field options as the class's own
-(`OptionsOf<cls>`). `SensitiveString` declares a constructor that takes them, so its type is as it
-was in 0.6.1.
+and `bindSensitive()` takes `undefined` as absent, `extend` included. `wrapFor(cls)` types its field
+options as the class's own (`OptionsOf<cls>`). `SensitiveString` declares a constructor that takes
+them, so its type is as it was in 0.6.1.
 
 `@platform-sec/sensitive-string-core` is `SensitiveString`, that class bound to the policy registry
 with every context optional, and it now declares the lite package as a peer dependency. Its root
