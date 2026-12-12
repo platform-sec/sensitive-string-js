@@ -6,6 +6,7 @@
  * shipping as a bypass, and a derivation that dropped the cleared state would
  * hand back a working copy of a value the caller destroyed.
  */
+import { Session } from 'node:inspector';
 import * as util from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -530,5 +531,80 @@ describe('memory hygiene security', () => {
       expect(clearAllSensitiveValues()).toBe(0);
       expect(value.isCleared).toBe(false);
     });
+  });
+});
+
+describe('what clear() leaves behind', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * The retention probe that would see a `clear()` keeping its string is in
+   * `hygiene-retention.timing.test.ts`, excluded from `pnpm test`. This reads
+   * the value's private fields through the inspector protocol, which is what a
+   * debugger shows, so deleting the line that drops the string fails here.
+   */
+  it('holds no plaintext in any private field of an unsealed value', async () => {
+    const value = new SensitiveString(CANARY, 'credential', 'api_key');
+    const session = new Session();
+    const key = '__hygieneClearProbe';
+    const post = <T>(method: string, params: object): Promise<T> =>
+      new Promise((resolve, reject) => {
+        session.post(method, params, (error, result) =>
+          error ? reject(error) : resolve(result as T)
+        );
+      });
+    const privateStrings = async (): Promise<string[]> => {
+      const { result } = await post<{ result: { objectId: string } }>('Runtime.evaluate', {
+        expression: `globalThis.${key}`,
+      });
+      const { privateProperties = [] } = await post<{
+        privateProperties?: { name: string; value?: { type: string; value?: unknown } }[];
+      }>('Runtime.getProperties', { objectId: result.objectId, ownProperties: true });
+
+      return privateProperties
+        .filter((property) => property.value?.type === 'string')
+        .map((property) => String(property.value?.value));
+    };
+
+    session.connect();
+    (globalThis as Record<string, unknown>)[key] = value;
+
+    try {
+      // The control: before the clear, the walk finds the value.
+      expect(await privateStrings()).toContain(CANARY);
+
+      value.clear({ name: 'clear-test' });
+
+      const after = await privateStrings();
+      expect(after.length).toBeGreaterThan(0);
+      expect(after.join('\n')).not.toContain(CANARY);
+    } finally {
+      delete (globalThis as Record<string, unknown>)[key];
+      session.disconnect();
+    }
+  });
+
+  it("reports the earliest clear in a derived value's lineage", () => {
+    vi.useFakeTimers({ now: 1_000 });
+    const first = new SensitiveString(CANARY, 'sensitive', 'first');
+    const second = new SensitiveString(`${CANARY}_2`, 'sensitive', 'second');
+    const joined = first.concat(second, { name: 'join' });
+
+    first.clear({ name: 'clear-first' });
+    vi.setSystemTime(2_000);
+    second.clear({ name: 'clear-second' });
+
+    let refusal: unknown;
+
+    try {
+      joined.reveal({ name: 'read' });
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(ClearedSensitiveValueError);
+    expect((refusal as ClearedSensitiveValueError).clearedAt.getTime()).toBe(1_000);
   });
 });
