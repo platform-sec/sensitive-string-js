@@ -191,9 +191,12 @@ forgotten.
 default, none routed through the trace payload, none reachable from a plugin hook. Turn them off
 explicitly with `DD_PROFILING_ENABLED`, `DD_APPSEC_ENABLED`, `DD_IAST_ENABLED` and
 `DD_DYNAMIC_INSTRUMENTATION_ENABLED` if you want them off rather than defaulted off. Turned on, a live
-debugger snapshot or exception replay reads local variables through the inspector protocol, private
-fields included, so it captures an unsealed value's plaintext, and its redaction goes by variable
-name. Seal a value that must not appear in one.
+debugger snapshot reads local variables through the inspector protocol, private fields included, so
+it captures an unsealed value's plaintext, and its redaction goes by identifier name. So does Failed
+Test Replay, which runs under Test Optimization, is on by default there, and is switched by
+`DD_TEST_FAILED_TEST_REPLAY_ENABLED`, not by `DD_DYNAMIC_INSTRUMENTATION_ENABLED`. Seal a value that
+must not appear in a snapshot. Sealing covers the value, not what it is revealed into: a string from
+`reveal()` held in a local of the captured frame is captured whatever the value was.
 
 **Runtime metrics and the telemetry payload.** Measured, the telemetry payload posted at startup
 carried no canary, and it does carry the resolved configuration. A secret in an environment variable
