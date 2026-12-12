@@ -9,8 +9,9 @@
  * tests can say which value was shaped and which was not.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  getPolicy,
   SensitiveString,
   toWorkerPayload,
   UnknownWireFieldError,
@@ -29,6 +30,7 @@ import {
   type WireFields,
 } from '@platform-sec/sensitive-string-lite';
 import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { expiresAt, ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
 import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
 import { concat, substring } from '../../../sensitive-lite/src/strings.js';
 
@@ -152,6 +154,16 @@ describe('a factory given kinds', () => {
     expect(String(rebuilt)).toBe('[credential]');
   });
 
+  it.each([[['']], [[1]]])('refuses a kind whose fields include %j', (fields) => {
+    const kind = { ...geoKind().kind, fields } as unknown as GuardKind;
+    expect(() => createSensitive({ kinds: [kind] })).toThrow(/an array of non-empty strings/);
+
+    const policyFields = { ...geoKind().kind, policyFields: fields } as unknown as GuardKind;
+    expect(() => createSensitive({ kinds: [policyFields] })).toThrow(
+      /an array of non-empty strings/
+    );
+  });
+
   describe('refuses kinds that collide', () => {
     const base = (): GuardKind => geoKind().kind;
 
@@ -262,6 +274,38 @@ describe('a factory given kinds', () => {
   });
 
   describe('shape', () => {
+    it("adds what each kind's shape() adds when the caller gave none of its kind", () => {
+      // Two kinds that shape take the general path; one alone takes a
+      // shortcut. A value with a spec of neither kind still gets the policy's
+      // deadline and its regions, each from the kind that reads them.
+      vi.useFakeTimers({ now: 0 });
+      try {
+        const { kind } = geoKind();
+        const Bound = createSensitive({
+          policies: {
+            sensitive: { ...getPolicy('sensitive'), defaultTtl: 1_000, defaultRegions: ['eu'] },
+          },
+          kinds: [kind, ttlGuardKind],
+        });
+
+        const value = new Bound(CANARY, 'sensitive', 'v', { guards: [other()] });
+
+        expect(expiresAt(value)?.getTime()).toBe(1_000);
+        expect(guardsOf(value).map(({ guard }) => guard.kind)).toContain('geo-fence');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('refuses a shape() that returns something other than a guard spec', () => {
+      const kind: GuardKind = { ...geoKind().kind, shape: () => [{} as GuardSpec] };
+      const Bound = createSensitive({ kinds: [kind] });
+
+      expect(() => new Bound(CANARY, 'sensitive', 'v', { guards: [fence('eu')] })).toThrow(
+        /shape\(\) returned an entry that is not a guard spec/
+      );
+    });
+
     it("hands shape() the caller's specs of its kind and no other", () => {
       const { kind, calls } = geoKind();
       const Bound = createSensitive({ kinds: [kind] });

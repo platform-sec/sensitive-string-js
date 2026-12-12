@@ -649,6 +649,23 @@ describe('guards belong to values', () => {
 });
 
 describe('renewGuard', () => {
+  it('refuses a malformed plan before the policy or the audit sees the renewal', () => {
+    const log: string[] = [];
+    recordingPolicy(log);
+    const planless = defineGuard('custom', 'planless', () => ({
+      check() {},
+      // `details` and no `commit`: authorizing it would audit a renewal that
+      // then fails to happen.
+      planRenewal: () => ({ details: { operation: 'renew' } }) as unknown as RenewalPlan,
+    }));
+    const value = new SensitiveString(CANARY, 'sensitive', 'planless', { guards: [planless] });
+
+    expect(() => renewGuard(value, added(value)[0]!.guard, 1_000, auditing(log))).toThrow(
+      /planRenewal\(\) must return \{ details, commit \}/
+    );
+    expect(log).toEqual([]);
+  });
+
   it("renews through the guard, in renew()'s order", () => {
     const log: string[] = [];
     recordingPolicy(log);
