@@ -1,6 +1,7 @@
 import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass, SensitiveString } from '@platform-sec/sensitive-string-core';
 import { LEAK_CHECK_CONTEXT, REDACTION_CHECK_CONTEXT, rawValueOf } from './canary.js';
+import { leakMaskFor } from './leak-mask.js';
 import { collectFragments, findRawValue, findRawValueIn, joinFragments } from './leak-scan.js';
 
 /** How much of a target is quoted when a redaction placeholder is missing. */
@@ -19,17 +20,25 @@ export class LeakageDetectedError extends Error {
     readonly klass: SensitivityClass,
     /** Index in the argument list of the target that leaked. */
     readonly targetIndex: number,
-    /** Path within that target, such as `.headers['authorization']`. */
+    /**
+     * Path within that target, such as `.headers.authorization`, with the
+     * value and its encodings masked as in `context`.
+     */
     readonly path: string,
-    /** Surrounding text, with the value replaced by `[LEAKED VALUE]`. */
-    readonly context: string
+    /**
+     * Surrounding text, with the value replaced by `[LEAKED VALUE]` and its
+     * encodings and fragments masked. See `LeakLocation`.
+     */
+    readonly context: string,
+    /** Where the value starts in the text at `path`, when the caller knows. */
+    readonly offset?: number
   ) {
     super(
       [
         'Sensitive value leaked.',
         `  Label:   ${label ?? '(none)'}`,
         `  Class:   ${klass}`,
-        `  Target:  [${targetIndex}]${path}`,
+        `  Target:  [${targetIndex}]${path}${offset === undefined ? '' : `, at offset ${offset}`}`,
         `  Context: ${context}`,
         '  The value itself is withheld so this message is safe to log.',
       ].join('\n')
@@ -76,7 +85,8 @@ export function expectNotLeaked(
         secret.klass,
         index,
         location.path,
-        location.context
+        location.context,
+        location.offset
       );
     }
   }
@@ -123,7 +133,14 @@ export function expectRedacted(
   const location = findRawValueIn(fragments, raw);
 
   if (location !== undefined) {
-    throw new LeakageDetectedError(secret.label, secret.klass, 0, location.path, location.context);
+    throw new LeakageDetectedError(
+      secret.label,
+      secret.klass,
+      0,
+      location.path,
+      location.context,
+      location.offset
+    );
   }
 
   const text = joinFragments(fragments);
@@ -136,13 +153,19 @@ export function expectRedacted(
     return;
   }
 
+  // The whole value is absent, or the check above would have thrown, but an
+  // encoded copy or a truncated one may not be, and neither may a rendering
+  // from a policy that puts the value in its redaction. Both are masked.
+  const mask = leakMaskFor(raw);
+  const shown = typeof expected === 'string' ? JSON.stringify(expected) : String(expected);
+
   throw new Error(
     [
       'Expected a redaction placeholder in the output, but found none.',
       `  Label:    ${secret.label ?? '(none)'}`,
       `  Class:    ${secret.klass}`,
-      `  Expected: ${typeof expected === 'string' ? JSON.stringify(expected) : String(expected)}`,
-      `  Output:   ${preview(text)}`,
+      `  Expected: ${mask.mask(shown)}`,
+      `  Output:   ${mask.excerpt(text, 0, OUTPUT_PREVIEW)}`,
     ].join('\n')
   );
 }
@@ -159,8 +182,4 @@ function redactionOf(secret: SensitiveString<SensitivityClass>): string {
 
 function matches(text: string, expected: string | RegExp): boolean {
   return typeof expected === 'string' ? text.includes(expected) : expected.test(text);
-}
-
-function preview(text: string): string {
-  return text.length > OUTPUT_PREVIEW ? `${text.slice(0, OUTPUT_PREVIEW)}...` : text;
 }

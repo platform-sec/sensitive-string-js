@@ -99,8 +99,18 @@ describe('sensitiveMatchers', () => {
 
       expect(result.pass).toBe(false);
       expect(result.message()).not.toContain(CANARY);
-      expect(result.message()).toContain('expected-value');
       expect(result.message()).toContain('[REDACTED:credential]');
+      expect(result.message()).toContain(`${CANARY.length} characters`);
+      expect(result.message()).toContain(`${'expected-value'.length} characters`);
+      expect(result.message()).toContain('first differs at index 0');
+    });
+
+    it('withholds the expected value too, which is the secret when it matches', () => {
+      const secret = new SensitiveString(CANARY, 'credential', 'token');
+      const result = sensitiveMatchers.toRevealAs(secret, CANARY);
+
+      expect(result.pass).toBe(true);
+      expect(result.message()).not.toContain(CANARY);
       expect(result.message()).toContain(`${CANARY.length} characters`);
     });
 
@@ -232,9 +242,10 @@ describe('sensitiveMatchers', () => {
     it('reads correctly for toRevealAs', () => {
       const secret = createTestSecret('credential', 'token', { value: 'abc123' });
 
-      expect(sensitiveMatchers.toRevealAs(secret, 'abc123').message()).toContain(
-        "not to equal 'abc123'"
-      );
+      const message = sensitiveMatchers.toRevealAs(secret, 'abc123').message();
+
+      expect(message).toContain('not to equal the expected string (6 characters)');
+      expect(message).not.toContain('abc123');
     });
 
     it('names the whole target when the leak is the target itself', () => {

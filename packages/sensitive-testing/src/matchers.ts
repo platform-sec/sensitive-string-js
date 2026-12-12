@@ -2,6 +2,7 @@ import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { CONTAINS_CHECK_CONTEXT, MATCHER_CONTEXT, rawValueOf } from './canary.js';
 import { describeType } from './describe-type.js';
+import { leakMaskFor } from './leak-mask.js';
 import { findRawValue, isSensitiveString } from './leak-scan.js';
 
 /**
@@ -61,8 +62,17 @@ export interface SensitiveMatchers<R = unknown> {
  *
  * Every matcher is read only: none of them changes the value under assertion,
  * and none of them puts a raw value into a failure message. `toRevealAs` is the
- * one that could, and it reports the redacted rendering and the length instead,
- * because an assertion message ends up in a CI log.
+ * one that could, and it reports the redacted rendering, the two lengths and
+ * where the strings first differ instead, because an assertion message ends up
+ * in a CI log. It does not print its expected string either, which is the
+ * secret whenever the assertion is right and a near copy of it when it is off
+ * by a character.
+ *
+ * One rendering is out of the matchers' reach. Used asymmetrically, inside
+ * `toEqual`, a matcher is printed in the diff by the test framework as
+ * `toRevealAs<sample>`, with the argument formatted by the framework, so
+ * `expect.toRevealAs(raw)` puts `raw` into the diff of any failing `toEqual`
+ * around it. Assert on the revealed value with the matcher form instead.
  *
  * `toRevealAs` reveals through the instance, so an expired value or a policy
  * denial fails the assertion rather than passing on a remembered copy. The leak
@@ -142,15 +152,27 @@ export const sensitiveMatchers = {
 
     return {
       pass,
-      message: () =>
-        pass
-          ? `Expected the revealed value not to equal ${quote(expected)}.`
+      message: () => {
+        // The expected string is not quoted either: when the assertion is
+        // right it is the secret, and when it is off by a character it is
+        // nearly the secret. The rendering is masked in case a policy put the
+        // value in its redaction.
+        const rendering = leakMaskFor(actual).mask(secret.toString());
+
+        return pass
+          ? [
+              `Expected the revealed value not to equal the expected string `,
+              `(${expected.length} characters), but it did. Neither is printed, so a `,
+              'failing assertion cannot put a secret into a log.',
+            ].join('')
           : [
-              `Expected the revealed value to equal ${quote(expected)} `,
-              `(${expected.length} characters), but got ${secret.toString()} `,
-              `(${actual.length} characters). The actual value is withheld so a `,
-              'failing assertion cannot print a secret into a log.',
-            ].join(''),
+              `Expected the revealed value to equal the expected string `,
+              `(${expected.length} characters), but got ${rendering} `,
+              `(${actual.length} characters), which first differs at index `,
+              `${firstDifference(actual, expected)}. Neither value is printed, so a `,
+              'failing assertion cannot put a secret into a log.',
+            ].join('');
+      },
     };
   },
 
@@ -192,7 +214,8 @@ export const sensitiveMatchers = {
           ? 'Expected the output to contain the raw sensitive value, but it does not.'
           : [
               'Expected the output not to contain the raw sensitive value, but found it at ',
-              `${location.path === '' ? '(the target itself)' : location.path}: `,
+              `${location.path === '' ? '(the target itself)' : location.path}, `,
+              `offset ${location.offset}: `,
               location.context,
             ].join(''),
     };
@@ -234,4 +257,15 @@ function quote(value: string | undefined): string {
 
 function reason(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/** Index of the first character at which two strings differ. */
+function firstDifference(a: string, b: string): number {
+  const shorter = Math.min(a.length, b.length);
+
+  for (let index = 0; index < shorter; index += 1) {
+    if (a[index] !== b[index]) return index;
+  }
+
+  return shorter;
 }

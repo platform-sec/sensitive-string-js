@@ -1,5 +1,6 @@
 import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
+import { leakMaskFor } from './leak-mask.js';
 
 /**
  * `instanceof SensitiveString` narrows to `SensitiveString<any>`, because the
@@ -30,9 +31,6 @@ const MAX_NODES = 200_000;
 /** Characters of surrounding text kept on each side of a reported match. */
 const CONTEXT_RADIUS = 60;
 
-/** What a reported match stands in for, so a failure never reprints a secret. */
-const LEAK_PLACEHOLDER = '[LEAKED VALUE]';
-
 const utf8 = new TextDecoder('utf-8', { fatal: false });
 
 /**
@@ -59,19 +57,28 @@ export interface Fragment {
   readonly wrapped: boolean;
 }
 
-/** Where a raw value was found, and enough context to locate it. */
+/**
+ * Where a raw value was found, and enough context to locate it.
+ *
+ * Nothing here holds the value or a recognisable part of it. An assertion
+ * message ends up in CI logs, and a leak check that prints the secret to prove
+ * the secret leaked has only moved the leak. Both strings are masked the same
+ * way: every occurrence of the value, of an encoding of it (case, JSON, URL,
+ * base64, base64url, hex), and every run of six or more characters shared with
+ * one of those, is replaced. A whole occurrence reads `[LEAKED VALUE]`, or
+ * names its encoding, as in `[LEAKED VALUE as base64]`; anything else masked
+ * reads `[PART OF LEAKED VALUE]`.
+ */
 export interface LeakLocation {
-  /** Path within the target, such as `.headers['authorization']`. */
-  readonly path: string;
   /**
-   * The surrounding text, with every occurrence of the raw value replaced by
-   * `[LEAKED VALUE]`.
-   *
-   * The value is withheld on purpose: an assertion message ends up in CI logs,
-   * and a leak check that prints the secret to prove the secret leaked has only
-   * moved the leak.
+   * Path within the target, such as `.headers.authorization`, masked: a value
+   * used as a property name, or a part of one, is part of the path.
    */
+  readonly path: string;
+  /** The surrounding text, masked. */
   readonly context: string;
+  /** Where the value starts in the text at `path`, counted in UTF-16 units. */
+  readonly offset: number;
 }
 
 /**
@@ -150,7 +157,17 @@ export function findRawValueIn(
   for (const fragment of fragments) {
     const index = fragment.text.indexOf(raw);
     if (index !== -1) {
-      return { path: fragment.path, context: describeContext(fragment.text, raw, index) };
+      const mask = leakMaskFor(raw);
+
+      return {
+        path: mask.mask(fragment.path),
+        context: mask.excerpt(
+          fragment.text,
+          index - CONTEXT_RADIUS,
+          index + raw.length + CONTEXT_RADIUS
+        ),
+        offset: index,
+      };
     }
   }
 
@@ -183,19 +200,6 @@ type WalkItem =
       readonly text: string;
       readonly wrapped: boolean;
     };
-
-/**
- * The text around a match, with the matched value replaced.
- */
-function describeContext(text: string, raw: string, index: number): string {
-  const start = Math.max(0, index - CONTEXT_RADIUS);
-  const end = Math.min(text.length, index + raw.length + CONTEXT_RADIUS);
-  // split/join replaces every occurrence without building a RegExp from the
-  // raw value, which would need escaping and would put the value in a pattern.
-  const window = text.slice(start, end).split(raw).join(LEAK_PLACEHOLDER);
-
-  return `${start > 0 ? '...' : ''}${window}${end < text.length ? '...' : ''}`;
-}
 
 function push(fragments: Fragment[], path: string, text: string, wrapped = false): void {
   if (text.length > 0) {

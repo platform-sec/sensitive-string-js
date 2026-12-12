@@ -14,6 +14,7 @@ describe('leak scanning', () => {
       expect(findRawValue(CANARY, CANARY)).toEqual({
         path: '',
         context: '[LEAKED VALUE]',
+        offset: 0,
       });
     });
 
@@ -29,16 +30,16 @@ describe('leak scanning', () => {
       expect(findRawValue(target, CANARY)?.path).toBe('.headers["x-api-key"]');
     });
 
-    it('finds a value used as an object key', () => {
+    it('finds a value used as an object key, and masks it in the path', () => {
       const cache = { [CANARY]: 'cached response' };
 
-      expect(findRawValue(cache, CANARY)?.path).toBe(`.${CANARY} (key)`);
+      expect(findRawValue(cache, CANARY)?.path).toBe('.[LEAKED VALUE] (key)');
     });
 
-    it('quotes a leaking key that is not an identifier', () => {
+    it('quotes a leaking key that is not an identifier, and masks it in the path', () => {
       const cache = { [`bearer ${CANARY}`]: 'cached response' };
 
-      expect(findRawValue(cache, CANARY)?.path).toBe(`["bearer ${CANARY}"] (key)`);
+      expect(findRawValue(cache, CANARY)?.path).toBe('["bearer [LEAKED VALUE]"] (key)');
     });
 
     it('finds a value in a property attached to an array', () => {

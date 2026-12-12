@@ -94,20 +94,31 @@ effects.
 A value still wrapped in a `SensitiveString` is not a leak and is not reported
 as one.
 
-When a value does leak, the failure names the class, the label, and the path it
-was found at, and quotes the surrounding text with the value replaced:
+When a value does leak, the failure names the class, the label, the path it was
+found at and its offset there, and quotes the surrounding text with the value
+replaced:
 
 ```
 LeakageDetectedError: Sensitive value leaked.
   Label:   api_key
   Class:   credential
-  Target:  [0].headers["authorization"]
+  Target:  [0].headers.authorization, at offset 7
   Context: Bearer [LEAKED VALUE]
   The value itself is withheld so this message is safe to log.
 ```
 
 A leak assertion that proves a secret leaked by printing the secret has only
-moved the leak, so it prints the location instead.
+moved the leak, so it prints the location instead. The path and the quoted text
+are masked for more than the value itself: an encoding of it (case, JSON
+escaping, percent, URI or form encoding, base64 or base64url at any byte
+alignment, hex) reads `[LEAKED VALUE as base64]` and the like, and any run of
+six or more characters shared with the value or one of those encodings reads
+`[PART OF LEAKED VALUE]`. That last rule is what masks a copy cut off by the
+edge of the quoted window, or one the code under test truncated, and it can
+also mask an ordinary word that happens to share six characters with the
+value. A value used as a property name is masked in the path the same way.
+`expectRedacted` masks the output it quotes when the placeholder is missing,
+and `toContainSensitive` reports the same path, offset and masked text.
 
 ### Redaction assertions
 
@@ -159,7 +170,15 @@ expect(response).toEqual({
 
 `toRevealAs` goes through `reveal()`, so an expired value or a policy denial
 fails the assertion instead of passing on a remembered copy. When it fails it
-reports the redacted rendering and the length rather than the value.
+reports the redacted rendering, both lengths and the index where the two strings
+first differ. It prints neither string: the expected one is the secret whenever
+the assertion holds, which is when `.not.toRevealAs` fails, and nearly the
+secret when it is off by a character.
+
+Used asymmetrically, `expect.toRevealAs(raw)` inside a `toEqual` is printed by
+the test framework in the diff of a failing `toEqual` as `toRevealAs<"raw">`,
+with the argument as written. The matcher has no say in that rendering, so
+assert on a revealed value with the matcher form, `expect(token).toRevealAs(raw)`.
 
 ### Types
 
