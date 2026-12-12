@@ -14,7 +14,8 @@ The base class's constructor, `fromBuffer()` and `fromOptional()` take `ClassOpt
 `SensitiveOptions` (`guards` and `sealed`) with `SensitiveString`'s own options typed out, so a
 variable typed `SensitiveStringOptions` does not compile against them either. A class from
 `createSensitive()` given `options: sensitiveStringOptions` is typed to take `SensitiveString`'s
-options as well, on all three, and `SensitiveString` declares a constructor that takes them, so its type is as it
+options as well, on all three. `wrapFor(cls)` types its field options as the class's own
+(`OptionsOf<cls>`). `SensitiveString` declares a constructor that takes them, so its type is as it
 was in 0.6.1.
 
 `@platform-sec/sensitive-string-core` is `SensitiveString`, that class bound to the policy registry

@@ -10,6 +10,7 @@ export {
   checkSensitiveFieldsWrapped,
   checkClassifiedFieldsWrapped,
   type WrapFor,
+  type OptionsOf,
   type SensitiveFieldConfig,
   type SensitiveFieldOptions,
   type WrappedResult,

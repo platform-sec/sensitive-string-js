@@ -5,7 +5,12 @@ import {
   type BoundClass,
   isSensitiveValue,
 } from './sensitive-string.js';
-import type { SensitivityClass, RevealContext, SensitiveStringOptions } from './types.js';
+import type {
+  ClassOptions,
+  SensitivityClass,
+  RevealContext,
+  SensitiveStringOptions,
+} from './types.js';
 import { assignOwn } from './own-property.js';
 import { compileClassification } from './classification.js';
 import type { ClassificationSpec, CompiledClassification, FieldClass } from './classification.js';
@@ -15,8 +20,14 @@ import { registerLibraryFile } from './library-files.js';
 // captures drops their frames along with the class's.
 registerLibraryFile();
 
-/** Class, optional audit label, and optional lifetime for one configured field path. */
-export interface SensitiveFieldOptions {
+/**
+ * Class, optional audit label, and optional lifetime for one configured field path.
+ *
+ * @typeParam O - The construction options of the class that wraps it:
+ *   `SensitiveString`'s by default, {@link ClassOptions} for a class that
+ *   reads only `guards` and `sealed`, as {@link wrapFor} infers.
+ */
+export interface SensitiveFieldOptions<O extends object = SensitiveStringOptions> {
   klass: SensitivityClass;
   label?: string;
   /**
@@ -27,7 +38,7 @@ export interface SensitiveFieldOptions {
    * class and a label would leave the deadline in provider metadata that
    * nothing enforces.
    */
-  options?: SensitiveStringOptions;
+  options?: O;
 }
 
 /**
@@ -46,7 +57,10 @@ export interface SensitiveFieldOptions {
  * };
  * ```
  */
-export type SensitiveFieldConfig = Record<string, SensitivityClass | SensitiveFieldOptions>;
+export type SensitiveFieldConfig<O extends object = SensitiveStringOptions> = Record<
+  string,
+  SensitivityClass | SensitiveFieldOptions<O>
+>;
 
 /**
  * Result type after wrapping - transforms string fields at specified paths
@@ -74,7 +88,7 @@ function build(
   value: string,
   klass: SensitivityClass,
   label: string | undefined,
-  options: SensitiveStringOptions | undefined
+  options: object | undefined
 ): Sensitive<SensitivityClass> {
   return Reflect.construct(
     Sensitive,
@@ -263,7 +277,11 @@ function deepClone<T>(obj: T, where: string, maxDepth = Infinity, depth = 1): T 
   return cloned as T;
 }
 
-function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: SensitiveFieldConfig): T {
+function wrapByPath<T extends object>(
+  cls: BoundClass,
+  obj: T,
+  config: SensitiveFieldConfig<object>
+): T {
   refuseInstanceRoot(obj, 'wrapSensitiveByPath');
 
   // Deep clone to avoid mutating the original
@@ -279,7 +297,7 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
     | {
         readonly list: unknown[];
         readonly depth: number;
-        readonly resolved: SensitiveFieldOptions;
+        readonly resolved: SensitiveFieldOptions<object>;
       }[]
     | undefined;
 
@@ -287,7 +305,7 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
     const parts = path.split('.');
     const value = getByParts(result, parts);
 
-    const resolved: SensitiveFieldOptions =
+    const resolved: SensitiveFieldOptions<object> =
       typeof fieldConfig === 'string' ? { klass: fieldConfig } : fieldConfig;
 
     if (typeof value === 'string') {
@@ -323,7 +341,11 @@ function wrapByPath<T extends object>(cls: BoundClass, obj: T, config: Sensitive
  * the leaf walk leaves them: a path names values of one class, and an object
  * inside the list is addressed by a deeper path or left alone.
  */
-function wrapElements(cls: BoundClass, list: unknown[], resolved: SensitiveFieldOptions): void {
+function wrapElements(
+  cls: BoundClass,
+  list: unknown[],
+  resolved: SensitiveFieldOptions<object>
+): void {
   list.forEach((item, index) => {
     if (typeof item === 'string') {
       list[index] = build(cls, item, resolved.klass, resolved.label, resolved.options);
@@ -381,8 +403,11 @@ function isWrappedArray(list: unknown[]): boolean {
 
 /**
  * How `wrapSensitiveByClassification` labels and constructs what it wraps.
+ *
+ * @typeParam O - The construction options of the class that wraps, as for
+ *   {@link SensitiveFieldOptions}.
  */
-export interface ClassifiedWrapOptions {
+export interface ClassifiedWrapOptions<O extends object = SensitiveStringOptions> {
   /**
    * The audit label for every wrapped leaf: a fixed string, or a function of
    * the leaf's dot path and its nearest key that returns one, or `undefined`
@@ -390,7 +415,7 @@ export interface ClassifiedWrapOptions {
    */
   label?: string | ((path: string, key: string) => string | undefined);
   /** Construction options for every wrapped leaf, most usefully a deadline or a destination. */
-  options?: SensitiveStringOptions;
+  options?: O;
 }
 
 /**
@@ -557,7 +582,7 @@ function wrapByClassification<T extends object>(
   cls: BoundClass,
   obj: T,
   spec: ClassificationSpec,
-  options: ClassifiedWrapOptions
+  options: ClassifiedWrapOptions<object>
 ): T {
   if (obj === null || typeof obj !== 'object') {
     throw new TypeError(
@@ -669,11 +694,11 @@ export function checkClassifiedFieldsWrapped(
  * missing context filled from the ambient one, and documents what both do.
  *
  * Not exported from the package root, which has the facade's function under
- * this name; lite's own entry point will export it.
+ * this name; lite's `/wrap` entry point exports it.
  */
 export function unwrapSensitiveByPath<T extends object>(
   obj: T,
-  config: SensitiveFieldConfig,
+  config: SensitiveFieldConfig<object>,
   ctx: RevealContext | undefined
 ): T {
   // Deep clone to avoid mutating the original
@@ -724,7 +749,7 @@ export function unwrapSensitiveByPath<T extends object>(
  */
 export function validateSensitiveFieldConfig(
   sampleObj: unknown,
-  config: SensitiveFieldConfig
+  config: SensitiveFieldConfig<object>
 ): { valid: boolean; missingPaths: string[]; unwrappablePaths: string[] } {
   const missingPaths: string[] = [];
   const unwrappablePaths: string[] = [];
@@ -781,7 +806,7 @@ export function validateSensitiveFieldConfig(
  */
 export function checkSensitiveFieldsWrapped(
   obj: unknown,
-  config: SensitiveFieldConfig
+  config: SensitiveFieldConfig<object>
 ): { allWrapped: boolean; unwrappedPaths: string[] } {
   const unwrappedPaths: string[] = [];
 
@@ -824,15 +849,34 @@ export function checkSensitiveFieldsWrapped(
   };
 }
 
-/** The two wrapping functions made for a class by `wrapFor()`. */
-export interface WrapFor {
-  readonly wrapSensitiveByPath: <T extends object>(obj: T, config: SensitiveFieldConfig) => T;
+/**
+ * The two wrapping functions made for a class by `wrapFor()`, typed to take the
+ * construction options that class takes.
+ */
+export interface WrapFor<O extends object = SensitiveStringOptions> {
+  readonly wrapSensitiveByPath: <T extends object>(obj: T, config: SensitiveFieldConfig<O>) => T;
   readonly wrapSensitiveByClassification: <T extends object>(
     obj: T,
     spec: ClassificationSpec,
-    options?: ClassifiedWrapOptions
+    options?: ClassifiedWrapOptions<O>
   ) => T;
 }
+
+/**
+ * The construction options a class takes: the type of its constructor's fourth
+ * parameter, `SensitiveStringOptions` for `SensitiveString` and for a class
+ * given the option reader, {@link ClassOptions} for any other.
+ */
+export type OptionsOf<Cls> = Cls extends abstract new (
+  value: string,
+  klass: never,
+  label?: string,
+  options?: infer O
+) => unknown
+  ? Exclude<O, undefined> extends infer Options extends object
+    ? Options
+    : ClassOptions
+  : ClassOptions;
 
 /**
  * The wrapping functions made for a class: every value they wrap is built under
@@ -840,16 +884,16 @@ export interface WrapFor {
  * `wrapSensitiveByClassification` are the pair made for `SensitiveString`.
  * The checks and `unwrapSensitiveByPath` build nothing, so they need no class.
  */
-export function wrapFor(cls: BoundClass): WrapFor {
+export function wrapFor<Cls extends BoundClass>(cls: Cls): WrapFor<OptionsOf<Cls>> {
   const bound = resolveBinding(cls).cls;
 
   return Object.freeze({
-    wrapSensitiveByPath: <T extends object>(obj: T, config: SensitiveFieldConfig): T =>
+    wrapSensitiveByPath: <T extends object>(obj: T, config: SensitiveFieldConfig<object>): T =>
       wrapByPath(bound, obj, config),
     wrapSensitiveByClassification: <T extends object>(
       obj: T,
       spec: ClassificationSpec,
-      options: ClassifiedWrapOptions = {}
+      options: ClassifiedWrapOptions<object> = {}
     ): T => wrapByClassification(bound, obj, spec, options),
   });
 }

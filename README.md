@@ -2884,6 +2884,13 @@ class return. Those builders are `templateFor(cls)`, `wrapFor(cls)` and `workerF
 `SensitiveString`. So a derivative of an `ApiKey` is an `ApiKey`, and the `ApiKey` constructor above
 runs only for the `new` the caller wrote.
 
+`wrapFor(cls)` types each field's `options` as the options the class takes (`OptionsOf<cls>`), so
+`ttl` in a field config compiles for `SensitiveString` and for a class given
+`options: sensitiveStringOptions`, and not for any other class, which would refuse it at runtime. A
+class whose own constructor does not take options as its fourth parameter, as `ApiKey`'s does not,
+is typed as taking `ClassOptions`. `SensitiveFieldConfig` and `ClassifiedWrapOptions` default to
+`SensitiveString`'s options, as they did in 0.6.1.
+
 Two bindings never meet in one value. `concat()` of an `ApiKey` and a `SensitiveString`, or a
 template made for one class that interpolates a value of another, is refused with a `TypeError`
 before either value is read, so the refusal neither audits nor charges a reveal.

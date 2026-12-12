@@ -41,6 +41,7 @@ import {
   revoke,
 } from '@platform-sec/sensitive-string-lite/revocation';
 import { ttlGuard, ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { wrapFor } from '@platform-sec/sensitive-string-lite/wrap';
 import { defineInspectMarker } from '../../../sensitive-lite/src/guard.js';
 import { LivePolicies, OptionReader } from '../../../sensitive-lite/src/class-policies.js';
 import { optionGuards } from '../../../sensitive-lite/src/option-guards.js';
@@ -426,6 +427,41 @@ describe('the option types', () => {
     });
 
     expect(new Token(CANARY, 'credential', 't').hello()).toBe('hello');
+  });
+
+  it('type wrapFor() with the options of the class it wraps for', () => {
+    const Lite = createSensitive();
+    const Reader = createSensitive({ options: sensitiveStringOptions, kinds: [ttlGuardKind] });
+    const lite = wrapFor(Lite);
+    const reader = wrapFor(Reader);
+    const facade = wrapFor(SensitiveString);
+    const payload = { token: CANARY };
+
+    expect(() =>
+      // @ts-expect-error a class without the reader takes no ttl, by path
+      lite.wrapSensitiveByPath(payload, { token: { klass: 'credential', options: { ttl: 1 } } })
+    ).toThrow(/'ttl'/);
+    expect(() =>
+      lite.wrapSensitiveByClassification(
+        payload,
+        { fallback: 'credential' },
+        // @ts-expect-error nor by classification
+        { options: { maxReveals: 1 } }
+      )
+    ).toThrow(/'maxReveals'/);
+    expect(
+      lite.wrapSensitiveByPath(payload, { token: { klass: 'credential', options: { guards: [] } } })
+        .token
+    ).toBeInstanceOf(Lite);
+
+    // A class that reads them takes them, typed and at runtime.
+    for (const wrap of [reader, facade]) {
+      expect(() =>
+        wrap.wrapSensitiveByPath(payload, {
+          token: { klass: 'credential', options: { ttl: 60_000 } },
+        })
+      ).not.toThrow();
+    }
   });
 
   it('leave SensitiveString as 0.6.1 declared it, length and root exports included', () => {
