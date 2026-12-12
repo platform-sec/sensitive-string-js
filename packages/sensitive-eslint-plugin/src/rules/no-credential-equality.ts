@@ -39,8 +39,7 @@ function asRevealCall(node: AstNode): MethodCall | undefined {
 /**
  * The audit context a reveal carries, or `undefined` if it carries none.
  *
- * A placeholder `undefined` counts as none, so the rewrite does not copy
- * `equals(other, undefined)` into the file and does not treat two reveals as
+ * A placeholder `undefined` counts as none, so two reveals are not treated as
  * having a context each when only one really does.
  */
 function revealContext(reveal: MethodCall | undefined): AstNode | undefined {
@@ -49,6 +48,26 @@ function revealContext(reveal: MethodCall | undefined): AstNode | undefined {
   }
   const [context] = callArguments(reveal.call);
   return context === undefined || isExplicitUndefined(context) ? undefined : context;
+}
+
+/**
+ * The placeholder a reveal passes where its context goes, or `undefined`.
+ *
+ * Carried into the rewrite when no real context exists. On the base class
+ * `Sensitive`, which every class from `createSensitive()` is, the context is a
+ * required parameter of both `reveal(ctx)` and `equals(other, ctx)`, so
+ * `reveal(undefined)` is how such a value is read without one, and dropping
+ * the placeholder would suggest an `equals(other)` that does not compile. A
+ * `SensitiveString` takes the context as optional in both, so carrying it there
+ * changes nothing. A reveal with no argument at all compiles only on a
+ * `SensitiveString`, where `equals(other)` does too.
+ */
+function revealPlaceholder(reveal: MethodCall | undefined): AstNode | undefined {
+  if (reveal === undefined) {
+    return undefined;
+  }
+  const [context] = callArguments(reveal.call);
+  return context !== undefined && isExplicitUndefined(context) ? context : undefined;
 }
 
 /**
@@ -105,10 +124,15 @@ function buildSuggestion(
   const receiver = sourceCode.getText(reveal.receiver);
   const comparand = sourceCode.getText(otherReveal === undefined ? other : otherReveal.receiver);
 
-  // `equals(other, ctx?)` takes the context in second position, so a context
+  // `equals(other, ctx)` takes the context in second position, so a context
   // written on either reveal survives the rewrite. Only one can, which is why
-  // a pair that both carry one is declined above.
-  const contextArgument = revealContext(reveal) ?? revealContext(otherReveal);
+  // a pair that both carry one is declined above. A placeholder is the
+  // fallback, so the rewrite has as many arguments as the reveal had.
+  const contextArgument =
+    revealContext(reveal) ??
+    revealContext(otherReveal) ??
+    revealPlaceholder(reveal) ??
+    revealPlaceholder(otherReveal);
   const context = contextArgument === undefined ? '' : `, ${sourceCode.getText(contextArgument)}`;
 
   const call = `${receiver}.equals(${comparand}${context})`;

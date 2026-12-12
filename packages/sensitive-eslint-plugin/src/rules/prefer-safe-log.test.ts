@@ -8,7 +8,28 @@ import {
 
 /** The library's shapes, declared per case. See `no-stringify-sensitive.test.ts`. */
 const DECLARATIONS = [
-  'declare class SensitiveString { readonly klass: string; reveal(): string; toString(): string }',
+  // The base class every value is an instance of, and the facade extending it,
+  // generic as the real ones are.
+  'declare class Sensitive<C extends string = string> {',
+  '  constructor(value: string, klass: C, label?: string);',
+  '  readonly klass: C;',
+  '  reveal(ctx: unknown): string;',
+  '  toString(): string;',
+  '}',
+  'declare class SensitiveString<C extends string = string> extends Sensitive<C> {',
+  '  reveal(ctx?: unknown): string;',
+  '}',
+  // A class from createSensitive(), whose values are typed `Sensitive`.
+  'declare function createSensitive(options?: unknown): typeof Sensitive;',
+  'const FactoryKey = createSensitive({ policies: {} });',
+  // Generic subclasses: an instantiation of one carries its bases on its target.
+  'declare class Token<C extends string> extends Sensitive<C> {}',
+  'declare class SubString<C extends string> extends SensitiveString<C> {}',
+  // A class declared with bindSensitive(), which extends the base.
+  "declare class BoundKey extends Sensitive<'credential'> {}",
+  // A generic class with nothing sensitive in it, for the over-reporting side.
+  'declare class Parcel<T> { readonly value: T }',
+  'declare class Shipment<T> extends Parcel<T> {}',
   'interface SerializedSensitiveString { __sensitive: true; klass: string; value: string }',
   'declare function safeLog(value: unknown): unknown;',
   '',
@@ -18,6 +39,9 @@ const DECLARATIONS = [
 function code(source: string): string {
   return DECLARATIONS + source;
 }
+
+/** A value a test holds, which must never surface in a finding. */
+const CANARY = 'LEAKED_SECRET_abc123xyz';
 
 describe('prefer-safe-log', () => {
   runTypeAwareRuleTests('prefer-safe-log', preferSafeLog, {
@@ -146,6 +170,55 @@ describe('prefer-safe-log', () => {
         errors: [{ messageId: 'preferSafeLog' }],
       },
     ],
+  });
+
+  describe('bound classes and generic subclasses', () => {
+    runTypeAwareRuleTests('prefer-safe-log', preferSafeLog, {
+      valid: [
+        // The value itself, of any class, is the documented way to log one.
+        code(`const key = new FactoryKey('${CANARY}', 'credential');\nconsole.log(key);`),
+        code("declare const t: Token<'credential'>;\nlogger.info(t);"),
+        code("declare const ts: SubString<'credential'>[];\nconsole.log(ts);"),
+
+        // A generic class with nothing sensitive in it.
+        code('declare const p: { b: Shipment<string> };\nconsole.log(p);'),
+
+        // The previous default, configured explicitly, does not reach a value
+        // whose only name is the base's.
+        {
+          code: code(
+            `const key = new FactoryKey('${CANARY}', 'credential');\nconsole.log({ key });`
+          ),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+        },
+      ],
+
+      invalid: [
+        // A record holding a value of a createSensitive() class.
+        {
+          code: code(
+            `const key = new FactoryKey('${CANARY}', 'credential');\nconsole.log({ key });`
+          ),
+          errors: [{ messageId: 'preferSafeLog', data: { name: 'Sensitive' } }],
+        },
+        // Of a class declared with bindSensitive().
+        {
+          code: code('declare const p: { key: BoundKey };\nlogger.warn(p);'),
+          errors: [{ messageId: 'preferSafeLog', data: { name: 'Sensitive' } }],
+        },
+        // Of a generic subclass, matched through the instantiation's target.
+        {
+          code: code("declare const p: { t: Token<'credential'> };\nconsole.log(p);"),
+          options: [{ sensitiveTypes: ['Sensitive'] }],
+          errors: [{ messageId: 'preferSafeLog', data: { name: 'Sensitive' } }],
+        },
+        {
+          code: code("declare const p: { t: SubString<'credential'> };\nconsole.log(p);"),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+          errors: [{ messageId: 'preferSafeLog', data: { name: 'SensitiveString' } }],
+        },
+      ],
+    });
   });
 
   describe('logger shapes', () => {

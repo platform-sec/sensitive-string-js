@@ -66,7 +66,11 @@ function name is in `logObjects`. The two rules share one matcher, so a logger
 configured for one is recognised by the other.
 
 Every argument's type is then walked: union and intersection members, array and
-tuple elements, base classes, object properties and index signatures.
+tuple elements, base classes (a generic subclass's included), object properties
+and index signatures. The default `sensitiveTypes` names `Sensitive` as well as
+`SensitiveString`, so a value of a class made with `createSensitive()` or bound
+with `bindSensitive()` matches without configuration; see
+[`no-stringify-sensitive`](no-stringify-sensitive.md#classes-other-than-sensitivestring).
 
 **Logging the value itself is not reported.** `console.log(token)` and
 `console.log(tokens)` are the documented way to log a sensitive value, and an
@@ -81,19 +85,27 @@ wherever it sits, because nothing redacts one anywhere.
 |---|---|
 | `logFunctions` | `log`, `info`, `warn`, `error`, `debug`, `trace`, `fatal`, `verbose`, `silly`, `write` |
 | `logObjects` | `console`, `logger`, `log`, `winston`, `pino`, `bunyan`, `stdout`, `stderr` |
-| `sensitiveTypes` | `SensitiveString` |
+| `sensitiveTypes` | `SensitiveString`, `Sensitive` |
 | `serializedTypes` | `SerializedSensitiveString` |
 
-A configured list replaces the default rather than extending it.
+A configured list replaces the default rather than extending it, so keep both
+library names when adding a wrapper of the project's own:
 
 ```js
 {
   '@platform-sec/sensitive-string/prefer-safe-log': [
     'warn',
-    { logObjects: ['console', 'logger', 'report'], sensitiveTypes: ['SensitiveString', 'ApiKey'] },
+    {
+      logObjects: ['console', 'logger', 'report'],
+      sensitiveTypes: ['SensitiveString', 'Sensitive', 'VaultSecret'],
+    },
   ],
 }
 ```
+
+A class of this library never needs listing: a subclass is matched through its
+base, and a `createSensitive()` class's values are typed `Sensitive`, so its own
+name never appears in their type.
 
 ## Why there is no suggestion
 
@@ -111,8 +123,9 @@ the mixed-project configuration that turns it off where there is no program.
 
 ## Known limits
 
-- **The match is by name.** Any type called `SensitiveString` is treated as one,
-  and a project's own wrapper is invisible until `sensitiveTypes` names it.
+- **The match is by name.** Any type called `SensitiveString` or `Sensitive` is
+  treated as one, so a project's unrelated type called `Sensitive` is reported
+  too, and a project's own wrapper is invisible until `sensitiveTypes` names it.
 - **A cast to a weaker type hides the field**, and `any` or `unknown` gives the
   rule nothing to walk.
 - **A `Map` or a `Set` holding sensitive values is not walked.** Its entries

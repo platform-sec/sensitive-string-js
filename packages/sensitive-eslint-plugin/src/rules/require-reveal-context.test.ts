@@ -6,6 +6,9 @@ import {
   runTypeScriptRuleTests,
 } from '../__tests__/rule-tester.js';
 
+/** A value a test holds, which must never surface in a finding. */
+const CANARY = 'LEAKED_SECRET_abc123xyz';
+
 describe('require-reveal-context', () => {
   runRuleTests('require-reveal-context', requireRevealContext, {
     valid: [
@@ -180,6 +183,25 @@ describe('require-reveal-context', () => {
       'declare const input: { mask(pattern: string): void };',
       'declare const magician: { reveal(): void };',
       "declare function getToken(): SensitiveString<'credential'>;",
+      // The base class every value is an instance of. Its gated members take
+      // the context as a required argument, which `undefined` satisfies.
+      "declare class Sensitive<C extends string = 'sensitive'> {",
+      '  constructor(value: string, klass: C, label?: string);',
+      '  readonly klass: C;',
+      '  reveal(ctx: unknown): string;',
+      '  serialize(ctx: unknown): { value: string };',
+      '}',
+      // A class from createSensitive(), whose values are typed `Sensitive`.
+      'declare function createSensitive(options?: unknown): typeof Sensitive;',
+      'const FactoryKey = createSensitive({ policies: {} });',
+      "const factoryKey = new FactoryKey(CANARY, 'credential');",
+      // A generic subclass, whose instantiation carries its bases on its target.
+      'declare class SubString<C extends string> extends SensitiveString<C> {}',
+      "declare const generic: SubString<'credential'>;",
+      // A generic class with the same method names and nothing sensitive.
+      'declare class Parcel<T> { readonly value: T; hash(algorithm: string): string; serialize(): string }',
+      'declare class Shipment<T> extends Parcel<T> {}',
+      'declare const shipment: Shipment<string>;',
       'declare const key: Uint8Array;',
       'declare const ctx: { name: string };',
       'declare const args: [string];',
@@ -188,7 +210,8 @@ describe('require-reveal-context', () => {
       '',
     ].join('\n');
 
-    const code = (source: string): string => DECLARATIONS + source;
+    const code = (source: string): string =>
+      `declare const CANARY: '${CANARY}';\n${DECLARATIONS}${source}`;
 
     runTypeAwareRuleTests('require-reveal-context', requireRevealContext, {
       valid: [
@@ -227,6 +250,21 @@ describe('require-reveal-context', () => {
 
         // reveal() is unchanged by any of this.
         code("secret.reveal({ name: 'payment' });"),
+
+        // A generic class whose bases hold nothing sensitive, with the same
+        // method names as the wrapper.
+        code("shipment.hash('sha256');"),
+        code('shipment.serialize();'),
+
+        // A value of a createSensitive() class, with its context.
+        code("factoryKey.serialize({ name: 'transfer' });"),
+
+        // The previous default, configured explicitly, does not reach a value
+        // whose only name is the base's.
+        {
+          code: code('factoryKey.serialize(undefined);'),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+        },
       ],
 
       invalid: [
@@ -333,6 +371,28 @@ describe('require-reveal-context', () => {
             },
           ],
         },
+        // A value of a createSensitive() class, typed `Sensitive`.
+        {
+          code: code('factoryKey.serialize(undefined);'),
+          errors: [
+            {
+              messageId: 'missingContext',
+              data: { method: 'serialize', contextFunction: 'withRevealContext' },
+            },
+          ],
+        },
+        // A generic subclass, configured to the facade's name alone, so the
+        // match has to come through the instantiation's target.
+        {
+          code: code("generic.hash('sha256');"),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+          errors: [
+            {
+              messageId: 'missingContext',
+              data: { method: 'hash', contextFunction: 'withRevealContext' },
+            },
+          ],
+        },
         // Types do not narrow `reveal()`, deliberately: it is matched by name
         // in every configuration, and losing that where a program happens to
         // exist would be a silent hole rather than a precision gain.
@@ -358,10 +418,115 @@ describe('require-reveal-context', () => {
     });
   });
 
+  describe('function forms', () => {
+    const HASH = "import { hash, hmac } from '@platform-sec/sensitive-string-lite/hash';\n";
+    const MASK = "import { mask } from '@platform-sec/sensitive-string-lite/mask';\n";
+    const missing = (method: string): { messageId: string; data: Record<string, string> } => ({
+      messageId: 'missingFunctionContext',
+      data: { method, contextFunction: 'withRevealContext' },
+    });
+
+    runRuleTests('require-reveal-context', requireRevealContext, {
+      valid: [
+        // The context in the argument each function takes it in.
+        `${HASH}hash(key, 'sha256', {}, { name: 'lookup' });`,
+        `${HASH}hmac(email, 'sha256', pepper, {}, ctx);`,
+        `${MASK}mask(card, { showLast: 4 }, { name: 'support' });`,
+
+        // Another library's function of the same name. bcryptjs's hash() is
+        // the right way to store a password, and node:crypto's is a digest of
+        // a plain string.
+        "import { hash } from 'bcryptjs';\nawait hash(password, 12);",
+        "import { hash } from 'node:crypto';\nhash('sha256', payload);",
+        "import { mask } from 'imask';\nmask(input, { mask: '000' });",
+        // A package whose name only starts like the library's.
+        "import { hash } from '@platform-sec/sensitive-string-lite-extra/hash';\nhash(key, 'sha256');",
+        "import { hash } from '@platform-sec/sensitive-string-kdf';\nhash(key, 'sha256');",
+
+        // Not imported at all, so not the library's.
+        "hash(key, 'sha256');",
+
+        // A local binding that shadows the import is not the library's.
+        `${HASH}function digest(hash) { return hash(key, 'sha256'); }`,
+        `${HASH}{ const hash = (v) => v; hash(key, 'sha256'); }`,
+
+        // Another export of the library, which takes no context.
+        "import { concat } from '@platform-sec/sensitive-string-lite/strings';\nconcat(a, b);",
+
+        // A spread ahead of the context.
+        `${HASH}hash(...args);`,
+      ],
+
+      invalid: [
+        {
+          code: `${HASH}hash(key, 'sha256');`,
+          errors: [missing('hash')],
+        },
+        // The options object is not the context: it sits one argument earlier.
+        {
+          code: `${HASH}hash(key, 'sha256', { encoding: 'base64' });`,
+          errors: [missing('hash')],
+        },
+        {
+          code: `${HASH}hmac(key, 'sha256', pepper, {});`,
+          errors: [missing('hmac')],
+        },
+        {
+          code: `${HASH}hmac(key, 'sha256', pepper, {}, undefined);`,
+          errors: [missing('hmac')],
+        },
+        {
+          code: `${MASK}mask(card, { showLast: 4 });`,
+          errors: [missing('mask')],
+        },
+        // The context argument of the member form, one place too early here.
+        {
+          code: `${MASK}mask(card, {});`,
+          errors: [missing('mask')],
+        },
+        // An alias is reported under the library's name.
+        {
+          code: "import { hash as digest } from '@platform-sec/sensitive-string-lite/hash';\ndigest(key, 'sha256');",
+          errors: [missing('hash')],
+        },
+        // Through a namespace import.
+        {
+          code: "import * as hashing from '@platform-sec/sensitive-string-lite/hash';\nhashing.hash(key, 'sha256');",
+          errors: [missing('hash')],
+        },
+        // The function forms read only the context passed to them, so an
+        // enclosing withRevealContext() does not supply one.
+        {
+          code: `${HASH}withRevealContext(ctx, () => hash(key, 'sha256'));`,
+          errors: [missing('hash')],
+        },
+        // The reason check reaches the context wherever it sits.
+        {
+          code: `${HASH}hash(key, 'sha256', {}, { name: 'lookup' });`,
+          options: [{ requireReason: true }],
+          errors: [{ messageId: 'missingReason', data: { method: 'hash' } }],
+        },
+      ],
+    });
+  });
+
   describe('under the TypeScript parser', () => {
     runTypeScriptRuleTests('require-reveal-context', requireRevealContext, {
-      valid: ["const raw: string = secret.reveal({ name: 'a' } satisfies RevealContext);"],
+      valid: [
+        "const raw: string = secret.reveal({ name: 'a' } satisfies RevealContext);",
+        "import { hash } from 'bcryptjs';\nconst stored: string = await hash(password as string, 12);",
+      ],
       invalid: [
+        // The typescript-eslint scope manager resolves the import the same way.
+        {
+          code: "import { mask } from '@platform-sec/sensitive-string-lite/mask';\nconst shown: string = mask(card!, { showLast: 4 });",
+          errors: [
+            {
+              messageId: 'missingFunctionContext',
+              data: { method: 'mask', contextFunction: 'withRevealContext' },
+            },
+          ],
+        },
         {
           code: 'const raw: string = secret!.reveal();',
           errors: [{ messageId: 'missingContext' }],

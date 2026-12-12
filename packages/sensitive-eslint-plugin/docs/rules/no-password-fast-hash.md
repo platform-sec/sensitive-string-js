@@ -1,6 +1,7 @@
 # no-password-fast-hash
 
-Disallow hashing a password with `hash()` or `hmac()`, which are fast by design.
+Disallow hashing a password with `hash()` or `hmac()`, which are fast by design,
+whether called as a member or as the library's function.
 
 Severity in `recommended`: **warn**. In `strict`: **error**.
 
@@ -31,6 +32,12 @@ const stored = user.password.hash('sha256', { salt });
 const stored = newPassword.hmac('sha256', pepper);
 ```
 
+```js
+import { hash } from '@platform-sec/sensitive-string-lite/hash';
+
+const stored = hash(password, 'sha256', {}, ctx);
+```
+
 Correct:
 
 ```js
@@ -54,6 +61,17 @@ fragment: `password`, `passwd`, `passphrase`, `pwd`. So `newPassword`,
 The name that matters is the value's own, not whatever holds it.
 `user.password.hash()` reports on `password`; `passwordService.token.hash()`
 reports on `token`, which is to say not at all.
+
+The function forms, `hash(value, algorithm, options, ctx)` and
+`hmac(value, algorithm, key, options, ctx)`, are how a value of a class made
+with `createSensitive()` is hashed, since the base class has no such member.
+For those the value is the first argument, read the same way: `hash(user.password,
+'sha256')` reports on `password`. A call counts only when its function was
+imported from a module matching `^@platform-sec/sensitive-string-(lite|core)(/|$)`,
+by name, under an alias, or through a namespace import (`hashing.hash(password,
+...)`). That is what keeps `import { hash } from 'bcryptjs'`, which is the right
+thing to do with a password, from being reported. A local binding that shadows
+the import is not taken for it, and a `require()` is not followed.
 
 `secret`, `token` and `key` are deliberately not in the list. Those are the
 values `hash()` is *for*, and a rule that reported them would be reporting the

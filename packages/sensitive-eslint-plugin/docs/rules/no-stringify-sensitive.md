@@ -73,23 +73,46 @@ intersection members, array and tuple elements, base classes, object properties
 and index signatures. A type is reported when its own name, or the name of the
 alias it was written as, is in `sensitiveTypes` or `serializedTypes`.
 
+Base classes include those of a generic subclass. `class Token<C> extends
+Sensitive<C>` is reached through `Sensitive` whatever `Token` is instantiated
+with.
+
+### Classes other than `SensitiveString`
+
+Every sensitive value is an instance of the base class `Sensitive`, so the
+default list names it beside `SensitiveString`, and a value of any class
+matches without configuration:
+
+- a class made with `createSensitive()`, which is typed `typeof Sensitive`, so
+  its values are named `Sensitive` and nothing else;
+- a class declared as `class ApiKey extends Sensitive<C>` and bound with
+  `bindSensitive()`, which is reached through its base;
+- a subclass of `SensitiveString`, generic or not.
+
 ## Options
 
 | Option | Default |
 |---|---|
-| `sensitiveTypes` | `SensitiveString` |
+| `sensitiveTypes` | `SensitiveString`, `Sensitive` |
 | `serializedTypes` | `SerializedSensitiveString` |
 
-A configured list replaces the default rather than extending it.
+A configured list replaces the default rather than extending it, so keep both
+library names when adding one. A name to add is a wrapper of the project's own
+that does not extend `Sensitive`:
 
 ```js
 {
   '@platform-sec/sensitive-string/no-stringify-sensitive': [
     'error',
-    { sensitiveTypes: ['SensitiveString', 'ApiKey'] },
+    { sensitiveTypes: ['SensitiveString', 'Sensitive', 'VaultSecret'] },
   ],
 }
 ```
+
+A class of this library never needs listing. A subclass is matched through
+its base, and the constant `createSensitive()` returns could not be matched by
+its own name anyway: its values are typed `Sensitive`, so a name such as
+`ApiKey` never appears in their type.
 
 Names are matched exactly, never by prefix. `SerializedSensitiveString` is the
 shape `serialize()` produces and `deserialize()` consumes, and a rule that
@@ -115,9 +138,12 @@ export default [
 
 ## Known limits
 
-- **The match is by name.** Any type called `SensitiveString` is treated as one,
-  wherever it came from, and a project's own wrapper is invisible until
-  `sensitiveTypes` names it. Resolving the declaration back to this library
+- **The match is by name.** Any type called `SensitiveString` or `Sensitive` is
+  treated as one, wherever it came from, and a project's own wrapper is
+  invisible until `sensitiveTypes` names it. A project with an unrelated type
+  of its own called `Sensitive` has it reported too; drop `Sensitive` from
+  `sensitiveTypes` there, at the cost of missing every class made with
+  `createSensitive()`. Resolving the declaration back to this library
   would be more precise and would break under bundlers, path aliases and
   re-exports, which is a worse trade for a rule that runs in an editor.
 - **A cast to a weaker type hides the field**, because after

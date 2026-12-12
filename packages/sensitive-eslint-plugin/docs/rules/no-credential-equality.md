@@ -53,6 +53,21 @@ token.reveal({ name: 'login' }) === input;
 // suggested: token.equals(input, { name: 'login' })
 ```
 
+A placeholder context is carried across too, so the rewrite has as many
+arguments as the reveal had. On the base class `Sensitive`, which every class
+made with `createSensitive()` is, the context is a required parameter of both
+`reveal(ctx)` and `equals(other, ctx)`, and `equals(input)` would not compile
+where `reveal(undefined)` did:
+
+```ts
+apiKey.reveal(undefined) === input;
+// suggested: apiKey.equals(input, undefined)
+```
+
+A real context on either side outranks a placeholder on the other. A reveal with
+no argument at all compiles only on a `SensitiveString`, whose `equals(other)`
+compiles too, so it is rewritten without one.
+
 No suggestion is offered when:
 
 - the call is optional-chained. `x?.reveal() === y` yields `false` when `x` is

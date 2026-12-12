@@ -176,6 +176,30 @@ describe('canary', () => {
     }
   });
 
+  it('never puts a value into a finding about a function form', () => {
+    // The function forms are the only way to hash or mask a value of a
+    // createSensitive() class, so their findings sit beside such values.
+    const source = [
+      "import { createSensitive } from '@platform-sec/sensitive-string-lite';",
+      "import { hash } from '@platform-sec/sensitive-string-lite/hash';",
+      "import { mask } from '@platform-sec/sensitive-string-lite/mask';",
+      'const Secret = createSensitive();',
+      `const password = new Secret('${CANARY}', 'credential');`,
+      "hash(password, 'sha256');",
+      `mask(password, { fill: '${CANARY}' });`,
+      '',
+    ].join('\n');
+
+    const messages = lintStrictMessages(source);
+
+    expect(new Set(lintStrict(source))).toEqual(
+      new Set(['no-password-fast-hash', 'require-reveal-context'])
+    );
+    for (const message of messages) {
+      expect(message.message).not.toContain(CANARY);
+    }
+  });
+
   it('reports every leak in the canary source', () => {
     const source = `const s = new SensitiveString('${CANARY}');\nconsole.log(s.reveal());\nif (s.reveal() === input) { grant(); }\nfetch(u, { body: s.reveal() });\n`;
 
@@ -201,6 +225,12 @@ describe('type-aware rules', () => {
    * anything else is invisible until `sensitiveTypes` names it.
    */
   const DECLARATIONS = [
+    'declare class Sensitive<C extends string = string> {',
+    '  constructor(value: string, klass: C);',
+    '  readonly klass: C;',
+    '  reveal(ctx: unknown): string;',
+    '}',
+    'declare function createSensitive(options?: unknown): typeof Sensitive;',
     'declare class SensitiveString { readonly klass: string; reveal(): string }',
     'interface SerializedSensitiveString { __sensitive: true; klass: string; value: string }',
     '',
@@ -295,6 +325,27 @@ describe('type-aware rules', () => {
       const messages = await lintTyped(source);
 
       expect(messages.length).toBeGreaterThan(0);
+      for (const message of messages) {
+        expect(message.message).not.toContain(CANARY);
+      }
+    });
+  });
+
+  describe('canary, through a createSensitive() class', () => {
+    it('reports the structure and never puts the value into a finding', async () => {
+      const source = [
+        'const ApiKey = createSensitive({ policies: {} });',
+        `const key = new ApiKey('${CANARY}', 'credential');`,
+        'console.log({ key });',
+        'JSON.stringify({ key });',
+        '',
+      ].join('\n');
+
+      const messages = await lintTyped(source);
+
+      expect(new Set(await typedRuleIds(source))).toEqual(
+        new Set(['prefer-safe-log', 'no-stringify-sensitive'])
+      );
       for (const message of messages) {
         expect(message.message).not.toContain(CANARY);
       }

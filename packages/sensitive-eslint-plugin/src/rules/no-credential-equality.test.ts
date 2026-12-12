@@ -147,14 +147,61 @@ describe('no-credential-equality', () => {
         ],
       },
 
-      // A placeholder context is dropped rather than copied into the rewrite.
+      // A placeholder context is carried into the rewrite. On the base class
+      // `Sensitive`, which a createSensitive() class is, the context is a
+      // required parameter of both reveal() and equals(), so `equals(input)`
+      // would not compile where `reveal(undefined)` did.
       {
         code: 'if (token.reveal(undefined) === input) { grant(); }',
         errors: [
           {
             messageId: 'useEquals',
             suggestions: [
-              { messageId: 'useEqualsSuggestion', output: 'if (token.equals(input)) { grant(); }' },
+              {
+                messageId: 'useEqualsSuggestion',
+                output: 'if (token.equals(input, undefined)) { grant(); }',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        code: 'if (input !== token.reveal(void 0)) { deny(); }',
+        errors: [
+          {
+            messageId: 'useEquals',
+            suggestions: [
+              {
+                messageId: 'useEqualsSuggestion',
+                output: 'if (!token.equals(input, void 0)) { deny(); }',
+              },
+            ],
+          },
+        ],
+      },
+      // Two placeholders are not two contexts: one is carried, nothing declined.
+      {
+        code: 'if (a.reveal(undefined) === b.reveal(undefined)) { same(); }',
+        errors: [
+          {
+            messageId: 'useEquals',
+            suggestions: [
+              {
+                messageId: 'useEqualsSuggestion',
+                output: 'if (a.equals(b, undefined)) { same(); }',
+              },
+            ],
+          },
+        ],
+      },
+      // A real context outranks a placeholder on the other side.
+      {
+        code: 'if (a.reveal(undefined) === b.reveal(ctx)) { same(); }',
+        errors: [
+          {
+            messageId: 'useEquals',
+            suggestions: [
+              { messageId: 'useEqualsSuggestion', output: 'if (a.equals(b, ctx)) { same(); }' },
             ],
           },
         ],
@@ -238,6 +285,39 @@ describe('no-credential-equality', () => {
     runTypeScriptRuleTests('no-credential-equality', noCredentialEquality, {
       valid: ['const ok: boolean = password.equals(input);'],
       invalid: [
+        // A base-class value, as a createSensitive() class makes, read with no
+        // context. The rewrite keeps the second argument `equals()` requires.
+        {
+          code: 'declare const apiKey: Sensitive<"credential">;\nif (apiKey.reveal(undefined) === input) { grant(); }',
+          errors: [
+            {
+              messageId: 'useEquals',
+              suggestions: [
+                {
+                  messageId: 'useEqualsSuggestion',
+                  output:
+                    'declare const apiKey: Sensitive<"credential">;\nif (apiKey.equals(input, undefined)) { grant(); }',
+                },
+              ],
+            },
+          ],
+        },
+        // A SensitiveString read with no argument keeps the one-argument form.
+        {
+          code: 'declare const token: SensitiveString<"credential">;\nif (token.reveal() === input) { grant(); }',
+          errors: [
+            {
+              messageId: 'useEquals',
+              suggestions: [
+                {
+                  messageId: 'useEqualsSuggestion',
+                  output:
+                    'declare const token: SensitiveString<"credential">;\nif (token.equals(input)) { grant(); }',
+                },
+              ],
+            },
+          ],
+        },
         // The comparand is quoted back into the rewrite exactly as written, so
         // a cast on the other side is not silently dropped from it.
         {

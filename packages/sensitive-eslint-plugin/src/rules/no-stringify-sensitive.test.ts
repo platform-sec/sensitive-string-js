@@ -15,7 +15,28 @@ import {
  * limitation: it believes any type called `SensitiveString`.
  */
 const DECLARATIONS = [
-  'declare class SensitiveString { readonly klass: string; reveal(): string; toString(): string }',
+  // The base class every value is an instance of, and the facade extending it,
+  // generic as the real ones are.
+  'declare class Sensitive<C extends string = string> {',
+  '  constructor(value: string, klass: C, label?: string);',
+  '  readonly klass: C;',
+  '  reveal(ctx: unknown): string;',
+  '  toString(): string;',
+  '}',
+  'declare class SensitiveString<C extends string = string> extends Sensitive<C> {',
+  '  reveal(ctx?: unknown): string;',
+  '}',
+  // A class from createSensitive(), whose values are typed `Sensitive`.
+  'declare function createSensitive(options?: unknown): typeof Sensitive;',
+  'const FactoryKey = createSensitive({ policies: {} });',
+  // Generic subclasses: an instantiation of one carries its bases on its target.
+  'declare class Token<C extends string> extends Sensitive<C> {}',
+  'declare class SubString<C extends string> extends SensitiveString<C> {}',
+  // A class declared with bindSensitive(), which extends the base.
+  "declare class BoundKey extends Sensitive<'credential'> {}",
+  // A generic class with nothing sensitive in it, for the over-reporting side.
+  'declare class Parcel<T> { readonly value: T }',
+  'declare class Shipment<T> extends Parcel<T> {}',
   'interface SerializedSensitiveString { __sensitive: true; klass: string; value: string }',
   'declare function safeStringify(value: unknown): string;',
   'declare function safeLog(value: unknown): unknown;',
@@ -26,6 +47,9 @@ const DECLARATIONS = [
 function code(source: string): string {
   return DECLARATIONS + source;
 }
+
+/** A value a test holds, which must never surface in a finding. */
+const CANARY = 'LEAKED_SECRET_abc123xyz';
 
 describe('no-stringify-sensitive', () => {
   runTypeAwareRuleTests('no-stringify-sensitive', noStringifySensitive, {
@@ -181,6 +205,77 @@ describe('no-stringify-sensitive', () => {
         errors: [{ messageId: 'stringifySensitive', data: { name: 'Secret' } }],
       },
     ],
+  });
+
+  describe('bound classes and generic subclasses', () => {
+    runTypeAwareRuleTests('no-stringify-sensitive', noStringifySensitive, {
+      valid: [
+        // A generic class with nothing sensitive in it. Its bases are walked
+        // through the declaration it instantiates, and they hold nothing.
+        code('declare const p: { b: Shipment<string> };\nJSON.stringify(p);'),
+        code('declare const p: Shipment<{ name: string }>;\nJSON.stringify(p);'),
+
+        // Exact names, never a prefix: a type merely starting with the base's
+        // name is not it.
+        'declare class SensitiveData { readonly note: string }\ndeclare const p: { d: SensitiveData };\nJSON.stringify(p);',
+
+        // The previous default, configured explicitly, does not reach a value
+        // whose only name is the base's.
+        {
+          code: code(
+            `const key = new FactoryKey('${CANARY}', 'credential');\nJSON.stringify({ key });`
+          ),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+        },
+      ],
+
+      invalid: [
+        // A class from createSensitive(): its values are typed `Sensitive`.
+        {
+          code: code(
+            `const key = new FactoryKey('${CANARY}', 'credential');\nJSON.stringify({ key });`
+          ),
+          errors: [{ messageId: 'stringifySensitive', data: { name: 'Sensitive' } }],
+        },
+        {
+          code: code(
+            `const key = new FactoryKey('${CANARY}', 'credential');\nJSON.stringify(key);`
+          ),
+          errors: [{ messageId: 'stringifySensitive', data: { name: 'Sensitive' } }],
+        },
+        // A class declared with bindSensitive(), reached through its base.
+        {
+          code: code('declare const p: { key: BoundKey };\nJSON.stringify(p);'),
+          errors: [{ messageId: 'stringifySensitive', data: { name: 'Sensitive' } }],
+        },
+        // A generic subclass of the base. Configured to the base's name alone,
+        // so the match has to come through the instantiation's target.
+        {
+          code: code("declare const p: { t: Token<'credential'> };\nJSON.stringify(p);"),
+          options: [{ sensitiveTypes: ['Sensitive'] }],
+          errors: [{ messageId: 'stringifySensitive', data: { name: 'Sensitive' } }],
+        },
+        // And of SensitiveString, configured to that name alone, which the
+        // walk missed before it read the target's bases.
+        {
+          code: code("declare const p: { t: SubString<'credential'> };\nJSON.stringify(p);"),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+          errors: [{ messageId: 'stringifySensitive', data: { name: 'SensitiveString' } }],
+        },
+        {
+          code: code("declare const t: SubString<'credential'>;\nJSON.stringify(t);"),
+          options: [{ sensitiveTypes: ['SensitiveString'] }],
+          errors: [{ messageId: 'stringifySensitive', data: { name: 'SensitiveString' } }],
+        },
+        // The wire format still wins over the base's name.
+        {
+          code: code(
+            'declare const p: { key: Sensitive; wire: SerializedSensitiveString };\nJSON.stringify(p);'
+          ),
+          errors: [{ messageId: 'stringifySerialized' }],
+        },
+      ],
+    });
   });
 
   describe('type aliases', () => {

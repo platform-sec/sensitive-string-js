@@ -52,6 +52,14 @@ interface TypeLike {
   getProperties(): readonly SymbolLike[];
   /** The classes and interfaces extended. `undefined` for anything else. */
   getBaseTypes?(): readonly TypeLike[] | undefined;
+  /**
+   * The generic declaration an instantiation was made from.
+   *
+   * Present on a `ts.TypeReference`. `Token<'credential'>` is one, and its own
+   * `getBaseTypes()` is `undefined`, because only the declaration it
+   * instantiates is a class as far as that method is concerned.
+   */
+  readonly target?: TypeLike | undefined;
 }
 
 /** One index signature of a type, as `{ [k: string]: T }` declares. */
@@ -123,8 +131,20 @@ export interface SensitiveTypeMatch {
   readonly throughProperty: boolean;
 }
 
-/** The library's own names, which every project gets without configuring any. */
-export const DEFAULT_SENSITIVE_TYPES: readonly string[] = ['SensitiveString'];
+/**
+ * The library's own names, which every project gets without configuring any.
+ *
+ * `Sensitive` is the base class every sensitive value is an instance of. A
+ * class from `createSensitive()` is typed `typeof Sensitive`, so its values
+ * are named `Sensitive` and nothing else, and a class declared with
+ * `bindSensitive()` extends it. `SensitiveString` extends it too and is listed
+ * as well, so a project that declares the facade without its base, and every
+ * alias written over `SensitiveString` itself, still matches.
+ *
+ * The cost is the plugin's standing one: names are believed, so a project's
+ * own unrelated type called `Sensitive` is matched as well.
+ */
+export const DEFAULT_SENSITIVE_TYPES: readonly string[] = ['SensitiveString', 'Sensitive'];
 
 /**
  * The wire format's name.
@@ -229,6 +249,28 @@ function matchNames(
   return undefined;
 }
 
+/**
+ * The classes a type extends.
+ *
+ * An instantiated generic class (`Token<'credential'>` for a `class Token<C>
+ * extends Sensitive<C>`) is a type reference whose own `getBaseTypes()` is
+ * `undefined`. Its bases are on the generic declaration it instantiates, so
+ * that is asked instead. They come back written in the declaration's type
+ * parameters (`Sensitive<C>`), which is all a match by name needs.
+ */
+function baseTypesOf(type: TypeLike): readonly TypeLike[] {
+  const own = type.getBaseTypes?.();
+  if (own !== undefined) {
+    return own;
+  }
+
+  const target = type.target;
+  if (!isRecord(target) || target === type) {
+    return [];
+  }
+  return target.getBaseTypes?.() ?? [];
+}
+
 /** One type still to examine, and how it was reached. */
 interface Pending {
   readonly type: TypeLike;
@@ -283,8 +325,8 @@ function childrenOf(
   // A subclass is reached by name through here and nowhere else: inherited
   // members arrive through `getProperties` already, but the base type's own
   // name does not, and a `class ApiKey extends SensitiveString` is still a
-  // sensitive value.
-  for (const base of type.getBaseTypes?.() ?? []) {
+  // sensitive value. So is a generic one, whose bases sit on its declaration.
+  for (const base of baseTypesOf(type)) {
     push(base, throughProperty);
   }
 
@@ -362,7 +404,7 @@ export function isSensitiveWrapper(
       }
     }
 
-    for (const base of type.getBaseTypes?.() ?? []) {
+    for (const base of baseTypesOf(type)) {
       if (isRecord(base)) {
         pending.push(base);
       }

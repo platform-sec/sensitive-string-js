@@ -60,3 +60,21 @@ broken in a way no sensitivity class fixes.
 
 A spread argument makes the argument count unknowable, so
 `new SensitiveString(...args)` is not reported.
+
+Constructors are matched by name, and the default names only `SensitiveString`.
+A class made with `createSensitive()` or declared with `bindSensitive()` takes
+the sensitivity class in the same position, and is checked only once
+`constructorNames` lists the name it is constructed under:
+
+```js
+// const ApiKey = createSensitive({ policies });
+// class Token extends Sensitive { static { bindSensitive(this, options); } }
+{
+  '@platform-sec/sensitive-string/explicit-class': [
+    'warn',
+    { constructorNames: ['SensitiveString', 'ApiKey', 'Token'] },
+  ],
+}
+```
+
+The list replaces the default, so keep `SensitiveString` in it.

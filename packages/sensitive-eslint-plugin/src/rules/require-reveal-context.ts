@@ -15,6 +15,7 @@ import {
   unwrap,
 } from '../ast.js';
 import { ruleDocs } from '../docs.js';
+import { libraryFunctionCalled } from '../library-imports.js';
 import { nameListSchema, optionObject, readBoolean, readNameSet } from '../options.js';
 import { DEFAULT_SENSITIVE_TYPES, getTypeServices, isSensitiveWrapper } from '../type-info.js';
 import type { AstNode, RuleContext, RuleListener, RuleModule } from '../types.js';
@@ -77,6 +78,25 @@ const CONTEXT_METHODS: ReadonlyMap<string, ContextArgument> = new Map([
 ]);
 
 /**
+ * The function forms of the reads above, and the argument each takes its
+ * context in: `mask(value, options, ctx)`, `hash(value, algorithm, options,
+ * ctx)` and `hmac(value, algorithm, key, options, ctx)`, one place later than
+ * the member, because the value is the first argument.
+ *
+ * Matched only as an import from the library (`../library-imports.js`), which
+ * is a stronger signal than a receiver's type, so no type information is
+ * needed for these. `serialize` has no function form; `reveal` is a member of
+ * every class.
+ */
+const CONTEXT_FUNCTIONS: ReadonlyMap<string, number> = new Map([
+  ['mask', 2],
+  ['hash', 3],
+  ['hmac', 4],
+]);
+
+const CONTEXT_FUNCTION_NAMES: ReadonlySet<string> = new Set(CONTEXT_FUNCTIONS.keys());
+
+/**
  * Whether the reveal sits inside a call that installs a context.
  *
  * The check is lexical, so it sees the ordinary shape,
@@ -122,12 +142,14 @@ export const requireRevealContext: RuleModule = {
     type: 'suggestion',
     docs: ruleDocs(
       RULE_NAME,
-      'Require an audit context on reveal(), and on mask(), hash(), hmac() and serialize() where types are available, from an argument or an enclosing withRevealContext()',
+      'Require an audit context on reveal(), and on mask(), hash(), hmac() and serialize() where types are available, from an argument or an enclosing withRevealContext(); and on the mask(), hash() and hmac() functions imported from the library, from an argument',
       false
     ),
     messages: {
       missingContext:
         '{{method}}() has no audit context. Pass { name: "..." } or run the call inside {{contextFunction}}() so the access is attributable.',
+      missingFunctionContext:
+        '{{method}}() has no audit context. Pass { name: "..." } as its context argument: the function form reads only the context it is given, never the one {{contextFunction}}() installs.',
       missingReason:
         '{{method}}() context has no "reason". Add one so the audit record says why the value was read, not just who read it.',
     },
@@ -152,8 +174,53 @@ export const requireRevealContext: RuleModule = {
     const [suggestedFunction] = contextFunctions;
     const services = getTypeServices(context);
 
+    /** Report the call when the argument at `index` is not a context. */
+    const checkContextArgument = (
+      node: AstNode,
+      index: number,
+      method: string,
+      missingId: 'missingContext' | 'missingFunctionContext'
+    ): void => {
+      const args = callArguments(node);
+
+      // A spread ahead of the context moves everything after it, so which
+      // argument is the context stops being a question syntax can answer.
+      if (args.slice(0, index + 1).some((argument) => isSpread(argument))) {
+        return;
+      }
+
+      const given = args[index];
+      if (given === undefined || isExplicitUndefined(given)) {
+        context.report({
+          node,
+          messageId: missingId,
+          data: {
+            method,
+            contextFunction: suggestedFunction ?? 'withRevealContext',
+          },
+        });
+        return;
+      }
+
+      const givenContext = unwrap(given);
+      if (requireReason && givenContext.type === 'ObjectExpression' && !hasReason(givenContext)) {
+        context.report({ node, messageId: 'missingReason', data: { method } });
+      }
+    };
+
     return {
       CallExpression(node: AstNode): void {
+        // A function form is checked without the enclosing-context exemption.
+        // The library's functions read only the context passed to them and
+        // never the one `withRevealContext()` installs, so a call inside one
+        // still writes an audit record with no context in it.
+        const imported = libraryFunctionCalled(context, node, CONTEXT_FUNCTION_NAMES);
+        const functionIndex = imported === undefined ? undefined : CONTEXT_FUNCTIONS.get(imported);
+        if (imported !== undefined && functionIndex !== undefined) {
+          checkContextArgument(node, functionIndex, imported, 'missingFunctionContext');
+          return;
+        }
+
         const call = asMethodCall(node);
         if (call === undefined) {
           return;
@@ -177,33 +244,7 @@ export const requireRevealContext: RuleModule = {
           return;
         }
 
-        const index = method.index;
-
-        const args = callArguments(node);
-
-        // A spread ahead of the context moves everything after it, so which
-        // argument is the context stops being a question syntax can answer.
-        if (args.slice(0, index + 1).some((argument) => isSpread(argument))) {
-          return;
-        }
-
-        const given = args[index];
-        if (given === undefined || isExplicitUndefined(given)) {
-          context.report({
-            node,
-            messageId: 'missingContext',
-            data: {
-              method: call.method,
-              contextFunction: suggestedFunction ?? 'withRevealContext',
-            },
-          });
-          return;
-        }
-
-        const givenContext = unwrap(given);
-        if (requireReason && givenContext.type === 'ObjectExpression' && !hasReason(givenContext)) {
-          context.report({ node, messageId: 'missingReason', data: { method: call.method } });
-        }
+        checkContextArgument(node, method.index, call.method, 'missingContext');
       },
     };
   },

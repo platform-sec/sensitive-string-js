@@ -76,15 +76,15 @@ Syntax only, in `recommended`:
 | [no-credential-equality](docs/rules/no-credential-equality.md) | error | `x.reveal() === y`, `switch (x.reveal())` |
 | [no-network-sensitive](docs/rules/no-network-sensitive.md) | error | `fetch(url, { body: x.reveal() })` |
 | [explicit-class](docs/rules/explicit-class.md) | warn | `new SensitiveString(v)` with no class |
-| [require-reveal-context](docs/rules/require-reveal-context.md) | warn | `x.reveal()` with no context and no enclosing `withRevealContext`, and the same for `mask()`, `hash()`, `hmac()` and `serialize()` where types are available |
-| [no-password-fast-hash](docs/rules/no-password-fast-hash.md) | warn | `password.hash('sha256')`, a fast digest where a KDF belongs |
+| [require-reveal-context](docs/rules/require-reveal-context.md) | warn | `x.reveal()` with no context and no enclosing `withRevealContext`, the same for `mask()`, `hash()`, `hmac()` and `serialize()` where types are available, and the library's `hash(x, 'sha256')` function with no context argument |
+| [no-password-fast-hash](docs/rules/no-password-fast-hash.md) | warn | `password.hash('sha256')` or the library's `hash(password, 'sha256')`, a fast digest where a KDF belongs |
 | [no-allow-unaudited](docs/rules/no-allow-unaudited.md) | error | `fromWorkerPayload(d, { allowUnaudited: true })`, which drops an audit hook the sender asked for |
 
 Type-aware, in `recommended-type-checked` only:
 
 | Rule | `recommended-type-checked` | Catches |
 |---|---|---|
-| [no-stringify-sensitive](docs/rules/no-stringify-sensitive.md) | error | `JSON.stringify(payload)` where `payload` holds a `SensitiveString` or a `serialize()` result |
+| [no-stringify-sensitive](docs/rules/no-stringify-sensitive.md) | error | `JSON.stringify(payload)` where `payload` holds a `SensitiveString` (or a value of any class extending `Sensitive`) or a `serialize()` result |
 | [prefer-safe-log](docs/rules/prefer-safe-log.md) | warn | `console.log(user)` where `user` holds one |
 
 ## Presets
@@ -150,8 +150,10 @@ one when it is there. `reveal()` is matched by name in every configuration;
 `mask()`, `hash()`, `hmac()` and `serialize()` are checked only where the
 receiver's type can be read, because `bcrypt` and `node:crypto` have a `hash`,
 every ORM has a `serialize`, and a rule that reported those would be turned off
-within the hour. It stays enabled under `disable-type-checked`, where it does
-the half of its job that needs no types.
+within the hour. The library's `mask()`, `hash()` and `hmac()` functions are
+recognised by their import instead, with or without a program. It stays
+enabled under `disable-type-checked`, where it does the half of its job that
+needs no types.
 
 ## Suggestions, not fixes
 
@@ -159,7 +161,8 @@ No rule here is auto-fixable. Two offer editor suggestions, which a person
 accepts one at a time:
 
 - `no-credential-equality` rewrites `a.reveal() === b` to `a.equals(b)`,
-  carrying any reveal context across into `equals()`'s second parameter.
+  carrying any reveal context, or a placeholder `undefined`, across into
+  `equals()`'s second parameter.
 - `explicit-class` offers each sensitivity class.
 
 `--fix` rewrites files with nobody reading the diff, and every rewrite these
@@ -184,8 +187,10 @@ which. Three general points:
   the point of use, which is better practice anyway: it keeps the raw string's
   lifetime as short as the library can make it.
 - **The two type-aware rules match a type by its name**, so anything called
-  `SensitiveString` counts and a project's own wrapper does not until
-  `sensitiveTypes` names it. Resolving the declaration back to this library
+  `SensitiveString` or `Sensitive` counts and a project's own wrapper does not
+  until `sensitiveTypes` names it. `Sensitive` is the base class of every
+  value, and the only name a value of a `createSensitive()` class has; a project
+  with an unrelated type of that name has it matched too. Resolving the declaration back to this library
   would be more precise and would break under bundlers, path aliases and
   re-exports.
 

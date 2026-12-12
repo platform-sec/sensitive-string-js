@@ -1,8 +1,9 @@
 /**
  * `no-password-fast-hash`: a fast digest is not password storage.
  */
-import { asMethodCall, calleeChainNames } from '../ast.js';
+import { asMethodCall, callArguments, calleeChainNames, isSpread } from '../ast.js';
 import { ruleDocs } from '../docs.js';
+import { libraryFunctionCalled } from '../library-imports.js';
 import { nameListSchema, optionObject, readNameSet } from '../options.js';
 import type { AstNode, RuleContext, RuleListener, RuleModule } from '../types.js';
 
@@ -38,6 +39,18 @@ const DEFAULT_PASSWORD_NAMES: readonly string[] = ['password', 'passwd', 'passph
 function hashedValueName(receiver: AstNode): string | undefined {
   const [nearest] = calleeChainNames(receiver);
   return nearest;
+}
+
+/**
+ * The name of the value a function form hashes: its first argument, read the
+ * way a receiver is. `hash(user.password, 'sha256')` reports on `password`.
+ */
+function hashedArgumentName(call: AstNode): string | undefined {
+  const [value] = callArguments(call);
+  if (value === undefined || isSpread(value)) {
+    return undefined;
+  }
+  return hashedValueName(value);
 }
 
 function looksLikeAPassword(name: string, fragments: ReadonlySet<string>): boolean {
@@ -81,6 +94,20 @@ export const noPasswordFastHash: RuleModule = {
 
     return {
       CallExpression(node: AstNode): void {
+        // The function forms first, because a namespace import makes one look
+        // like a method call: in `lite.hash(password)` the receiver is the
+        // module and the value is the first argument. Only an import from the
+        // library counts, so `hash(password, 12)` from bcryptjs, which is the
+        // right thing to do with a password, is never reported.
+        const imported = libraryFunctionCalled(context, node, FAST_HASH_METHODS);
+        if (imported !== undefined) {
+          const name = hashedArgumentName(node);
+          if (name !== undefined && looksLikeAPassword(name, passwordNames)) {
+            context.report({ node, messageId: 'fastHash', data: { method: imported } });
+          }
+          return;
+        }
+
         const call = asMethodCall(node);
         if (call === undefined || !FAST_HASH_METHODS.has(call.method)) {
           return;

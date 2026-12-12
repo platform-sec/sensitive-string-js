@@ -2,7 +2,8 @@
 
 Require an audit context on `reveal()`, and on `mask()`, `hash()`, `hmac()` and
 `serialize()` where types are available, from an argument or an enclosing
-`withRevealContext()`.
+`withRevealContext()`; and on the `mask()`, `hash()` and `hmac()` functions
+imported from the library, from an argument.
 
 Severity in `recommended`: **warn**.
 
@@ -62,12 +63,47 @@ The context is the argument each method actually takes it in: the first for
 the fourth for `hmac()`. An options object in the position before it is not a
 context, and is reported as one missing.
 
+## Function forms
+
+The operations are plain functions as well as members, and for a class made
+with `createSensitive()` the functions are the only way to call them: the base
+class has no `hash` or `mask` member. Each takes the value first, so the context
+sits one place later than in the member:
+
+```ts
+import { hash, hmac } from '@platform-sec/sensitive-string-lite/hash';
+import { mask } from '@platform-sec/sensitive-string-lite/mask';
+
+hash(apiKey, 'sha256'); // incorrect
+hash(apiKey, 'sha256', {}, { name: 'session-lookup' }); // context is the fourth
+hmac(email, 'sha256', key, {}, ctx); // the fifth
+mask(card, { showLast: 4 }, { name: 'support-screen' }); // the third
+```
+
+A call counts when its function was imported from a module matching
+`^@platform-sec/sensitive-string-(lite|core)(/|$)`, by name, under an alias
+(`import { hash as digest }`), or through a namespace (`import * as hashing`,
+then `hashing.hash(...)`). The import is what separates the library's `hash`
+from `bcryptjs`'s or `node:crypto`'s, so no type information is needed, and a
+local binding that shadows the import is not taken for it. A `require()` is
+not followed.
+
+**An enclosing `withRevealContext()` does not satisfy a function form.** The
+library's functions read only the context they are passed, never the one
+`AsyncLocalStorage` holds; that is filled in by `SensitiveString`'s members
+alone. A function form called inside `withRevealContext()` with no context
+argument writes an audit record with no context in it, so it is reported under
+its own message saying so.
+
 ## What needs type information
 
 `reveal()` is matched by its name, in every configuration. The other four are
-matched only when the receiver's type can be read and is a `SensitiveString` or
-something extending one. `reveal` by name and everything else by type is the
-whole rule in a line.
+matched only when the receiver's type can be read and its name, or the name of
+a class it extends, is in `sensitiveTypes`: by default `SensitiveString` and
+`Sensitive`, the base class of every value, including one of a class made with
+`createSensitive()` or bound with `bindSensitive()`. `reveal` by name and
+everything else by type is the whole rule in a line, the function forms above
+aside.
 
 That asymmetry is deliberate. `magician.reveal()` being reported is the standing
 cost of an untyped rule, and `.reveal()` is rare enough for that to be a fair
@@ -91,7 +127,7 @@ every `.hash()` call in a file that lost its types to one `any`.
 |---|---|
 | `requireReason` | `false` |
 | `contextFunctions` | `withRevealContext`, `withAuditedReveals` |
-| `sensitiveTypes` | `SensitiveString` |
+| `sensitiveTypes` | `SensitiveString`, `Sensitive` |
 
 `requireReason: true` additionally reports a context object literal with no
 `reason` key. An object built elsewhere, or one carrying a spread, is left
@@ -117,8 +153,15 @@ function readSecret() {
 ```
 
 Following that would need a call graph. The rule is therefore wrong in the
-direction of a needless warning, never a missed one, and a warning is the honest
-severity for a check with that shape.
+direction of a needless warning, and a warning is the honest severity for a
+check with that shape.
+
+The exception is a member call on a value of a class other than
+`SensitiveString`. Only `SensitiveString`'s members read the context
+`withRevealContext()` installs; the base class's take the one passed and nothing
+else. So `withRevealContext(ctx, () => apiKey.reveal(undefined))` on a
+`createSensitive()` value is not reported and still reveals with no context.
+The function forms are not exempted this way, as described above.
 
 `reveal` is also matched by name, so an unrelated `magician.reveal()` is
 reported. That is the standing cost of a rule that reads syntax rather than
@@ -126,3 +169,8 @@ types, and the reason the other four are not matched that way.
 
 A spread ahead of the context argument, `secret.hash(...args)`, is left alone:
 which argument is the context stops being a question syntax can answer.
+
+Receiver types are matched by name, so a project's unrelated type called
+`Sensitive` with a `serialize()` method is checked as a wrapper. Drop
+`Sensitive` from `sensitiveTypes` there, at the cost of missing the values of
+every class made with `createSensitive()`.
