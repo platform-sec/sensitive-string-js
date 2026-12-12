@@ -4,6 +4,94 @@
   "description": "The base class of sensitive strings, with no ambient state: explicit reveal contexts, guards and redaction, and every feature on its own entry point",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "bson": [
+        "./dist/entry/bson.d.ts"
+      ],
+      "budget": [
+        "./dist/entry/budget.d.ts"
+      ],
+      "classification": [
+        "./dist/entry/classification.d.ts"
+      ],
+      "derive": [
+        "./dist/entry/derive.d.ts"
+      ],
+      "destination": [
+        "./dist/entry/destination.d.ts"
+      ],
+      "deterministic": [
+        "./dist/entry/deterministic.d.ts"
+      ],
+      "dev-mode": [
+        "./dist/entry/dev-mode.d.ts"
+      ],
+      "environment": [
+        "./dist/entry/environment.d.ts"
+      ],
+      "hash": [
+        "./dist/entry/hash.d.ts"
+      ],
+      "hygiene": [
+        "./dist/entry/hygiene.d.ts"
+      ],
+      "mask": [
+        "./dist/entry/mask.d.ts"
+      ],
+      "options": [
+        "./dist/entry/options.d.ts"
+      ],
+      "patterns": [
+        "./dist/entry/patterns.d.ts"
+      ],
+      "redact": [
+        "./dist/entry/redact.d.ts"
+      ],
+      "redaction-marker": [
+        "./dist/entry/redaction-marker.d.ts"
+      ],
+      "redaction-observer": [
+        "./dist/entry/redaction-observer.d.ts"
+      ],
+      "reference": [
+        "./dist/entry/reference.d.ts"
+      ],
+      "regex": [
+        "./dist/entry/regex.d.ts"
+      ],
+      "registry": [
+        "./dist/entry/registry.d.ts"
+      ],
+      "release": [
+        "./dist/entry/release.d.ts"
+      ],
+      "revocation": [
+        "./dist/entry/revocation.d.ts"
+      ],
+      "sealing": [
+        "./dist/entry/sealing.d.ts"
+      ],
+      "strings": [
+        "./dist/entry/strings.d.ts"
+      ],
+      "template": [
+        "./dist/entry/template.d.ts"
+      ],
+      "ttl": [
+        "./dist/entry/ttl.d.ts"
+      ],
+      "winston": [
+        "./dist/entry/winston.d.ts"
+      ],
+      "worker": [
+        "./dist/entry/worker.d.ts"
+      ],
+      "wrap": [
+        "./dist/entry/wrap.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

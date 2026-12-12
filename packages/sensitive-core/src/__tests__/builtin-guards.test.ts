@@ -36,6 +36,7 @@ import {
   resetPolicies,
   revokeByLabel,
   RevokedSensitiveValueError,
+  type SensitivityClass,
   type SensitivityPolicy,
   type RevealContext,
 } from '../index.js';
@@ -75,7 +76,7 @@ import { concat } from '../../../sensitive-lite/src/strings.js';
 const CANARY = 'LEAKED_SECRET_builtin_guards_5e02aa';
 
 /** A value's guards but the revocation guard every `SensitiveString` has. */
-function added(value: SensitiveString): readonly GuardEntry[] {
+function added(value: SensitiveString<SensitivityClass>): readonly GuardEntry[] {
   return guardsOf(value).filter(({ guard }) => guard.kind !== 'revocation');
 }
 const NEVER = new Promise<boolean>(() => undefined);
@@ -329,7 +330,7 @@ describe('destination', () => {
       packageKinds: ['destination'],
     });
     expect((error as Error).message).toMatch(
-      /destinationKind from '@platform-sec\/sensitive-string-core'/
+      /destinationKind from '@platform-sec\/sensitive-string-lite\/destination'/
     );
     expect((error as Error).message).not.toContain(CANARY);
   });
@@ -933,7 +934,8 @@ describe('ttl', () => {
     expect(() =>
       createSensitive({ policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) } })
     ).toThrow(
-      "sets 'defaultTtl', which no kind reads; pass the guard kind that reads it in kinds, which is ttlKind"
+      "sets 'defaultTtl', which no kind reads; pass the guard kind that reads it in kinds, " +
+        "which is ttlKind from '@platform-sec/sensitive-string-lite/ttl'"
     );
   });
 
@@ -1242,7 +1244,7 @@ describe('revocation', () => {
       packageKinds: ['revocation'],
     });
     expect((error as Error).message).toMatch(
-      /revocationKind from '@platform-sec\/sensitive-string-core'/
+      /revocationKind from '@platform-sec\/sensitive-string-lite\/revocation'/
     );
     expect((error as Error).message).not.toContain(CANARY);
   });

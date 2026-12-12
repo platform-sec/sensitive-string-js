@@ -45,6 +45,15 @@ import {
  */
 export type AnySensitiveValues = Record<string, SensitiveString<SensitivityClass>>;
 
+/**
+ * A record of `SensitiveString` values, keyed by the names of `T`: the root's
+ * name for it, as 0.6.1 declared it. The functions here take lite's, whose
+ * values are any class's, so a value of another class still type-checks.
+ */
+export type SensitiveStringValues<T = Record<string, unknown>> = {
+  readonly [K in keyof T]: SensitiveString<SensitivityClass>;
+};
+
 /** A payload `toWorkerPayload()` returns, defaulting to `SensitiveString` values. */
 export type WorkerPayload<T extends SensitiveValues<T> = AnySensitiveValues> = AnyWorkerPayload<T>;
 import {

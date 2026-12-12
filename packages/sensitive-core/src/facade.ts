@@ -92,7 +92,7 @@ function orAmbient(ctx: RevealContext | undefined): RevealContext | undefined {
   return ctx ?? getCurrentRevealContext() ?? undefined;
 }
 
-export class SensitiveString<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
+export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends Sensitive<C> {
   static {
     // Development mode, the redaction observers and memory hygiene, each read
     // live at every event, so `setDevMode()`, `observeRedactions()` and

@@ -148,7 +148,11 @@ export type { ReleaseStatus } from '@platform-sec/sensitive-string-lite/release'
 
 // Worker thread and child process handoff
 export { toWorkerPayload, fromWorkerPayload, withWorkerPayload } from './facade-functions.js';
-export type { AnySensitiveValues, WorkerPayload } from './facade-functions.js';
+export type {
+  AnySensitiveValues,
+  SensitiveStringValues as SensitiveValues,
+  WorkerPayload,
+} from './facade-functions.js';
 export {
   MalformedWorkerPayloadError,
   ConsumedWorkerPayloadError,
@@ -160,7 +164,6 @@ export {
 } from '@platform-sec/sensitive-string-lite/worker';
 export type {
   WorkerTransport,
-  SensitiveValues,
   PortableRevealContext,
   WorkerPayloadOptions,
   WorkerPayloadValues,

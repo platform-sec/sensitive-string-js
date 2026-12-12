@@ -10,12 +10,18 @@
  * package that reaches another through a dependency, because the compiled
  * output is CommonJS and its internal `require` fails the same way.
  *
- * Two checks per package:
+ * Three checks per package:
  *
- * 1. Every path named by `main`, `module`, `types`, or a leaf of `exports`
- *    exists on disk, and falls inside the `files` allowlist so it survives
- *    packing.
- * 2. The package loads by its own name and by every subpath of its `exports`,
+ * 1. Every path named by `main`, `module`, `types`, `typesVersions`, or a leaf
+ *    of `exports` exists on disk, and falls inside the `files` allowlist so it
+ *    survives packing.
+ * 2. Every subpath of `exports` with a `types` condition has the same file in
+ *    `typesVersions`. TypeScript's node10 resolution, the default of a project
+ *    that sets only `"module": "commonjs"`, ignores `exports`, so without the
+ *    map every `.d.ts` that imports a subpath fails to resolve and, under
+ *    `skipLibCheck`, silently becomes `any`. Core's declarations import
+ *    lite's subpaths, so a consumer of core is the one who hits it.
+ * 3. The package loads by its own name and by every subpath of its `exports`,
  *    once through `require` and once through `import`. Node resolves a
  *    package's own name from inside it when the manifest has an `exports`
  *    field, so this exercises the real map with no linking or publishing.
@@ -117,6 +123,66 @@ function specifiersOf(manifest) {
   return [manifest.name, ...subpaths.map((key) => `${manifest.name}${key.slice(1)}`)];
 }
 
+/**
+ * Packages whose subpaths have no `typesVersions` entry yet, so a consumer
+ * under node10 resolution cannot name their subpaths. One reaches further:
+ * vault's declarations import `@platform-sec/sensitive-string-secrets/write`,
+ * so a node10 consumer of vault loses that type too. Remove a name when its
+ * manifest gains the map; a package not listed here fails the check.
+ */
+const TYPES_VERSIONS_PENDING = new Set([
+  '@platform-sec/sensitive-string-drizzle',
+  '@platform-sec/sensitive-string-env',
+  '@platform-sec/sensitive-string-http',
+  '@platform-sec/sensitive-string-scrub',
+  '@platform-sec/sensitive-string-secrets',
+  '@platform-sec/sensitive-string-sops',
+  '@platform-sec/sensitive-string-testing',
+]);
+
+/**
+ * Every subpath whose `exports` entry declares `types` and whose
+ * `typesVersions['*']` entry does not name exactly that file. A wildcard key
+ * would also remap the root's `types`, so the map is checked key by key.
+ */
+function typesVersionsProblems(manifest) {
+  const { exports } = manifest;
+  if (
+    exports === null ||
+    typeof exports !== 'object' ||
+    Array.isArray(exports) ||
+    (TYPES_VERSIONS_PENDING.has(manifest.name) && manifest.typesVersions === undefined)
+  ) {
+    return [];
+  }
+
+  const mapped = manifest.typesVersions?.['*'] ?? {};
+  const problems = [];
+
+  for (const [key, target] of Object.entries(exports)) {
+    if (!key.startsWith('./') || key.includes('*') || typeof target?.types !== 'string') {
+      continue;
+    }
+
+    const subpath = key.slice(2);
+    const listed = mapped[subpath];
+    if (!Array.isArray(listed) || listed.length !== 1 || listed[0] !== target.types) {
+      problems.push(
+        `typesVersions['*']['${subpath}'] must be ["${target.types}"], as exports['${key}'].types ` +
+          'is, or node10 resolution cannot find the subpath'
+      );
+    }
+  }
+
+  for (const subpath of Object.keys(mapped)) {
+    if (!Object.hasOwn(exports, `./${subpath}`)) {
+      problems.push(`typesVersions['*']['${subpath}'] maps a subpath exports does not open`);
+    }
+  }
+
+  return problems;
+}
+
 async function checkPackage(dir) {
   const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
   const problems = [];
@@ -125,8 +191,11 @@ async function checkPackage(dir) {
     ...collectReferences(manifest.main, 'main'),
     ...collectReferences(manifest.module, 'module'),
     ...collectReferences(manifest.types, 'types'),
+    ...collectReferences(manifest.typesVersions, 'typesVersions'),
     ...collectReferences(manifest.exports, 'exports'),
   ];
+
+  problems.push(...typesVersionsProblems(manifest));
 
   for (const { target, field } of references) {
     if (!(await isFile(path.join(dir, target)))) {

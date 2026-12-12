@@ -26,6 +26,7 @@ import {
   setSealing,
   st,
   toWorkerPayload,
+  type SensitivityClass,
 } from './index.js';
 import { sealingRingState, setSealingLimits } from '../../sensitive-lite/src/sealing.js';
 
@@ -521,7 +522,7 @@ describe('equals', () => {
     registerPolicy({ ...getPolicy('credential'), checkRevealAllowed }, { overwrite: true });
 
     try {
-      const shapes: readonly [string, SensitiveString][] = [
+      const shapes: readonly [string, SensitiveString<SensitivityClass>][] = [
         ['sealed sensitive', new SensitiveString(CANARY, 'sensitive', 'canary', { sealed: true })],
         [
           'sealed credential',

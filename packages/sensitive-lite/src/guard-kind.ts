@@ -470,7 +470,7 @@ export function requirePolicyFieldsClaimed(
           'pass the guard kind that reads it in kinds' +
           (builtin === undefined
             ? ''
-            : `, which is ${camel(builtin)}Kind from '@platform-sec/sensitive-string-core'`) +
+            : `, which is ${camel(builtin)}Kind from '@platform-sec/sensitive-string-lite/${builtin}'`) +
           ', or remove the field'
       );
     }
@@ -954,17 +954,16 @@ export class UnknownWireFieldError extends SensitiveStringError {
     /** The package's own kinds that own some of `fields`, which the receiver can import. */
     readonly packageKinds: readonly string[] = []
   ) {
-    const imports = [...new Set(packageKinds)].map((kind) => `${camel(kind)}Kind`);
+    const imports = [...new Set(packageKinds)].map(
+      (kind) => `${camel(kind)}Kind from '@platform-sec/sensitive-string-lite/${kind}'`
+    );
 
     super(
       `Serialized sensitive value${label !== undefined ? ` '${label}'` : ''} carries ` +
         `${fields.length === 1 ? 'a field' : 'fields'} ${fields.map((f) => `'${f}'`).join(', ')} ` +
         'that no guard kind of this class owns. Either the sender has a guard kind this ' +
         'receiver was made without, which a class from createSensitive() takes in kinds' +
-        (imports.length === 0
-          ? ''
-          : ` (for this field, ${imports.join(' and ')} from ` +
-            "'@platform-sec/sensitive-string-core')") +
+        (imports.length === 0 ? '' : ` (for this field, ${imports.join(' and ')})`) +
         " and SensitiveString already has for each of the package's own; or the field is " +
         'one the wire never carries, such as a reveal budget or renewal rights. Ignoring ' +
         'the field would accept the value without its constraint.'

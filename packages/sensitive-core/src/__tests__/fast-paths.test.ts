@@ -23,6 +23,7 @@ import {
   SensitiveString,
   wrapSensitiveByClassification,
   type RevealContext,
+  type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
 import {
@@ -118,8 +119,13 @@ describe('the states a derivative of many values holds', () => {
   }
 
   /** One value of all of them, built a `concat()` at a time. */
-  function join(values: readonly SensitiveString[]): SensitiveString {
-    const [head, ...rest] = values as [SensitiveString, ...SensitiveString[]];
+  function join(
+    values: readonly SensitiveString<SensitivityClass>[]
+  ): SensitiveString<SensitivityClass> {
+    const [head, ...rest] = values as [
+      SensitiveString<SensitivityClass>,
+      ...SensitiveString<SensitivityClass>[],
+    ];
 
     return rest.reduce((joined, value) => joined.concat(value), head);
   }
