@@ -13,7 +13,9 @@ import { findCoreImports } from '../testing.js';
  * `SensitivityClass` is the only type on the list; the rest are the four
  * values the walk needs, and `ownOptions`, which copies a caller's options
  * object without what `Object.prototype` carries. It is a pure function over
- * settings and never sees a value. A new name here is a deliberate decision
+ * settings and never sees a value. `containsRedactionMarker` tests a string for
+ * the markers the registered and bound policies render, so a stringified value
+ * in a custom marker's shape is counted; it reads no value either. A new name here is a deliberate decision
  * and this test is where it gets made.
  */
 const ALLOWED = new Set([
@@ -23,6 +25,7 @@ const ALLOWED = new Set([
   'sensitiveClassesIn',
   'SensitivityClass',
   'ownOptions',
+  'containsRedactionMarker',
 ]);
 
 const PACKAGES = ['sensitive-scrub', 'sensitive-sentry', 'sensitive-bugsnag', 'sensitive-rollbar'];

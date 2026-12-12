@@ -1,4 +1,5 @@
 import {
+  containsRedactionMarker,
   createChildContext,
   getPolicy,
   ownOptions,
@@ -70,11 +71,10 @@ export class RedactedMarkerError extends Error {
 }
 
 /**
- * A redaction marker in a string.
- *
- * Anchored to the two shapes this library produces by default. A custom policy
- * can emit any string it likes, so this recognizes the defaults rather than
- * proving absence. Not global: a global `RegExp` carries `lastIndex` between
+ * A redaction marker in a string, in the two shapes this library produces by
+ * default. A custom policy's marker is found by `containsRedactionMarker()`,
+ * which derives one from every registered and bound policy; this pattern adds
+ * the bare `[REDACTED]`, which that has no needle for. Not global: a global `RegExp` carries `lastIndex` between
  * calls, and a shared one on a refusal path would answer differently on every
  * second call.
  *
@@ -207,16 +207,19 @@ export function sendToExternal(
     })
   );
 
-  if (MARKER.test(raw)) {
+  if (hasRedactionMarker(raw)) {
     throw new RedactedMarkerError(value.klass, sink.name);
   }
 
   return raw;
 }
 
-/** Whether a string carries one of this library's default redaction markers. */
+/**
+ * Whether a string carries a redaction marker: a default shape, or one a
+ * registered policy or a bound class's policy renders.
+ */
 export function hasRedactionMarker(value: string): boolean {
-  return MARKER.test(value);
+  return MARKER.test(value) || containsRedactionMarker(value);
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  containsRedactionMarker,
   SensitiveString,
   redactCopy,
   sensitiveClassesIn,
@@ -44,9 +45,11 @@ type Entries = readonly (readonly [string, unknown])[];
  * A redaction marker sitting in captured data.
  *
  * Anchored to the two shapes this library produces, `[REDACTED]` and
- * `[REDACTED:<class>]`. A custom policy can produce any string it likes, so
- * this is a recognizer for the defaults rather than a proof of absence, and
- * the report says "seen", not "none".
+ * `[REDACTED:<class>]`. `countMarkers` also asks `containsRedactionMarker()`,
+ * which knows the marker every registered and bound policy renders; a policy
+ * whose marker depends on the value and declares no `markerPattern` is still
+ * missed, so this is a recognizer rather than a proof of absence, and the
+ * report says "seen", not "none".
  *
  * The inner bound is 96 rather than the class name's own length: under a
  * `deterministicRedaction` policy the shape is `[REDACTED:sensitive:<tag>]`,
@@ -442,9 +445,10 @@ function countMarkers(value: string, accumulator: Accumulator): void {
   MARKER.lastIndex = 0;
 
   let match = MARKER.exec(value);
+  let seen = 0;
 
   while (match !== null) {
-    accumulator.markersSeen += 1;
+    seen += 1;
 
     if (match[1] !== undefined) {
       accumulator.markerClasses.add(match[1]);
@@ -452,4 +456,12 @@ function countMarkers(value: string, accumulator: Accumulator): void {
 
     match = MARKER.exec(value);
   }
+
+  // A marker a registered or bound policy renders in a shape of its own has no
+  // class to read from it, and is counted once per string that carries one.
+  if (seen === 0 && containsRedactionMarker(value)) {
+    seen = 1;
+  }
+
+  accumulator.markersSeen += seen;
 }

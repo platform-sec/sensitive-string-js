@@ -1,4 +1,4 @@
-import { Sensitive } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker, Sensitive } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 
 import { ChildEnvRefusedError } from './types.js';
@@ -20,9 +20,6 @@ import type { EnvRecord } from './types.js';
  * string `[REDACTED:credential]`, and the first sign is an authentication
  * failure in a process that is not the one holding the bug.
  */
-
-/** The prefix every redaction marker starts with. */
-const MARKER = '[REDACTED:';
 
 /**
  * Reveal exactly the named variables into a plain environment object.
@@ -50,8 +47,9 @@ const MARKER = '[REDACTED:';
  *
  * @throws ChildEnvRefusedError before any of the result is returned, when a
  *   name is in neither map, when no context was supplied, or when a produced
- *   value contains a redaction marker. The marker check is a heuristic: a
- *   genuine secret could contain `[REDACTED:`, and the odds are low enough that
+ *   value contains a redaction marker: `[REDACTED:`, or one that a registered
+ *   policy or a bound class's policy renders. The marker check is a heuristic: a
+ *   genuine secret could contain one, and the odds are low enough that
  *   a guard which names the fix earns its place. The error says which variable
  *   and what to do, and never prints the value that tripped it.
  */
@@ -97,7 +95,7 @@ export function toChildEnv(
   // Every value is checked before any of them is returned, so a caller cannot
   // hold a half-built environment whose first entries were fine.
   for (const [name, value] of Object.entries(result)) {
-    if (value.includes(MARKER)) {
+    if (containsRedactionMarker(value)) {
       throw new ChildEnvRefusedError(
         'marker',
         `Refusing to put '${name}' into a child environment: its value contains a redaction ` +
@@ -125,5 +123,5 @@ export function carriesRedactionMarker(value: unknown): boolean {
     return true;
   }
 
-  return typeof value === 'string' && value.includes(MARKER);
+  return typeof value === 'string' && containsRedactionMarker(value);
 }

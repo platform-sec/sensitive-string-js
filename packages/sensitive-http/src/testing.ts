@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
 
+import { redactionMatchers } from '@platform-sec/sensitive-string-core';
+
 /**
  * The recording server the client suites assert against.
  *
@@ -135,7 +137,29 @@ export const MARKER_NEEDLES: readonly string[] = [
   'UkVEQUNURUQ6',
 ];
 
-/** Assert that no recorded byte carries a redaction marker in any encoding. */
+/**
+ * Find a redaction marker in a transcript, and return what matched.
+ *
+ * The default prefix is looked for in every encoding the guard covers. A
+ * marker a registered policy or a bound class's policy renders is looked for
+ * as the guard derives it, raw and percent-encoded: a constant marker as
+ * itself, a value-dependent one through its `markerPattern`.
+ */
 export function findMarker(transcript: string): string | undefined {
-  return MARKER_NEEDLES.find((needle) => transcript.includes(needle));
+  const needle = MARKER_NEEDLES.find((candidate) => transcript.includes(candidate));
+  if (needle !== undefined) return needle;
+
+  for (const matcher of redactionMatchers()) {
+    if (typeof matcher === 'string') {
+      const encoded = encodeURIComponent(matcher);
+      if (transcript.includes(matcher)) return matcher;
+      if (transcript.includes(encoded)) return encoded;
+      continue;
+    }
+
+    const found = new RegExp(matcher.source, matcher.flags.replace('g', '')).exec(transcript);
+    if (found !== null) return found[0];
+  }
+
+  return undefined;
 }
