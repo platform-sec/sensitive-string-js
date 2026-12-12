@@ -198,6 +198,34 @@ npm ends direct publishing with granular tokens in January 2027. The first-publi
 move to a stage-only token with a maintainer's 2FA approval by then. Packages already on trusted
 publishing are unaffected.
 
+## Performance against the last release
+
+Before a release of core, run `pnpm build` and then `pnpm bench:release`. It measures
+`SensitiveString` from the workspace against the tarball npm serves for a published version (0.6.1
+unless `--baseline` names another), one operation per process, alternating the two for `--rounds`
+rounds (7 by default), and fails when the median of any operation is slower than the baseline's by
+more than its ceiling in `scripts/bench-release.mjs`. A wall clock describes the machine as much as
+the code, so CI does not run it. Run it on a quiet machine, and once more before believing a failure.
+
+The ceilings were set on 2026-12-11 for the release that splits out lite, at about 1.3 times what
+nine rounds measured then:
+
+| Operation | 0.6.1 | 0.7.0 candidate | Ratio | Ceiling |
+| --- | --- | --- | --- | --- |
+| Construct, no options | 232 ns | 217 ns | 0.93 | 1.35 |
+| Construct, `ttl` and `maxReveals` | 285 ns | 1,441 ns | 5.06 | 6.5 |
+| `reveal()` | 46 ns | 40 ns | 0.88 | 1.25 |
+| `reveal()`, `ttl` and `maxReveals` | 132 ns | 169 ns | 1.29 | 2.0 |
+| `equals()`, credential | 6.3 us | 6.4 us | 1.01 | 1.25 |
+| `substring()` five deep | 456 ns | 832 ns | 1.82 | 2.25 |
+| `serialize()` | 57 ns | 72 ns | 1.25 | 1.5 |
+| `deserialize()` | 220 ns | 415 ns | 1.89 | 2.75 |
+| `wrapSensitiveByPath()`, 1,000 fields | 1.06 ms | 1.13 ms | 1.06 | 1.25 |
+
+The constrained construction is where the guards cost most: 0.6.1 kept the expiry and the budget as
+fields of the value, and the release builds each as a guard with its own state. A ceiling is raised
+only by a commit that says why the operation got slower.
+
 ## Publishing
 
 Merge the Version Packages pull request, then manually dispatch the Release workflow. Start with

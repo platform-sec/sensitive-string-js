@@ -97,6 +97,11 @@ export interface CompiledKind {
   /** A package kind whose `shape()` returns the specs it is given, so it need not be asked. */
   readonly passive: boolean;
   /**
+   * One of the package's kinds, which neither keeps nor writes the group its
+   * `encode()` is handed, so the group is not frozen for it.
+   */
+  readonly builtin: boolean;
+  /**
    * For a package kind, the spec of the guard every value of the class gets,
    * which the class adds at construction rather than through `shape()`, so a
    * value with no options is not shaped for it.
@@ -235,7 +240,26 @@ export function compileKinds(kinds: unknown): ReadonlyMap<string, CompiledKind> 
     compiled.set(kind.kind, kind);
   }
 
+  wireFieldSets.set(compiled, new Set(wireOwners.keys()));
   return compiled;
+}
+
+/**
+ * Every wire field a class reads, its own and its kinds', per compiled kinds
+ * map: what `decodeGuards()` tests each payload field against, once per field
+ * rather than once per kind.
+ */
+const wireFieldSets = new WeakMap<ReadonlyMap<string, CompiledKind>, ReadonlySet<string>>();
+
+function wireFieldsOf(kinds: ReadonlyMap<string, CompiledKind>): ReadonlySet<string> {
+  let known = wireFieldSets.get(kinds);
+
+  if (known === undefined) {
+    known = new Set([...CORE_WIRE_FIELDS, ...[...kinds.values()].flatMap(({ fields }) => fields)]);
+    wireFieldSets.set(kinds, known);
+  }
+
+  return known;
 }
 
 function compileKind(candidate: unknown): CompiledKind {
@@ -285,6 +309,7 @@ function compileKind(candidate: unknown): CompiledKind {
     encode: (guards, to, label) => Reflect.apply(encodeHook, candidate, [guards, to, label]),
     decode: (wire) => Reflect.apply(decodeHook, candidate, [wire]),
     passive: builtinKinds.has(candidate) && shapeHook === keepSpecs,
+    builtin: builtinKinds.has(candidate),
     lead: builtinKinds.get(candidate),
   } satisfies CompiledKind);
 }
@@ -571,39 +596,29 @@ export function encodeGuards(
     return undefined;
   }
 
-  const groups = new Map<string, Guard[]>();
-
-  for (const guard of guards) {
-    const kind = guardKind(guard);
-    const group = groups.get(kind);
-
-    if (group === undefined) {
-      groups.set(kind, [guard]);
-    } else {
-      group.push(guard);
-    }
-  }
-
-  const unknown: string[] = [];
-  const refused: string[] = [];
+  let unknown: string[] | undefined;
+  let refused: string[] | undefined;
   let fields: Record<string, unknown> | undefined;
 
-  for (const [name, group] of groups) {
+  for (const [name, group] of groupByKind(guards)) {
     const kind = kinds.get(name);
 
     if (kind === undefined) {
-      unknown.push(name);
+      (unknown ??= []).push(name);
       continue;
     }
 
-    const answer: unknown = kind.encode(Object.freeze(group), to, label);
+    // A caller's kind may keep its group, so it gets one it cannot change.
+    // Freezing costs a plain value's serialize() about half its time, and
+    // the package's own kinds read the group and drop it.
+    const answer: unknown = kind.encode(kind.builtin ? group : Object.freeze(group), to, label);
 
     if (answer === 'drop') {
       continue;
     }
 
     if (answer === 'refuse') {
-      refused.push(name);
+      (refused ??= []).push(name);
       continue;
     }
 
@@ -624,11 +639,63 @@ export function encodeGuards(
     }
   }
 
-  if (unknown.length !== 0 || refused.length !== 0) {
-    throw new UnserializableGuardError([...unknown, ...refused], label, refused, to);
+  if (unknown !== undefined || refused !== undefined) {
+    throw new UnserializableGuardError(
+      [...(unknown ?? []), ...(refused ?? [])],
+      label,
+      refused ?? [],
+      to
+    );
   }
 
   return fields;
+}
+
+/**
+ * A value's guards by kind, in the order each kind first appears, each group a
+ * fresh array a kind may keep. A value with guards of one kind, which is every
+ * value of a class with only `revocationKind`'s lead, makes no map.
+ */
+function groupByKind(guards: readonly Guard[]): Iterable<[string, Guard[]]> {
+  const first = guardKind(guards[0]!);
+  let index = 1;
+
+  while (index < guards.length && guardKind(guards[index]!) === first) {
+    index++;
+  }
+
+  if (index === guards.length) {
+    return [[first, guards.slice()]];
+  }
+
+  const groups = new Map<string, Guard[]>();
+
+  for (const guard of guards) {
+    const kind = guardKind(guard);
+    const group = groups.get(kind);
+
+    if (group === undefined) {
+      groups.set(kind, [guard]);
+    } else {
+      group.push(guard);
+    }
+  }
+
+  return groups;
+}
+
+/**
+ * Whether a for-in walk of `wire` meets every field `in` would find on it, kind
+ * fields considered: its prototype is Object.prototype or null and none of its
+ * own fields is hidden from the walk.
+ */
+function everyFieldEnumerable(wire: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(wire);
+
+  return (
+    (prototype === Object.prototype || prototype === null) &&
+    Object.keys(wire).length === Object.getOwnPropertyNames(wire).length
+  );
 }
 
 /**
@@ -642,53 +709,72 @@ export function decodeGuards(
   label: string | undefined,
   refuseUnknownFields: boolean
 ): readonly GuardSpec[] {
-  if (refuseUnknownFields) {
-    // Every enumerable field, inherited ones included, because a field is read
-    // below wherever `in` finds it: a payload carried by an object that
-    // inherits its fields (`Object.create(wire)`, a DTO's prototype) is read as
-    // the core fields are, and refused for the same unknown ones.
-    const names: string[] = [];
+  // Every enumerable field, inherited ones included, because a field is read
+  // below wherever `in` finds it: a payload carried by an object that inherits
+  // its fields (`Object.create(wire)`, a DTO's prototype) is read as the core
+  // fields are, and refused for the same unknown ones. The kinds' fields this
+  // walk meets are kept, for the common payload below.
+  const known = wireFieldsOf(kinds);
+  let unknown: string[] | undefined;
+  let listed: string[] | undefined;
 
-    for (const field in wire) {
-      names.push(field);
-    }
-
-    const unknown = names.filter(
-      (field) =>
-        !CORE_WIRE_FIELDS.includes(field) &&
-        ![...kinds.values()].some((kind) => kind.fields.includes(field))
-    );
-
-    if (unknown.length !== 0) {
-      throw new UnknownWireFieldError(
-        unknown,
-        label,
-        unknown.flatMap((field) => {
-          const builtin = reservedWireFields.get(field);
-          return builtin === undefined ? [] : [builtin];
-        })
-      );
+  for (const field in wire) {
+    if (!known.has(field)) {
+      if (refuseUnknownFields) {
+        (unknown ??= []).push(field);
+      }
+    } else if (!CORE_WIRE_FIELDS.includes(field)) {
+      (listed ??= []).push(field);
     }
   }
 
-  const specs: GuardSpec[] = [];
+  if (unknown !== undefined) {
+    throw new UnknownWireFieldError(
+      unknown,
+      label,
+      unknown.flatMap((field) => {
+        const builtin = reservedWireFields.get(field);
+        return builtin === undefined ? [] : [builtin];
+      })
+    );
+  }
+
+  // A plain payload, every own field enumerable, has no field `in` finds that
+  // the walk above did not: Object.prototype's own fields are names every
+  // object has, which no kind may list. For one, the kinds read what the walk
+  // listed, and a payload with no guard field costs no lookup per kind field,
+  // which is the deserialization of nearly every value. Anything else (a
+  // prototype of its own, a non-enumerable field) asks `in` for every field.
+  const walked = everyFieldEnumerable(wire);
+
+  if (walked && listed === undefined) {
+    return NO_SPECS;
+  }
+
+  let specs: GuardSpec[] | undefined;
 
   for (const kind of kinds.values()) {
     // `in`, as the core fields are read: a payload whose constraints reach it
-    // through its prototype must not arrive without them.
-    const present = kind.fields.filter((field) => field in wire);
+    // through its prototype must not arrive without them. Each present field
+    // is read once.
+    let fields: Record<string, unknown> | undefined;
 
-    if (present.length === 0) {
+    for (const field of kind.fields) {
+      if (walked ? listed!.includes(field) : field in wire) {
+        (fields ??= {})[field] = (wire as Record<string, unknown>)[field];
+      }
+    }
+
+    if (fields === undefined) {
       continue;
     }
 
-    const fields = Object.freeze(
-      Object.fromEntries(present.map((field) => [field, (wire as Record<string, unknown>)[field]]))
+    (specs ??= []).push(
+      ...requireOwnSpecs(kind.decode(Object.freeze(fields)), kind.kind, 'decode')
     );
-    specs.push(...requireOwnSpecs(kind.decode(fields), kind.kind, 'decode'));
   }
 
-  return specs;
+  return specs ?? NO_SPECS;
 }
 
 /**

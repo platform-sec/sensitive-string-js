@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Measured against 0.6.1, one operation per process: constructing a value with no options,
+  `reveal()`, `equals()`, `serialize()` and `wrapSensitiveByPath()` cost what they did, within about
+  25%. A value constructed with `ttl` and `maxReveals` takes about five times as long to build and
+  between a third and a half longer to reveal, because each constraint is a guard with its own
+  state. A chain of `substring()` calls and `deserialize()` take a little under twice as long.
+  `pnpm bench:release` repeats the comparison against a published version and fails over a ceiling
+  per operation.
 - A second copy of the lite package at another path throws `DuplicateCopyError` when it loads,
   naming the path and version of both copies. Two copies of core keep working, sharing their state
   as before, as long as they share one lite, which a package manager installs when both cores ask

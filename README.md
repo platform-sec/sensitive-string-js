@@ -2715,6 +2715,29 @@ value's own class. They are exported from lite's `/strings`, `/regex`, `/hash` a
 package root, because names such as `test`, `map` and `trim` at a package root draw wrong
 auto-imports.
 
+Every member of `SensitiveString` that the base does not have, and where its function form is. Each
+function takes the value first and, where the member reads the value, the context last and
+required. The members' own doc comments name the function on their first line.
+
+| `SensitiveString` member | Function form | From lite's |
+| --- | --- | --- |
+| `mask(options, ctx?)` | `mask(value, options, ctx)` | `/mask` |
+| `hash(algorithm, options, ctx?)`, `hmac(algorithm, key, options, ctx?)` | `hash(value, algorithm, options, ctx)`, `hmac(value, algorithm, key, options, ctx)` | `/hash` |
+| `substring()`, `slice()`, `trim()`, `trimStart()`, `trimEnd()`, `toLowerCase()`, `toUpperCase()`, `padStart()`, `padEnd()`, `charAt()`, `at()`, `startsWith()`, `endsWith()`, `includes()`, `indexOf()`, `lastIndexOf()`, `split()`, `replace()`, `replaceAll()`, `concat()`, `map()`, `reclassify()` | The same name, `substring(value, start, end, ctx)` | `/strings` |
+| `test()`, `search()`, `match()`, `matchGroups()`, `matchAll()` | The same name, `test(value, pattern, ctx)` | `/regex` |
+| `expiresAt`, `isExpired()`, `ttlRemaining()`, `isRenewable()`, `renewalCount` | `expiresAt(value)` and so on | `/ttl` |
+| `renew(additionalTtl, options, ctx?)` | `renew(value, additionalTtl, options, ctx)` | `/ttl` |
+| `revoke(reason, ctx?)` | `revoke(value, reason, ctx)` | `/revocation` |
+| `isRevoked`, `revocationReason`, `revokedAt` | `isRevoked(value)` and so on | `/revocation` |
+| `revealsRemaining`, `isExhausted()` | `revealsRemaining(value)`, `isExhausted(value)` | `/budget` |
+| `isSealed` | `isSealed(value)` | `/sealing` |
+| `__devInfo` | `devInfo(value)` | `/dev-mode` |
+
+The rest are members of `Sensitive` itself, on every class: `reveal()`, `revealBytes()`,
+`serialize()`, `equals()` and `clear()`, whose context is required there, and `toString()`,
+`toJSON()`, `length`, `isEmpty()`, `revealCount`, `isCleared` and `clearedAt`. The functions read a
+value's guards whatever its class, so `expiresAt(value)` answers for any value given a `ttlGuard()`.
+
 Development mode, the redaction observers and memory hygiene are observers of a class, not checks
 inside the base. `SensitiveString` has all three. A class from `createSensitive()` has the ones it is
 given as `observers`, and none by default:

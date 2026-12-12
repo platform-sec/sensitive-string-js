@@ -113,7 +113,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
 
   /**
    * Function form, for a class from `createSensitive()` given `devModeObserver`:
-   * `devInfo(value)`.
+   * `devInfo(value)`, from lite's `/dev-mode`.
    *
    * What development mode recorded about this value, or `undefined`.
    *
@@ -131,7 +131,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
 
   /**
    * Function form, for a class from `createSensitive()` given `sealedStorage`:
-   * `isSealed(value)`.
+   * `isSealed(value)`, from lite's `/sealing`.
    *
    * Whether this value is held as ciphertext rather than as a string.
    *
@@ -149,6 +149,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `revealsRemaining(value)`, from lite's `/budget`.
+   *
    * Exposures still allowed before `maxReveals` is reached, or `undefined`
    * when this value sets no lifetime limit. A class from `createSensitive()`
    * reads the same through the exported `revealsRemaining(value)`.
@@ -161,6 +163,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `isExhausted(value)`, from lite's `/budget`.
+   *
    * Whether the lifetime limit has been reached, so no further exposure is
    * possible. Permanent: nothing resets a reveal count. A class from
    * `createSensitive()` reads the same through the exported `isExhausted(value)`.
@@ -172,6 +176,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `expiresAt(value)`, from lite's `/ttl`.
+   *
    * The deadline after which this value can no longer be read, if it has one.
    *
    * A derived value carries the deadlines of every value it came from, and this
@@ -185,6 +191,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `isExpired(value)`, from lite's `/ttl`.
+   *
    * Whether the deadline has passed. A value is not usable at its own deadline.
    *
    * The first detection fires the `onExpire` callback of every expired source.
@@ -194,6 +202,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `ttlRemaining(value)`, from lite's `/ttl`.
+   *
    * Milliseconds until the deadline, `-1` once it has passed, or `undefined`
    * when this value does not expire.
    */
@@ -202,6 +212,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `isRenewable(value)`, from lite's `/ttl`.
+   *
    * Whether `renew()` would be accepted right now.
    *
    * Renewal needs a deadline to extend, permission from the class policy and
@@ -213,6 +225,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `renewalCount(value)`, from lite's `/ttl`.
+   *
    * How many times this value has extended the deadline it owns.
    *
    * A derived value owns no deadline and reports `0`, however often the value
@@ -223,6 +237,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `renew(value, additionalTtl, options, ctx)`, from lite's `/ttl`.
+   *
    * Extend the deadline, when the class policy and the construction options
    * allow it.
    *
@@ -259,6 +275,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `revoke(value, reason, ctx)`, from lite's `/revocation`.
+   *
    * Stop this value from being read, permanently.
    *
    * There is no way back. Nothing lifts a revocation: not a policy, not a new
@@ -296,6 +314,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `isRevoked(value)`, from lite's `/revocation`.
+   *
    * Whether this value has been revoked, by any of the four sources: its own
    * `revoke()`, the process-global label and pattern lists, or the registry it
    * was constructed with.
@@ -308,6 +328,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `revocationReason(value)`, from lite's `/revocation`.
+   *
    * Why this value was revoked, or `undefined` when it was not.
    *
    * The reason recorded by whichever source refused first. For a value revoked
@@ -320,6 +342,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
+   * Function form, for a class from `createSensitive()`: `revokedAt(value)`, from lite's `/revocation`.
+   *
    * When this value was revoked, or `undefined` when it was not.
    *
    * For a label or pattern revocation this is when the list was written, not
@@ -376,7 +400,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `mask(value, options, ctx)`.
+   * Function form, for a class from `createSensitive()`: `mask(value, options, ctx)`, from lite's `/mask`.
    *
    * Returns a partially masked rendering of the value, for display.
    *
@@ -413,7 +437,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `hash(value, algorithm, options, ctx)`.
+   * Function form, for a class from `createSensitive()`: `hash(value, algorithm, options, ctx)`, from lite's `/hash`.
    *
    * A one-way digest of the value, as a protected value.
    *
@@ -458,7 +482,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `hmac(value, algorithm, key, options, ctx)`.
+   * Function form, for a class from `createSensitive()`: `hmac(value, algorithm, key, options, ctx)`, from lite's `/hash`.
    *
    * A keyed one-way digest of the value, as a protected value.
    *
@@ -505,7 +529,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `concat(value, other, ctx)`.
+   * Function form, for a class from `createSensitive()`: `concat(value, other, ctx)`, from lite's `/strings`.
    *
    * Concatenate with another string or SensitiveString.
    *
@@ -523,7 +547,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `map(value, fn, ctx)`.
+   * Function form, for a class from `createSensitive()`: `map(value, fn, ctx)`, from lite's `/strings`.
    *
    * Map over the raw value, producing a new SensitiveString.
    * The transformation function receives the raw value.
@@ -538,7 +562,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `reclassify(value, newKlass, newLabel, ctx)`.
+   * Function form, for a class from `createSensitive()`: `reclassify(value, newKlass, newLabel, ctx)`, from lite's `/strings`.
    *
    * Reclassify this value with a different sensitivity class and/or label.
    * Creates a new SensitiveString with the same value but different class/label.
@@ -561,7 +585,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `substring(value, start, end, ctx)`.
+   * Function form, for a class from `createSensitive()`: `substring(value, start, end, ctx)`, from lite's `/strings`.
    *
    * Create a substring, preserving sensitivity class and label.
    *
@@ -575,7 +599,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `slice(value, start, end, ctx)`.
+   * Function form, for a class from `createSensitive()`: `slice(value, start, end, ctx)`, from lite's `/strings`.
    *
    * Extract a section of the value, preserving sensitivity and label.
    *
@@ -588,7 +612,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `trim(value, ctx)`.
+   * Function form, for a class from `createSensitive()`: `trim(value, ctx)`, from lite's `/strings`.
    *
    * Remove whitespace from both ends, preserving sensitivity and label.
    *
@@ -599,7 +623,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `trimStart(value, ctx)`.
+   * Function form, for a class from `createSensitive()`: `trimStart(value, ctx)`, from lite's `/strings`.
    *
    * Remove leading whitespace, preserving sensitivity and label.
    *
@@ -610,7 +634,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `trimEnd(value, ctx)`.
+   * Function form, for a class from `createSensitive()`: `trimEnd(value, ctx)`, from lite's `/strings`.
    *
    * Remove trailing whitespace, preserving sensitivity and label.
    *
@@ -621,7 +645,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `toLowerCase(value, ctx)`.
+   * Function form, for a class from `createSensitive()`: `toLowerCase(value, ctx)`, from lite's `/strings`.
    *
    * Convert the value to lowercase, preserving sensitivity and label.
    *
@@ -632,7 +656,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `toUpperCase(value, ctx)`.
+   * Function form, for a class from `createSensitive()`: `toUpperCase(value, ctx)`, from lite's `/strings`.
    *
    * Convert the value to uppercase, preserving sensitivity and label.
    *
@@ -643,7 +667,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `padStart(value, targetLength, padString, ctx)`.
+   * Function form, for a class from `createSensitive()`: `padStart(value, targetLength, padString, ctx)`, from lite's `/strings`.
    *
    * Pad the start of the value to a target length.
    *
@@ -656,7 +680,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `padEnd(value, targetLength, padString, ctx)`.
+   * Function form, for a class from `createSensitive()`: `padEnd(value, targetLength, padString, ctx)`, from lite's `/strings`.
    *
    * Pad the end of the value to a target length.
    *
@@ -669,7 +693,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `charAt(value, index, ctx)`.
+   * Function form, for a class from `createSensitive()`: `charAt(value, index, ctx)`, from lite's `/strings`.
    *
    * Return the character at an index as a protected value.
    *
@@ -683,7 +707,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `at(value, index, ctx)`.
+   * Function form, for a class from `createSensitive()`: `at(value, index, ctx)`, from lite's `/strings`.
    *
    * Return the character at an index as a protected value.
    *
@@ -695,7 +719,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `startsWith(value, searchString, position, ctx)`.
+   * Function form, for a class from `createSensitive()`: `startsWith(value, searchString, position, ctx)`, from lite's `/strings`.
    *
    * Test whether the value begins with a string.
    *
@@ -711,7 +735,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `endsWith(value, searchString, endPosition, ctx)`.
+   * Function form, for a class from `createSensitive()`: `endsWith(value, searchString, endPosition, ctx)`, from lite's `/strings`.
    *
    * Test whether the value ends with a string.
    *
@@ -724,7 +748,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `includes(value, searchString, position, ctx)`.
+   * Function form, for a class from `createSensitive()`: `includes(value, searchString, position, ctx)`, from lite's `/strings`.
    *
    * Test whether the value contains a string.
    *
@@ -737,7 +761,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `indexOf(value, searchString, position, ctx)`.
+   * Function form, for a class from `createSensitive()`: `indexOf(value, searchString, position, ctx)`, from lite's `/strings`.
    *
    * Find the first index of a string in the value.
    *
@@ -750,7 +774,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `lastIndexOf(value, searchString, position, ctx)`.
+   * Function form, for a class from `createSensitive()`: `lastIndexOf(value, searchString, position, ctx)`, from lite's `/strings`.
    *
    * Find the last index of a string in the value.
    *
@@ -763,7 +787,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `test(value, pattern, ctx)`.
+   * Function form, for a class from `createSensitive()`: `test(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Test whether a regular expression matches the value.
    *
@@ -778,7 +802,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `search(value, pattern, ctx)`.
+   * Function form, for a class from `createSensitive()`: `search(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Find the index of the first regular-expression match.
    *
@@ -792,7 +816,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `match(value, pattern, ctx)`.
+   * Function form, for a class from `createSensitive()`: `match(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Return regular-expression matches as protected values.
    *
@@ -807,7 +831,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `matchGroups(value, pattern, ctx)`.
+   * Function form, for a class from `createSensitive()`: `matchGroups(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Return named regular-expression groups as protected values.
    *
@@ -825,7 +849,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `matchAll(value, pattern, ctx)`.
+   * Function form, for a class from `createSensitive()`: `matchAll(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Return every regular-expression match as an iterator of protected arrays.
    *
@@ -840,7 +864,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `split(value, separator, limit, ctx)`.
+   * Function form, for a class from `createSensitive()`: `split(value, separator, limit, ctx)`, from lite's `/strings`.
    *
    * Split the value into protected parts.
    *
@@ -853,7 +877,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `replace(value, searchValue, replaceValue, ctx)`.
+   * Function form, for a class from `createSensitive()`: `replace(value, searchValue, replaceValue, ctx)`, from lite's `/strings`.
    *
    * Replace the first matching string or the matches selected by a regular expression.
    *
@@ -873,7 +897,7 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
   }
 
   /**
-   * Function form, for a class from `createSensitive()`: `replaceAll(value, searchValue, replaceValue, ctx)`.
+   * Function form, for a class from `createSensitive()`: `replaceAll(value, searchValue, replaceValue, ctx)`, from lite's `/strings`.
    *
    * Replace every matching string or regular-expression match.
    *

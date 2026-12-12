@@ -11,6 +11,8 @@
  * out of a stack development mode captures.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   getPolicy,
@@ -629,5 +631,45 @@ describe('development mode names the caller of a builder, not the builder', () =
 
       expectCaller(firstFrame(devInfo(value)?.lastRevealStack));
     });
+  });
+});
+
+describe("the facade's members name their function", () => {
+  // `SensitiveString`'s source, read for the doc comment above each member.
+  const source = readFileSync(join(__dirname, '../facade.ts'), 'utf8');
+  const docs = new Map<string, string>();
+
+  for (const match of source.matchAll(
+    /\/\*\*\n((?:\s+\*.*\n)+?)\s+\*\/\n {2}(?:get |static )?(\w+)[(<]/g
+  )) {
+    docs.set(match[2]!, match[1]!);
+  }
+
+  const base = new Set(Object.getOwnPropertyNames(Sensitive.prototype));
+  const own = Object.getOwnPropertyNames(SensitiveString.prototype).filter(
+    (name) => name !== 'constructor' && !base.has(name)
+  );
+
+  it('reads a doc comment for every member', () => {
+    expect(own.length).toBeGreaterThan(40);
+    expect(own.filter((name) => !docs.has(name))).toEqual([]);
+  });
+
+  it.each(own)('%s', async (name) => {
+    const doc = docs.get(name) ?? '';
+    const first = /^\s+\* (Function form, [^\n]*(?:\n\s+\* [^\n]*)?\.)\n/.exec(doc)?.[1] ?? '';
+    const named = /`(\w+)\(value[,)][^`]*`, from lite's `(\/[\w-]+)`\.$/.exec(first);
+
+    expect(first, 'the first paragraph names the function form').not.toBe('');
+    expect(named, first).not.toBeNull();
+
+    const [, fn, subpath] = named!;
+    const entry = (await import(`@platform-sec/sensitive-string-lite${subpath}`)) as Record<
+      string,
+      unknown
+    >;
+
+    expect(fn).toBe(name === '__devInfo' ? 'devInfo' : name);
+    expect(typeof entry[fn!]).toBe('function');
   });
 });

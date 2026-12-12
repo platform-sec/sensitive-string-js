@@ -448,6 +448,32 @@ describe('a factory given kinds', () => {
 
       expect(() => value.serialize(inRegion('eu'))).toThrow(/must return its wire fields/);
     });
+
+    it("hands a kind a frozen group of its own guards, whichever kinds the value's guards are", () => {
+      const groups: (readonly unknown[])[] = [];
+      const keeper = (name: string): GuardKind => ({
+        ...geoKind().kind,
+        kind: name,
+        fields: [`${name}Field`],
+        policyFields: [],
+        encode: (guards) => {
+          groups.push(guards);
+          return 'drop';
+        },
+      });
+      const Bound = createSensitive({ kinds: [keeper('geo-fence'), keeper('other')] });
+      const alone = new Bound(CANARY, 'sensitive', 'a', { guards: [fence('eu'), fence('eu')] });
+      const mixed = new Bound(CANARY, 'sensitive', 'm', { guards: [fence('eu'), other()] });
+
+      alone.serialize(inRegion('eu'));
+      mixed.serialize(inRegion('eu'));
+      alone.serialize(inRegion('eu'));
+
+      expect(groups.map((group) => group.length)).toEqual([2, 1, 1, 2]);
+      expect(groups.every((group) => Object.isFrozen(group))).toBe(true);
+      // A fresh array each time, never the value's own list of guards.
+      expect(groups[3]).not.toBe(groups[0]);
+    });
   });
 
   describe('deserialize', () => {

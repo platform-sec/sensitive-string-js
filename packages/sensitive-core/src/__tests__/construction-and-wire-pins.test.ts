@@ -36,6 +36,8 @@ import type {
   SensitiveStringOptions,
   SensitivityClass,
 } from '../index.js';
+import { decodeGuards } from '../../../sensitive-lite/src/guard-kind.js';
+import { resolveBinding } from '../../../sensitive-lite/src/sensitive-string.js';
 
 const CANARY = 'CONSTRUCTION_PIN_CANARY_5c0a';
 const START = new Date('2026-12-10T12:00:00.000Z');
@@ -348,6 +350,46 @@ describe('the wire format', () => {
       }
 
       expect(refusal(new Carrier())).toBe('ExpiredSensitiveValueError');
+    });
+
+    // `decodeGuards()` lists a plain payload's guard fields from its for-in
+    // walk instead of asking `in` for each kind field; these are the payloads
+    // that walk would miss a field on, and one it must not.
+    it('reads a non-enumerable constraint on a plain payload', () => {
+      const own: Record<string, unknown> = { ...wire, restrictions: undefined };
+      delete own['restrictions'];
+      delete own['destinations'];
+      delete own['expiresAt'];
+      Object.defineProperty(own, 'expiresAt', { value: wire.expiresAt, enumerable: false });
+
+      expect(refusal(own)).toBe('ExpiredSensitiveValueError');
+    });
+
+    it('reads a constraint on a payload with no prototype', () => {
+      const { restrictions: _r, destinations: _d, ...rest } = wire;
+      const bare = Object.assign(Object.create(null) as object, rest);
+
+      expect(refusal(bare)).toBe('ExpiredSensitiveValueError');
+    });
+
+    it('reads an enumerable constraint every object inherits, as `in` does', () => {
+      // Through the decoder alone: the constructor would read the polluted
+      // field from its own options object too.
+      const { expiresAt, restrictions: _r, destinations: _d, ...rest } = wire;
+      const { kinds } = resolveBinding(SensitiveString).binding;
+      const prototype = Object.prototype as Record<string, unknown>;
+      let specs: readonly unknown[];
+
+      prototype['expiresAt'] = expiresAt;
+
+      try {
+        specs = decodeGuards(kinds, { ...rest }, undefined, true);
+      } finally {
+        delete prototype['expiresAt'];
+      }
+
+      expect(specs).toHaveLength(1);
+      expect(decodeGuards(kinds, { ...rest }, undefined, true)).toHaveLength(0);
     });
 
     it('refuses an inherited field it does not know', () => {
