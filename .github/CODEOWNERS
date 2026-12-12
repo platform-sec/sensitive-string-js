@@ -1,0 +1,14 @@
+# The files that decide what is built, signed and published, and from where.
+# A change to any of them needs the owner's review once branch protection on
+# main requires review from code owners (RELEASING.md lists that setting). A
+# file not named here is not covered.
+/.github/                  @aabashkin
+/scripts/                  @aabashkin
+/release-allowlist.json    @aabashkin
+/.changeset/config.json    @aabashkin
+/RELEASING.md              @aabashkin
+/package.json              @aabashkin
+/pnpm-lock.yaml            @aabashkin
+/pnpm-workspace.yaml       @aabashkin
+/.npmrc                    @aabashkin
+/.nvmrc                    @aabashkin

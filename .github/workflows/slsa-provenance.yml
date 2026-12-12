@@ -33,7 +33,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -43,7 +43,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
 
@@ -80,7 +80,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # Skip in act (local runner) - artifact upload requires GitHub infrastructure
         if: ${{ !env.ACT }}
         with:
@@ -98,6 +98,9 @@ jobs:
       actions: read      # To read workflow path
       id-token: write    # To sign the provenance
       contents: write    # To upload provenance to release
+    # A full version tag, not a SHA, on purpose. The generator's README says it
+    # must be referenced as @vX.Y.Z for slsa-verifier to verify the ref of the
+    # trusted builder, and that a build referencing anything shorter fails.
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
     with:
       base64-subjects: "${{ needs.build.outputs.hashes }}"
@@ -119,13 +122,13 @@ jobs:
           egress-policy: audit
 
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-packages-slsa
           path: dist-tarballs
 
       - name: Download provenance
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: multiple.intoto.jsonl
           path: provenance
@@ -133,19 +136,27 @@ jobs:
       - name: Install slsa-verifier
         uses: slsa-framework/slsa-verifier/actions/installer@3714a2a4684014deb874a0e737dffa0ee02dd647 # v2.6.0
 
+      # A run on a tag (a release, or a dispatch on a batch release's tag) is
+      # verified against the tag, and a run on a branch against the branch.
       - name: Verify provenance
         env:
-          SOURCE_BRANCH: ${{ github.ref_name }}
+          SOURCE_REF: ${{ github.ref_name }}
+          SOURCE_REF_TYPE: ${{ github.ref_type }}
           SOURCE_REPOSITORY: ${{ github.repository }}
         run: |
           echo "=== Verifying SLSA Provenance ==="
+          if [ "$SOURCE_REF_TYPE" = tag ]; then
+            source_ref=(--source-tag "$SOURCE_REF")
+          else
+            source_ref=(--source-branch "$SOURCE_REF")
+          fi
           cd dist-tarballs
           for tarball in *.tgz; do
             echo "Verifying $tarball..."
             slsa-verifier verify-artifact \
               --provenance-path ../provenance/multiple.intoto.jsonl \
               --source-uri "github.com/$SOURCE_REPOSITORY" \
-              --source-branch "$SOURCE_BRANCH" \
+              "${source_ref[@]}" \
               "$tarball"
             echo "✓ $tarball provenance verified"
           done
@@ -176,24 +187,29 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Attest build artifacts using GitHub's native attestation
+  # A release made with GITHUB_TOKEN, such as the batch release `release.yml`
+  # creates, starts no workflow, so the release jobs also run when this
+  # workflow is dispatched on a `release-*` tag (RELEASING.md).
   attest:
     name: Attest Build Artifacts
     needs: [build, provenance]
     runs-on: ubuntu-latest
-    if: github.event_name == 'release'
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/release-'))
     permissions:
       id-token: write    # Required for attestation
       contents: read
       attestations: write
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-packages-slsa
           path: dist-tarballs
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v1.4.4
         with:
           subject-path: 'dist-tarballs/*.tgz'
 
@@ -208,36 +224,40 @@ jobs:
             echo ""
             echo "**Attestations can be verified with:**"
             echo '```bash'
-            printf 'gh attestation verify <artifact> --repo %s\n' "$REPOSITORY"
+            printf 'gh attestation verify <artifact> --repo %s --signer-workflow %s/.github/workflows/slsa-provenance.yml\n' "$REPOSITORY" "$REPOSITORY"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Upload provenance and artifacts to release
+  # Attach the rebuild to the release, beside the signed tarballs and never in
+  # their place. The batch release already carries `<package>.tgz`, the exact
+  # bytes `release.yml` signed and published; a rebuild is other bytes, so it
+  # goes up as `slsa-rebuild-<package>.tgz`, with its own checksum files, and
+  # without --clobber, so a name that is taken fails the upload instead of
+  # replacing an asset. The generator attaches multiple.intoto.jsonl itself.
   release-upload:
     name: Upload to Release
     needs: [build, provenance, verify]
     runs-on: ubuntu-latest
-    if: github.event_name == 'release'
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/release-'))
     permissions:
       contents: write
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-packages-slsa
           path: dist-tarballs
 
-      - name: Download provenance
-        uses: actions/download-artifact@v4
-        with:
-          name: multiple.intoto.jsonl
-          path: provenance
-
-      - name: Generate checksums
+      - name: Name the rebuilt tarballs and record checksums
         run: |
           cd dist-tarballs
-          sha256sum -- *.tgz > SHA256SUMS.txt
-          sha512sum -- *.tgz > SHA512SUMS.txt
+          for tarball in *.tgz; do
+            mv -- "$tarball" "slsa-rebuild-$tarball"
+          done
+          sha256sum -- slsa-rebuild-*.tgz > slsa-rebuild-SHA256SUMS.txt
+          sha512sum -- slsa-rebuild-*.tgz > slsa-rebuild-SHA512SUMS.txt
 
       - name: Upload to release
         env:
@@ -245,21 +265,19 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          # Upload tarballs, provenance, and checksums to the release
           gh release upload "$RELEASE_TAG" \
-            dist-tarballs/*.tgz \
-            dist-tarballs/SHA256SUMS.txt \
-            dist-tarballs/SHA512SUMS.txt \
-            provenance/multiple.intoto.jsonl \
-            --clobber \
+            dist-tarballs/slsa-rebuild-*.tgz \
+            dist-tarballs/slsa-rebuild-SHA256SUMS.txt \
+            dist-tarballs/slsa-rebuild-SHA512SUMS.txt \
             --repo "$REPOSITORY"
 
           {
             echo "## Release Assets Uploaded"
             echo ""
             echo "The following files have been attached to the release:"
-            echo "- npm package tarballs (*.tgz)"
-            echo "- SHA256SUMS.txt"
-            echo "- SHA512SUMS.txt"
-            echo "- SLSA provenance (multiple.intoto.jsonl)"
+            echo "- rebuilt npm package tarballs (slsa-rebuild-*.tgz)"
+            echo "- slsa-rebuild-SHA256SUMS.txt"
+            echo "- slsa-rebuild-SHA512SUMS.txt"
+            echo ""
+            echo "The generator attached the SLSA provenance (multiple.intoto.jsonl)."
           } >> "$GITHUB_STEP_SUMMARY"

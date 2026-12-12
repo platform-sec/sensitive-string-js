@@ -132,8 +132,11 @@ The CI workflow includes these jobs:
 6. **Security Audit** - Vulnerability scanning and dependency verification
 
 Three jobs are informational and set `continue-on-error: true`. Each of them
-tests this repository against something it does not control, so a release or an
-image moving upstream reports rather than blocks:
+tests this repository against something it does not control, so a failure there
+reports rather than blocks. The server images are pinned by version and digest
+and the `sops` binary by version and checksum, so those move through a commit;
+the HTTP clients are the one thing taken at `latest`. None of the three restores
+or saves the pnpm cache:
 
 7. **Vault compatibility** - the `sensitive-vault` live suite against Vault and
    OpenBao containers, because a fork diverges and a compatibility claim made

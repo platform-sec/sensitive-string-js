@@ -4,6 +4,7 @@
  *
  *   node scripts/publish-release-bundle.mjs --bundle signed-release-bundle
  *   node scripts/publish-release-bundle.mjs --bundle release-bundle --dry-run
+ *   node scripts/publish-release-bundle.mjs --bundle signed-release-bundle --list-first-publications
  *
  * This replaces `changeset publish --from-pack-dir`, which hands each tarball
  * to `pnpm publish <tarball>`. pnpm 9.0.0 ignores that argument and packs the
@@ -25,6 +26,13 @@
  * A real run also creates the annotated `<name>@<version>` tag for every
  * entry, `tag-only` ones included, which the workflow then pushes.
  *
+ * The plan is not signed, only the tarballs are, and the workflow verifies the
+ * signature of every `packages/*.tgz` in the bundle. So an entry is published
+ * only from `packages/<file>`, where `<file>` is the name
+ * `pack-release-plan.mjs` gives that name and version, and never through a
+ * symbolic link: a plan that pointed anywhere else would upload a file no
+ * signature covered.
+ *
  * Authentication is chosen per package, by whether npm has the name at all:
  *
  * - A package npm already has publishes through trusted publishing, with no
@@ -40,10 +48,16 @@
  *   with NPM_FIRST_PUBLISH_TOKEN, handed to that one npm process and to no
  *   other. Its trusted publisher is configured afterwards, and from its next
  *   version on it takes the first path.
+ *
+ * `--list-first-publications` prints the name of every `publish` entry npm has
+ * never seen, one per line, and publishes nothing. The workflow sets
+ * NPM_FIRST_PUBLISH_TOKEN for the publish step only when it prints one.
+ *
+ * Node builtins only: the publish job installs no dependency.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -58,7 +72,7 @@ const placeholderToken = 'XXXXX-XXXXX-XXXXX-XXXXX';
 const npmCredentialVariable = /^npm_config_.*(auth|token|password)/i;
 
 function parseArguments(argv) {
-  const options = { bundle: null, dryRun: false };
+  const options = { bundle: null, dryRun: false, listFirstPublications: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--') continue;
@@ -67,12 +81,53 @@ function parseArguments(argv) {
       index += 1;
     } else if (argument === '--dry-run') {
       options.dryRun = true;
+    } else if (argument === '--list-first-publications') {
+      options.listFirstPublications = true;
     } else {
       throw new Error(`Unknown argument: ${argument}`);
     }
   }
   if (options.bundle === null) throw new Error('--bundle is required');
+  if (options.dryRun && options.listFirstPublications) {
+    throw new Error('--dry-run and --list-first-publications are separate runs');
+  }
   return options;
+}
+
+/** The file `pack-release-plan.mjs` writes for a name and version. */
+function tarballFilename(name, version) {
+  return `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`;
+}
+
+/**
+ * The tarball an entry may publish: `packages/<file>` in the bundle and
+ * nothing else, as a regular file. Returns the absolute path, or a problem.
+ */
+async function signedTarballPath(bundle, entry) {
+  const key = `${entry.name}@${entry.version}`;
+  if (typeof entry.name !== 'string' || typeof entry.version !== 'string') {
+    return { problem: `${key}: the plan entry has no string name and version` };
+  }
+  const filename = tarballFilename(entry.name, entry.version);
+  const expected = `packages/${filename}`;
+  if (/[/\\]/.test(filename) || filename.startsWith('.') || entry.tarball?.path !== expected) {
+    return {
+      problem:
+        `${key}: the plan names tarball ${JSON.stringify(entry.tarball?.path)}, ` +
+        `but only ${expected}, which the workflow verified, may be published`,
+    };
+  }
+  const tarball = path.join(bundle, 'packages', filename);
+  let stats;
+  try {
+    stats = await lstat(tarball);
+  } catch {
+    return { problem: `${key}: ${expected} is not in the bundle` };
+  }
+  if (!stats.isFile()) {
+    return { problem: `${key}: ${expected} is not a regular file` };
+  }
+  return { tarball };
 }
 
 async function sha512(filename) {
@@ -142,9 +197,18 @@ async function npmPublish(tarball, entry, { dryRun, firstPublication }) {
   return JSON.parse(stdout);
 }
 
+/** git's environment: everything but the first-publication token, which is npm's alone. */
+function gitEnvironment() {
+  const env = { ...process.env };
+  delete env['NPM_FIRST_PUBLISH_TOKEN'];
+  return env;
+}
+
 async function tagExists(tag) {
   try {
-    await run('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`]);
+    await run('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`], {
+      env: gitEnvironment(),
+    });
     return true;
   } catch {
     return false;
@@ -157,14 +221,41 @@ async function main() {
   const planDocument = JSON.parse(await readFile(path.join(bundle, 'publish-plan.json'), 'utf8'));
   const problems = [];
 
+  if (options.listFirstPublications) {
+    for (const entry of planDocument.plan.flat()) {
+      if (entry.kind === 'publish' && !(await packageExists(entry.name))) {
+        console.log(entry.name);
+      }
+    }
+    return;
+  }
+
+  // Every path, and the token a real run needs, is checked before anything is
+  // uploaded, so a plan with one entry that cannot go up publishes nothing
+  // rather than the entries before it.
+  const tarballs = new Map();
+  for (const entry of planDocument.plan.flat()) {
+    if (entry.kind !== 'publish') continue;
+    const { tarball, problem } = await signedTarballPath(bundle, entry);
+    if (problem === undefined) tarballs.set(entry, tarball);
+    else problems.push(problem);
+    if (!options.dryRun && firstPublishToken === '' && !(await packageExists(entry.name))) {
+      problems.push(
+        `${entry.name}@${entry.version}: ${entry.name} is not on npm, so no trusted publisher ` +
+          'can exist for it, and NPM_FIRST_PUBLISH_TOKEN is not set'
+      );
+    }
+  }
+
   // Chunks are in dependency order, so a chunk starts only once the one
   // before it is on the registry.
   for (const chunk of planDocument.plan) {
+    if (problems.length > 0) break;
     for (const entry of chunk) {
       const key = `${entry.name}@${entry.version}`;
 
       if (entry.kind === 'publish') {
-        const tarball = path.resolve(bundle, entry.tarball.path);
+        const tarball = tarballs.get(entry);
         const expected = await sha512(tarball);
         const firstPublication = !(await packageExists(entry.name));
         const route = firstPublication
@@ -230,11 +321,9 @@ async function main() {
       }
 
       if (!options.dryRun && !(await tagExists(key))) {
-        await run('git', ['tag', '-a', key, '-m', key]);
+        await run('git', ['tag', '-a', key, '-m', key], { env: gitEnvironment() });
       }
     }
-
-    if (problems.length > 0) break;
   }
 
   if (problems.length > 0) {

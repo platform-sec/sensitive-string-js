@@ -264,7 +264,9 @@ Generated `dist/`, coverage, CodeQL, and scratch artifacts must not be committed
 
 ## Build, Test, and Development Commands
 
-Use pnpm 9; the preinstall hook rejects other package managers.
+Use pnpm 9. `packageManager` in the root `package.json` pins `pnpm@9.0.0`, and with corepack
+enabled (`corepack enable`) the `pnpm` command runs that version. Nothing rejects `npm install`, so
+do not run it here.
 
 - `pnpm install --frozen-lockfile` installs the exact dependency graph.
 - `pnpm build` compiles every workspace package to its `dist/` directory.

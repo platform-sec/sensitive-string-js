@@ -21,6 +21,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,11 +93,17 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function bundle(names: string[]): string {
+// The name `pack-release-plan.mjs` gives a tarball, the only one the script publishes.
+function tarballPath(name: string): string {
+  return `packages/${name.replace(/^@/, '').replace('/', '-')}-1.0.0.tgz`;
+}
+
+function bundle(names: string[], paths: Record<string, string> = {}): string {
   const root = path.join(dir, 'bundle');
   mkdirSync(path.join(root, 'packages'), { recursive: true });
-  const chunk = names.map((name, index) => {
-    const tarball = `packages/${index}.tgz`;
+  const chunk = names.map((name) => {
+    const tarball = paths[name] ?? tarballPath(name);
+    mkdirSync(path.dirname(path.join(root, tarball)), { recursive: true });
     writeFileSync(path.join(root, tarball), `not a tarball: ${name}`);
     return {
       kind: 'publish',
@@ -113,11 +120,17 @@ function bundle(names: string[]): string {
 
 function publish(
   root: string,
-  options: { dryRun?: boolean; statuses: Record<string, number>; env?: Record<string, string> }
+  options: {
+    dryRun?: boolean;
+    listFirstPublications?: boolean;
+    statuses: Record<string, number>;
+    env?: Record<string, string>;
+  }
 ) {
   const log = path.join(dir, 'npm-calls.jsonl');
   const args = ['--import', path.join(dir, 'fetch.mjs'), SCRIPT, '--bundle', root];
   if (options.dryRun) args.push('--dry-run');
+  if (options.listFirstPublications) args.push('--list-first-publications');
   // The stub directory comes first, ahead of the directory of the node binary,
   // which can hold a real npm. The working directory is not a git repository,
   // so the script's tagging could not touch one.
@@ -141,7 +154,12 @@ function publish(
         .split('\n')
         .map((line) => JSON.parse(line) as NpmCall)
     : [];
-  return { status: result.status, output: `${result.stdout}${result.stderr}`, calls };
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    output: `${result.stdout}${result.stderr}`,
+    calls,
+  };
 }
 
 const everyToken = {
@@ -215,6 +233,98 @@ describe('publish-release-bundle token routing', () => {
     const run = publish(bundle([EXISTING]), { statuses: { [EXISTING]: 503 }, env: everyToken });
 
     expect(run.calls).toHaveLength(0);
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain('answered 503');
+  });
+});
+
+describe('publish-release-bundle first-publication token', () => {
+  it('publishes nothing when a later entry needs the token and it is not set', () => {
+    const run = publish(bundle([EXISTING, UNSEEN]), { statuses: { [EXISTING]: 200 } });
+
+    expect(run.calls).toHaveLength(0);
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain(`${UNSEEN}@1.0.0: ${UNSEEN} is not on npm`);
+  });
+});
+
+describe('publish-release-bundle tarball paths', () => {
+  // The workflow verifies the signature of every packages/*.tgz in the bundle,
+  // and the plan itself is unsigned, so a path anywhere else is a file no
+  // signature covered.
+  for (const [what, tarball] of [
+    ['outside packages/', 'other/platform-sec-existing-package-1.0.0.tgz'],
+    ['in a subdirectory of packages/', 'packages/x/platform-sec-existing-package-1.0.0.tgz'],
+    ['through ..', 'packages/../platform-sec-existing-package-1.0.0.tgz'],
+    ['under another name', 'packages/platform-sec-unseen-package-1.0.0.tgz'],
+  ] as const) {
+    it(`refuses a tarball ${what}, before npm runs`, () => {
+      const run = publish(bundle([EXISTING], { [EXISTING]: tarball }), {
+        statuses: { [EXISTING]: 200 },
+        env: everyToken,
+      });
+
+      expect(run.calls).toHaveLength(0);
+      expect(run.status).not.toBe(0);
+      expect(run.output).toContain(`only ${tarballPath(EXISTING)}, which the workflow verified`);
+    });
+  }
+
+  it('refuses a symbolic link in place of the tarball', () => {
+    const root = bundle([EXISTING]);
+    const target = path.join(root, tarballPath(EXISTING));
+    writeFileSync(path.join(dir, 'elsewhere.tgz'), 'not a signed tarball');
+    rmSync(target);
+    symlinkSync(path.join(dir, 'elsewhere.tgz'), target);
+
+    const run = publish(root, { dryRun: true, statuses: { [EXISTING]: 200 } });
+
+    expect(run.calls).toHaveLength(0);
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain('is not a regular file');
+  });
+
+  it('publishes nothing when any entry is out of place, the ones before it included', () => {
+    const run = publish(
+      bundle([EXISTING, UNSEEN], { [UNSEEN]: 'other/platform-sec-unseen-package-1.0.0.tgz' }),
+      { statuses: { [EXISTING]: 200 }, env: everyToken }
+    );
+
+    expect(run.calls).toHaveLength(0);
+    expect(run.status).not.toBe(0);
+  });
+});
+
+describe('publish-release-bundle --list-first-publications', () => {
+  it('prints only the names npm has never seen, and runs no npm', () => {
+    const run = publish(bundle([EXISTING, UNSEEN]), {
+      listFirstPublications: true,
+      statuses: { [EXISTING]: 200 },
+      env: everyToken,
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.calls).toHaveLength(0);
+    expect(run.stdout.trim().split('\n')).toEqual([UNSEEN]);
+    for (const canary of CANARIES) expect(run.output).not.toContain(canary);
+  });
+
+  it('prints nothing when every name is on npm', () => {
+    const run = publish(bundle([EXISTING]), {
+      listFirstPublications: true,
+      statuses: { [EXISTING]: 200 },
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe('');
+  });
+
+  it('fails closed when the registry cannot say whether a name exists', () => {
+    const run = publish(bundle([EXISTING]), {
+      listFirstPublications: true,
+      statuses: { [EXISTING]: 503 },
+    });
+
     expect(run.status).not.toBe(0);
     expect(run.output).toContain('answered 503');
   });

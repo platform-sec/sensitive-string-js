@@ -13,16 +13,16 @@ permissions:
   contents: read
 
 jobs:
+  # Runs on every push and installs the workspace, so it holds read access
+  # only. Attesting and attaching to a release is `release-sbom`, below.
   generate-sbom:
     name: Generate Software Bill of Materials
     runs-on: ubuntu-latest
     permissions:
-      attestations: write
-      contents: write
-      id-token: write
+      contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -32,7 +32,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
 
@@ -137,7 +137,7 @@ jobs:
           sha512sum -- sbom-*.json sbom-*.xml >> sbom-checksums.txt
 
       - name: Upload SBOM artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # Skip in act (local runner) - artifact upload requires GitHub infrastructure
         if: ${{ !env.ACT }}
         with:
@@ -149,25 +149,49 @@ jobs:
             dependency-tree.txt
           retention-days: 90
 
+  # For a release, the steps that need the OIDC token, attestations and write
+  # access, with no install and no checkout: they work on the SBOM artifact
+  # the job above uploaded. A release made with GITHUB_TOKEN, such as the
+  # batch release `release.yml` creates, starts no workflow, so this also runs
+  # when the workflow is dispatched on a `release-*` tag, which is how
+  # RELEASING.md has a batch release get its SBOMs.
+  release-sbom:
+    name: Attest and attach SBOM to the release
+    needs: generate-sbom
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/release-'))
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - name: Download SBOM
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom-${{ github.sha }}
+
       - name: Attest SBOM for releases
-        if: github.event_name == 'release'
-        uses: actions/attest-sbom@v1
+        uses: actions/attest-sbom@5026d3663739160db546203eeaffa6aa1c51a4d6 # v1.4.1
         with:
           subject-path: 'sbom-*.json'
           sbom-path: 'sbom-full.json'
 
+      # Every name here starts with `sbom-`, so this can replace an SBOM from an
+      # earlier attempt and never one of the release's signed tarballs.
       - name: Upload to release
-        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          # Attach SBOMs to the release
           gh release upload "$RELEASE_TAG" \
             sbom-*.json \
             sbom-*.xml \
             sbom-checksums.txt \
-            --clobber
+            --clobber \
+            --repo "$REPOSITORY"
 
   verify-sbom:
     name: Verify SBOM Quality
@@ -177,7 +201,7 @@ jobs:
       contents: read
     steps:
       - name: Download SBOM
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         # Skip in act (local runner) - artifacts not available
         if: ${{ !env.ACT }}
         with:

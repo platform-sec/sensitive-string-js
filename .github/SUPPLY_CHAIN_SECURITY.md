@@ -122,8 +122,10 @@ pnpm audit --fix
 - `*.pem` - Signing certificates
 
 The release workflow signs the tarballs produced from its validated publish plan, downloads that
-same signed bundle in the publish job, verifies it again, and passes those tarball paths directly to
-npm. The CI sign job is an additional snapshot of all packages; it is not a release source of truth.
+same signed bundle in the publish job, verifies it again against `release.yml` on `main`, and passes
+those tarball paths directly to npm. The publish script uploads only `packages/<file>` under the
+name the pack step gives each package, so nothing outside the verified set can be published. The CI
+sign job is an additional snapshot of all packages; it is not a release source of truth.
 
 **Verifying signatures locally**:
 ```bash
@@ -140,10 +142,13 @@ cosign verify-blob \
   --signature package.tgz.sig \
   --certificate package.tgz.pem \
   --certificate-identity-regexp \
-    '^https://github\.com/OWNER/REPO/\.github/workflows/release\.yml@refs/(heads|tags)/.+$' \
+    '^https://github\.com/OWNER/REPO/\.github/workflows/release\.yml@refs/heads/main$' \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   package.tgz
 ```
+
+The pattern is anchored at both ends and names `main`. A dry run from another branch signs its
+tarballs too, as that branch, and this check refuses them.
 
 **Security properties**:
 - ✅ Tamper-evident: Any modification invalidates the signature
@@ -154,7 +159,8 @@ cosign verify-blob \
 ### 5. SLSA Provenance (Level 3)
 
 **Workflow**: [`workflows/slsa-provenance.yml`](workflows/slsa-provenance.yml)
-**Trigger**: Push to `main`, legacy `v*` tags, releases, or manual dispatch
+**Trigger**: Push to `main`, legacy `v*` tags, releases, or manual dispatch; for a batch release,
+a dispatch on its `release-<run-id>` tag (below)
 **Purpose**: Generate SLSA Level 3 provenance attestations for independently rebuilt artifacts
 
 **SLSA Level 3 guarantees**:
@@ -169,7 +175,9 @@ cosign verify-blob \
 
 This workflow rebuilds packages from the same source ref. Its provenance covers that rebuild, not
 the byte-for-byte tarballs selected and published by `release.yml`; Cosign signatures and
-`SHA256SUMS` are the authority for those exact release bytes.
+`SHA256SUMS` are the authority for those exact release bytes. When it runs for a release it attaches
+the rebuild as `slsa-rebuild-<package>.tgz`, never under a signed tarball's name, and without
+`--clobber`.
 
 **Verifying provenance locally**:
 ```bash
@@ -226,15 +234,30 @@ The release workflow does not calculate versions. It checks npm for committed ve
 been published, validates their manifests and changelogs, packs them in dependency order, and
 publishes the exact signed tarballs. Each package gets a standard `name@version` git tag. One batch
 GitHub release named `release-<run-id>` carries the tarballs, signatures, certificates, and checksum
-file and triggers the release-level SBOM and SLSA workflows once.
+file.
+
+That release is created with `GITHUB_TOKEN`, so it starts no workflow, and the release-level SBOM
+and SLSA workflows do not run for it on their own. They run when dispatched on its tag
+(`gh workflow run sbom.yml --ref release-<run-id>`, and the same for `slsa-provenance.yml`), which
+RELEASING.md has as the step after a real release.
+
+The publish job, the one that holds the npm OIDC identity, installs no dependencies and runs no
+pnpm: its scripts import only Node builtins, every action is pinned by SHA, and Harden-Runner blocks
+egress to any host it does not list. No release job restores the pnpm cache. The release check that
+needs dependencies runs in a job with no OIDC token and no write permission.
 
 See [`../RELEASING.md`](../RELEASING.md) for contributor, review, dry-run, and publication steps.
 
 ### 7. SBOM Generation
 
 **Workflow**: [`workflows/sbom.yml`](workflows/sbom.yml)
-**Trigger**: Push to main, releases, manual dispatch
+**Trigger**: Push to main, releases, manual dispatch; for a batch release, a dispatch on its
+`release-<run-id>` tag
 **Purpose**: Generate Software Bill of Materials for transparency and compliance
+
+The job that installs the workspace and generates the SBOMs holds read access only. Attesting them
+and attaching them to a release is a separate job, which runs only for a release and installs
+nothing.
 
 **Generated artifacts**:
 - 📄 **CycloneDX SBOM** (JSON + XML) - Industry standard format
@@ -258,7 +281,8 @@ See [`../RELEASING.md`](../RELEASING.md) for contributor, review, dry-run, and p
 # Download from latest workflow run
 gh run download --name sbom-<commit-sha>
 
-# SBOMs are also attached to the publication batch release
+# SBOMs are attached to the publication batch release once sbom.yml has been
+# dispatched on its tag
 gh release download release-<run-id> --pattern 'sbom-*'
 ```
 
@@ -426,12 +450,17 @@ gh api /repos/:owner/:repo/dependabot/alerts
 ### Required Secrets
 
 - `CODECOV_TOKEN` - For coverage reporting (optional)
-- `NPM_TOKEN` - Only for the first version of a package npm has never seen; store it in the
-  protected `npm-publish` environment. Every later version is published through npm trusted
-  publishing, which exchanges the job's OIDC identity for a short-lived credential, and runs with
-  no token at all, so a missing trusted publisher fails rather than falling back. A package set to
-  disallow tokens cannot be published with this one. See
-  [RELEASING.md](../RELEASING.md#trusted-publishing).
+- `NPM_TOKEN` - Only for the first version of a package npm has never seen; store it as an
+  environment secret of the protected `npm-publish` environment, never as a repository or
+  organization secret. The publish step has it in its environment only when the plan contains a
+  name npm has never seen, and hands it to the one npm process that publishes that name. Every
+  later version is published through npm trusted publishing, which exchanges the job's OIDC
+  identity for a short-lived credential, and runs with no token at all, so a missing trusted
+  publisher fails rather than falling back. A package set to disallow tokens cannot be published
+  with this one. Use a granular token scoped to `@platform-sec` with a short expiry. See
+  [RELEASING.md](../RELEASING.md#trusted-publishing), and
+  [the repository settings](../RELEASING.md#repository-settings-this-depends-on) the release
+  depends on.
 
 Cosign, SLSA, GitHub attestations, and npm publication of an existing package use short-lived
 GitHub OIDC identities rather than stored tokens or committed signing keys.
@@ -511,7 +540,7 @@ for pkg in *.tgz; do
     --signature "${pkg}.sig" \
     --certificate "${pkg}.pem" \
     --certificate-identity-regexp \
-      '^https://github\.com/OWNER/REPO/\.github/workflows/release\.yml@refs/(heads|tags)/.+$' \
+      '^https://github\.com/OWNER/REPO/\.github/workflows/release\.yml@refs/heads/main$' \
     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
     "$pkg"
 done
@@ -519,9 +548,10 @@ done
 
 ### Verify SLSA Provenance for the Rebuild
 
-The SLSA workflow produces and verifies its own rebuild from the batch release's source ref. Download
-both artifacts from that workflow run so the provenance subjects and tarballs are from the same
-build. This complements, but does not replace, Cosign verification of the published bytes.
+The SLSA workflow, dispatched on the batch release's tag, produces and verifies its own rebuild from
+that ref. Download both artifacts from that workflow run so the provenance subjects and tarballs are
+from the same build. This complements, but does not replace, Cosign verification of the published
+bytes.
 
 ```bash
 # Download matching artifacts from the SLSA workflow run
@@ -540,11 +570,21 @@ done
 
 ### Verify GitHub Attestations
 
-GitHub-native attestations are generated for the SLSA workflow's release-event rebuild.
+GitHub-native attestations are generated for the SLSA workflow's rebuild when it runs for a release,
+and for the SBOMs when `sbom.yml` does. Name the workflow that must have signed, so an attestation
+some other workflow in the repository made does not pass.
 
 ```bash
-# Verify using GitHub's attestation verification
-gh attestation verify package.tgz --repo OWNER/REPO
+# The rebuilt tarball, attached as slsa-rebuild-<package>.tgz
+gh attestation verify slsa-rebuild-package.tgz \
+  --repo OWNER/REPO \
+  --signer-workflow OWNER/REPO/.github/workflows/slsa-provenance.yml
+
+# An SBOM
+gh attestation verify sbom-full.json \
+  --repo OWNER/REPO \
+  --signer-workflow OWNER/REPO/.github/workflows/sbom.yml \
+  --predicate-type https://cyclonedx.org/bom
 ```
 
 ### Verify Checksums

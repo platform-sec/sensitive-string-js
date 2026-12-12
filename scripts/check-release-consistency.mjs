@@ -62,6 +62,11 @@ function parseArguments(argv) {
   return options;
 }
 
+/** The file `pack-release-plan.mjs` writes for a name and version. */
+function tarballFilename(name, version) {
+  return `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`;
+}
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -269,8 +274,18 @@ async function checkPublishPlan(
       continue;
     }
 
+    // Exactly where the pack script puts it. The plan is unsigned, and the
+    // release workflow verifies the signature of every packages/*.tgz, so a
+    // path anywhere else would name a file no signature covers.
     const planDir = path.dirname(absolutePlan);
-    const tarballPath = path.resolve(planDir, entry.tarball.path ?? '');
+    const expectedTarball = `packages/${tarballFilename(entry.name, entry.version)}`;
+    if (entry.tarball.path !== expectedTarball) {
+      problems.push(
+        `${key} tarball path is ${JSON.stringify(entry.tarball.path)}, not ${expectedTarball}`
+      );
+      continue;
+    }
+    const tarballPath = path.resolve(planDir, expectedTarball);
     const relativeTarball = path.relative(planDir, tarballPath);
     if (relativeTarball.startsWith('..') || path.isAbsolute(relativeTarball)) {
       problems.push(`${key} tarball path escapes the pack directory`);

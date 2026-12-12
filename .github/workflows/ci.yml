@@ -35,7 +35,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -44,10 +44,20 @@ jobs:
         with:
           fail-on-error: true
 
+      # A fixed release with its checksum, as sbom.yml installs CycloneDX. The
+      # digest is the one GitHub's release API reports for this asset; the
+      # project publishes no checksum file.
       - name: Install zizmor
+        env:
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+          ZIZMOR_VERSION: 1.33.1
         run: |
+          curl --fail --location --silent --show-error \
+            --output "$RUNNER_TEMP/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum --check
           mkdir -p "$HOME/.local/bin"
-          curl -LsSf https://github.com/woodruffw/zizmor/releases/latest/download/zizmor-x86_64-unknown-linux-gnu.tar.gz | tar xz -C "$HOME/.local/bin"
+          tar xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$HOME/.local/bin" zizmor
           chmod +x "$HOME/.local/bin/zizmor"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -55,7 +65,7 @@ jobs:
         run: zizmor --format sarif . > zizmor-results.sarif
 
       - name: Upload zizmor SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
         # Skip in act (local runner) - SARIF upload requires GitHub infrastructure
         if: ${{ always() && !env.ACT }}
         continue-on-error: true
@@ -76,7 +86,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -86,7 +96,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
@@ -124,7 +134,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -134,7 +144,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
@@ -154,7 +164,7 @@ jobs:
         run: pnpm release:check
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         continue-on-error: true
         with:
           name: dist
@@ -177,7 +187,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -187,7 +197,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Pinned on push and pull request (22 from .nvmrc, 24 from NODE_24),
           # the newest of each line on the nightly run.
@@ -217,18 +227,22 @@ jobs:
       contents: read
     # A fork diverges, and a compatibility claim made once is a claim that
     # rots. The unit suite proves the package reads what it believes the server
-    # sends; this job proves that is what the server sends. Informational: a
-    # container image moving is not a reason to block a merge, and the table it
-    # feeds records versions rather than gating on them.
+    # sends; this job proves that is what the server sends. Informational: the
+    # table it feeds records versions rather than gating on them.
+    #
+    # The images are pinned by version and digest, so a new server release
+    # reaches this job through a commit that moves the pin. The job runs no
+    # setup-node cache: it runs a third-party server image beside the install,
+    # so it must not be able to write the store the other jobs restore.
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         include:
           - flavor: vault
-            image: hashicorp/vault:latest
+            image: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
           - flavor: openbao
-            image: openbao/openbao:latest
+            image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
@@ -237,7 +251,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -247,12 +261,11 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
           node-version-file: .nvmrc
-          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -304,8 +317,8 @@ jobs:
     # already earned itself twice: the Kubernetes annotation turned out to hold
     # plaintext rather than base64, and the sops absence check was matching on
     # wording the stand-in binary invented. Informational for the same reason
-    # `vault-compat` is: an image or a release moving is not a reason to block a
-    # merge.
+    # `vault-compat` is, and pinned and cache-less for the same reasons: the
+    # images by version and digest, the sops binary by version and checksum.
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -319,7 +332,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -329,12 +342,11 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
           node-version-file: .nvmrc
-          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -354,7 +366,8 @@ jobs:
             -e K3S_KUBECONFIG_OUTPUT=/output/kubeconfig.yaml \
             -e K3S_KUBECONFIG_MODE=666 \
             -v "$RUNNER_TEMP/k3s:/output" \
-            rancher/k3s:latest server --disable traefik --disable metrics-server --disable servicelb
+            rancher/k3s:v1.34.1-k3s1@sha256:5e0707cfd1239b358ef73f3254bc3eadc027dd30cd5ec6ca41e29e47652a1b8c \
+            server --disable traefik --disable metrics-server --disable servicelb
 
           for _ in $(seq 1 90); do
             if docker exec k3s kubectl get nodes 2>/dev/null | grep -q Ready; then
@@ -418,13 +431,17 @@ jobs:
         if: always() && matrix.provider == 'k8s'
         run: docker rm -f k3s || true
 
+      # The checksum is the release's own, from sops-v3.13.3.checksums.txt.
       - name: Install the sops binary
         if: matrix.provider == 'sops'
+        env:
+          SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+          SOPS_VERSION: 3.13.3
         run: |
-          version=$(curl -sfL https://api.github.com/repos/getsops/sops/releases/latest \
-            | grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
-          curl -sfL -o "$RUNNER_TEMP/sops" \
-            "https://github.com/getsops/sops/releases/download/${version}/sops-${version}.linux.amd64"
+          curl --fail --location --silent --show-error \
+            --output "$RUNNER_TEMP/sops" \
+            "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.amd64"
+          echo "${SOPS_SHA256}  $RUNNER_TEMP/sops" | sha256sum --check
           chmod +x "$RUNNER_TEMP/sops"
           "$RUNNER_TEMP/sops" --version --disable-version-check
 
@@ -441,7 +458,7 @@ jobs:
         if: matrix.provider == 'aws'
         run: |
           docker run -d --name localstack -p 4566:4566 -e SERVICES=secretsmanager \
-            localstack/localstack:3.8
+            localstack/localstack:3.8@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
 
           for _ in $(seq 1 60); do
             if curl -sf http://127.0.0.1:4566/_localstack/health | grep -q secretsmanager; then
@@ -476,8 +493,9 @@ jobs:
     # The lockfile pins the versions the measurements were taken on. This job
     # runs the same suites against whatever a user installing today would get,
     # so a client release that changes a measured row is visible here rather
-    # than in a bug report. Informational for the same reason `vault-compat`
-    # is: an upstream release moving is not a reason to block a merge.
+    # than in a bug report. Informational: an upstream release moving is not a
+    # reason to block a merge. No setup-node cache, for the reason
+    # `vault-compat` gives: the `@latest` adds below are code no lockfile pins.
     continue-on-error: true
     steps:
       - name: Harden Runner
@@ -487,7 +505,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -497,12 +515,11 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
           node-version-file: .nvmrc
-          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -560,7 +577,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -570,7 +587,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
@@ -607,7 +624,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -617,15 +634,18 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
           node-version-file: .nvmrc
           cache: 'pnpm'
 
+      # This job holds security-events: write and builds nothing: the audit,
+      # the lockfile check and `pnpm list` read the lockfile and node_modules,
+      # so no dependency's install script needs to run.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Run pnpm audit
         run: |
@@ -679,7 +699,7 @@ jobs:
           echo "✓ Package name check complete"
 
       - name: Upload audit results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         continue-on-error: true
         with:
@@ -707,7 +727,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -717,7 +737,7 @@ jobs:
           version: 9.0.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # The .nvmrc pin, except on the nightly run, which takes the newest 22.
           node-version: ${{ github.event_name == 'schedule' && '22' || '' }}
@@ -750,7 +770,7 @@ jobs:
           echo "hashes=$(sha256sum -- *.tgz | base64 -w0)" >> "$GITHUB_OUTPUT"
 
       - name: Upload package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: npm-packages-${{ github.sha }}
           path: dist-tarballs/*.tgz
@@ -774,7 +794,7 @@ jobs:
           egress-policy: audit
 
       - name: Download package artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-packages-${{ github.sha }}
           path: dist-tarballs
@@ -795,6 +815,7 @@ jobs:
           done
           ls -la
 
+      # Anchored to this file on main, which is the only ref the job runs on.
       - name: Verify signatures
         run: |
           cd dist-tarballs
@@ -803,14 +824,15 @@ jobs:
             cosign verify-blob \
               --signature "${tarball}.sig" \
               --certificate "${tarball}.pem" \
-              --certificate-identity-regexp "https://github.com/${{ github.repository }}/*" \
+              --certificate-identity-regexp \
+                '^https://github\.com/${{ github.repository }}/\.github/workflows/ci\.yml@refs/heads/main$' \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
               "$tarball"
             echo "✓ $tarball signature verified"
           done
 
       - name: Upload signed artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: npm-packages-signed-${{ github.sha }}
           path: |

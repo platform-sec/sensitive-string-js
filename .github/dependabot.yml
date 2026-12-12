@@ -1,0 +1,19 @@
+# Every action in .github/workflows is pinned by commit SHA with its version in
+# a comment, and Dependabot moves both. The SLSA generator is the exception:
+# it must stay on a version tag (slsa-provenance.yml says why), and Dependabot
+# keeps a tag a tag.
+#
+# npm is not listed. The lockfile pins the client versions the HTTP wrappers'
+# measurements were taken on, and the nightly `http-client-compat` job is how
+# this repository sees an upstream release. Dependabot security updates for
+# npm are a repository setting and need no entry here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - '*'

@@ -50,7 +50,8 @@ This directory contains GitHub Actions workflows and security documentation for 
 - Runs on main branch pushes and releases
 - Generates Software Bill of Materials (CycloneDX, SPDX)
 - Creates dependency tree and checksums
-- Attaches SBOMs to releases
+- Attaches SBOMs to a release; a batch release from `release.yml` needs a dispatch on its tag
+  ([RELEASING.md](../RELEASING.md))
 
 ## Documentation
 
@@ -113,9 +114,11 @@ pnpm release:check
 ```
 
 Merge the Version Packages pull request, then dispatch `release.yml` with `dry_run` enabled before a
-real publication. The `npm-publish` environment should require maintainer approval and hold the
-`NPM_TOKEN` secret, which is used only to publish a package's first version. Every later version
-goes through npm trusted publishing. See [RELEASING.md](../RELEASING.md#trusted-publishing).
+real publication. The `npm-publish` environment holds the `NPM_TOKEN` secret, which is used only to
+publish a package's first version. Every later version goes through npm trusted publishing. See
+[RELEASING.md](../RELEASING.md#trusted-publishing), and
+[the repository settings](../RELEASING.md#repository-settings-this-depends-on) the release relies
+on, which the workflow files cannot enforce.
 
 **Responding to security alerts:**
 

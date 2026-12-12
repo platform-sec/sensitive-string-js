@@ -26,7 +26,7 @@ jobs:
           egress-policy: audit
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -50,15 +50,20 @@ jobs:
 
       - name: Setup Node.js
         if: steps.pending.outputs.count != '0'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
-          cache: pnpm
 
+      # This job can push a branch and open a pull request, so it restores no
+      # pnpm cache and runs no dependency's install script. `release:version`
+      # runs Changesets and Node scripts, and builds nothing.
       - name: Install dependencies
         if: steps.pending.outputs.count != '0'
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # A pull request opened or updated with GITHUB_TOKEN starts no workflow,
+      # so CI does not run on it by itself. RELEASING.md says how to run it, and
+      # how to move this step to a GitHub App token so it does.
       - name: Create or update Version Packages pull request
         if: steps.pending.outputs.count != '0'
         uses: changesets/action/version@8488615a623b1b9c987934bb89eae8af6a946ac1 # v2.1.1
