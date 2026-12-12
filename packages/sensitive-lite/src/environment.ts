@@ -7,6 +7,7 @@ import type {
 import { GuardRefusal, SensitiveStringError } from './errors.js';
 import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
 import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
+import { ownedField } from './own-property.js';
 import { getGlobalSingleton } from './global-state.js';
 
 /**
@@ -237,12 +238,12 @@ export function setEnvironmentInfo(info: EnvironmentInfo): void {
     );
   }
 
-  const region = requireOptionalName(info.region, 'region');
-  const datacenter = requireOptionalName(info.datacenter, 'datacenter');
-  const customTags = requireTags(info.customTags);
+  const region = requireOptionalName(ownedField(info, 'region'), 'region');
+  const datacenter = requireOptionalName(ownedField(info, 'datacenter'), 'datacenter');
+  const customTags = requireTags(ownedField(info, 'customTags'));
 
   environment.info = Object.freeze({
-    environment: requireName(info.environment, 'environment'),
+    environment: requireName(ownedField(info, 'environment'), 'environment'),
     ...(region !== undefined ? { region } : {}),
     ...(datacenter !== undefined ? { datacenter } : {}),
     ...(customTags !== undefined ? { customTags } : {}),
@@ -664,8 +665,20 @@ export function checkEnvironmentRestrictions(
       set.deniedEnvironments,
       label
     );
-    checkField('region', info.region, set.allowedRegions, set.deniedRegions, label);
-    checkField('datacenter', info.datacenter, set.allowedDatacenters, set.deniedDatacenters, label);
+    checkField(
+      'region',
+      ownedField(info, 'region') as string | undefined,
+      set.allowedRegions,
+      set.deniedRegions,
+      label
+    );
+    checkField(
+      'datacenter',
+      ownedField(info, 'datacenter') as string | undefined,
+      set.allowedDatacenters,
+      set.deniedDatacenters,
+      label
+    );
     checkCustom(set, info, label);
   }
 }

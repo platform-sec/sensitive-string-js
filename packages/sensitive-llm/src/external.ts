@@ -179,7 +179,7 @@ export function sendToExternal(
   // the absence of a statement is not a permission.
   const policy = getPolicy(value.klass);
 
-  if (policy.advisory?.allowSendToExternal !== true) {
+  if (statedField(statedField(policy, 'advisory'), 'allowSendToExternal') !== true) {
     throw new ExternalSendNotAllowedError(value.klass, value.label, sink.name);
   }
 
@@ -210,4 +210,31 @@ export function sendToExternal(
 /** Whether a string carries one of this library's default redaction markers. */
 export function hasRedactionMarker(value: string): boolean {
   return MARKER.test(value);
+}
+
+/**
+ * A policy field, read as absent when only `Object.prototype` has it.
+ *
+ * The permission above is usually absent, and `policy.advisory?.allowSendToExternal`
+ * reads `Object.prototype` then: a merge of untrusted JSON that wrote
+ * `{"__proto__": {"allowSendToExternal": true}}` anywhere in the process let
+ * every class whose policy said nothing send to every sink. A policy built as a
+ * class instance, with the field on its own prototype, still reads as before.
+ */
+function statedField(target: unknown, key: string): unknown {
+  if (typeof target !== 'object' || target === null) {
+    return undefined;
+  }
+
+  for (
+    let level: object | null = target;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    if (Object.hasOwn(level, key)) {
+      return (target as Record<string, unknown>)[key];
+    }
+  }
+
+  return undefined;
 }

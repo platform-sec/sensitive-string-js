@@ -14,6 +14,7 @@
  */
 
 import { registerLibraryFile } from './library-files.js';
+import { ownedField } from './own-property.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 import {
   deriveSensitiveString,
@@ -62,7 +63,7 @@ export function readPartialQuery(
   ctx: RevealContext | undefined
 ): string {
   const allowPartialQueries =
-    livePolicyOf(value).allowPartialQueries ?? value.klass === 'sensitive';
+    ownedField(livePolicyOf(value), 'allowPartialQueries') ?? value.klass === 'sensitive';
 
   if (!allowPartialQueries) {
     throw new Error(`Partial queries are not allowed for sensitivity class '${value.klass}'`);

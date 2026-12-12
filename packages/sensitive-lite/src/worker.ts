@@ -22,7 +22,7 @@
  * `transport: 'json'`, `child_process` IPC.
  */
 import { SensitiveStringError } from './errors.js';
-import { assignOwn } from './own-property.js';
+import { assignOwn, ownedField } from './own-property.js';
 import { probeBuiltin, probeEntries, probeProperty, probeTag } from './probe.js';
 import { containsSensitive, sensitiveClassesIn } from './redact.js';
 import {
@@ -975,12 +975,14 @@ function requireContext(context: unknown): PortableRevealContext | undefined {
     return undefined;
   }
 
-  if (!isPlainRecord(context) || typeof context['name'] !== 'string') {
+  const name = ownedField(context, 'name');
+
+  if (!isPlainRecord(context) || typeof name !== 'string') {
     throw new MalformedWorkerPayloadError('context must be an object with a string name');
   }
 
-  const reason = context['reason'];
-  const tags = context['tags'];
+  const reason = ownedField(context, 'reason');
+  const tags = ownedField(context, 'tags');
 
   if (reason !== undefined && typeof reason !== 'string') {
     throw new MalformedWorkerPayloadError('context.reason must be a string when present');
@@ -991,7 +993,7 @@ function requireContext(context: unknown): PortableRevealContext | undefined {
   }
 
   const portable: { name: string; reason?: string; tags?: Record<string, unknown> } = {
-    name: context['name'],
+    name,
   };
 
   if (reason !== undefined) {
@@ -1087,11 +1089,15 @@ function receive<T extends SensitiveValues<T>>(
     );
   }
 
-  if (container['audited'] === true && hook === undefined && options.allowUnaudited !== true) {
+  if (
+    container['audited'] === true &&
+    hook === undefined &&
+    ownedField(options, 'allowUnaudited') !== true
+  ) {
     throw new UnauditedWorkerError();
   }
 
-  const carried = requireContext(container['context']);
+  const carried = requireContext(ownedField(container, 'context'));
   const rebuilt: Record<string, Sensitive<SensitivityClass>> = {};
 
   for (const [key, wire] of entries) {

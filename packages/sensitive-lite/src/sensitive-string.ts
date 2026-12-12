@@ -55,6 +55,7 @@ import {
 import type { RedactionSurface } from './redaction-observer.js';
 import type { RevocationLists } from './revocation-lists.js';
 import { claimCopy, COPY_KEY, foreignCopyOf, ForeignCopyError } from './copy-brand.js';
+import { ownedField } from './own-property.js';
 
 // The constructor and the gate sit between an observer that captures a stack
 // and the caller, so development mode drops this file's frames.
@@ -931,12 +932,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     const storage = this.#binding.storage;
 
     if (storage !== undefined) {
-      const mode = storage.mode(options?.sealed);
+      const mode = storage.mode(ownedField(options, 'sealed') as boolean | undefined);
 
       if (mode !== PLAIN) {
         this.#seal(storage, value, mode === SEAL_REQUIRED);
       }
-    } else if (options?.sealed) {
+    } else if (ownedField(options, 'sealed')) {
       // A class that cannot seal refuses the request rather than holding the
       // string the caller asked it not to. Any truthy `sealed`, as the storage
       // reads it: `{ sealed: 1 }` from untyped code asks for a box too.

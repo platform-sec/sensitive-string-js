@@ -7,6 +7,7 @@ import type {
   SensitiveStringOptions,
 } from './types.js';
 import { GuardRefusal, RenewalNotAllowedError } from './errors.js';
+import { ownedField } from './own-property.js';
 import {
   builtinHooksFor,
   guardKind,
@@ -240,11 +241,13 @@ function resolveAllowRenewal(
   klass: SensitivityClass,
   policy: SensitivityPolicy
 ): boolean {
-  if (policy.allowRenewal === false) {
+  const allowed = ownedField(policy, 'allowRenewal') as boolean | undefined;
+
+  if (allowed === false) {
     return false;
   }
 
-  return requireBoolean(requested, 'allowRenewal') ?? policy.allowRenewal ?? klass !== 'credential';
+  return requireBoolean(requested, 'allowRenewal') ?? allowed ?? klass !== 'credential';
 }
 
 /**
@@ -294,7 +297,7 @@ function readExpiryRequest(options: ExpiryOptions): ExpiryRequest {
   return {
     ttl,
     absolute,
-    allowRenewal: options.allowRenewal,
+    allowRenewal: ownedField(options, 'allowRenewal'),
     maxRenewals: requireCount(options.maxRenewals, 'maxRenewals'),
     onExpire: requireFunction(options.onExpire, 'onExpire'),
   };

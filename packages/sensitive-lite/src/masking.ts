@@ -10,6 +10,7 @@
 
 import { registerLibraryFile } from './library-files.js';
 import { applyMask, maskAuditDetails, planMask } from './mask.js';
+import { ownedField } from './own-property.js';
 import { livePolicyOf, readExposed, type Sensitive } from './sensitive-string.js';
 import type { MaskOptions, RevealContext, SensitivityClass } from './types.js';
 
@@ -56,7 +57,7 @@ export function mask(
 ): string {
   const policy = livePolicyOf(value);
 
-  if (!(policy.allowMask ?? value.klass === 'sensitive')) {
+  if (!(ownedField(policy, 'allowMask') ?? value.klass === 'sensitive')) {
     const label = value.label !== undefined ? ` (${value.label})` : '';
     throw new Error(`Masking is not allowed for sensitivity class '${value.klass}'${label}`);
   }

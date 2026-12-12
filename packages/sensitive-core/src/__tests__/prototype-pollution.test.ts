@@ -1,0 +1,258 @@
+/**
+ * A polluted `Object.prototype` must not loosen a check.
+ *
+ * A merge of untrusted JSON that writes `{"__proto__": {...}}` into a plain
+ * object puts a field on every object in the process. A check that reads a
+ * field its author usually leaves out (a policy's `allowMask`, a context's
+ * `principal` tag, an environment's region) then reads the attacker's value
+ * instead of nothing. Each test here pollutes one field the way such a merge
+ * does, as an enumerable data property, and asserts that the check still
+ * refuses what it refused before. Each starts with the own-field control, so
+ * a test that passes because the case never reached the check fails instead.
+ *
+ * What pollution adds rather than grants (a `revoked` flag, a wire field the
+ * class does not know, a `proxy` tag) refuses more, and is not pinned here.
+ * A field one of the built-in guard kinds reads is refused at load: the
+ * library does not bind with `allowRenewal` already on `Object.prototype`.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  DestinationRestrictedError,
+  EnvironmentRestrictedError,
+  fromWorkerPayload,
+  getEnvironmentInfo,
+  getPolicy,
+  registerPolicy,
+  RenewalNotAllowedError,
+  resetEnvironmentInfo,
+  resetSealing,
+  SensitiveString,
+  setEnvironmentInfo,
+  setSealing,
+  toWorkerPayload,
+  UnauditedWorkerError,
+  type SensitivityClass,
+  type SensitivityPolicy,
+} from '../index.js';
+
+const CANARY = 'LEAKED_SECRET_pollution_q8w7e6';
+
+const prototype = Object.prototype as unknown as Record<string, unknown>;
+
+/** Run `fn` with `field` on `Object.prototype`, as a JSON merge leaves it. */
+function polluted<T>(field: string, value: unknown, fn: () => T): T {
+  expect(Object.hasOwn(Object.prototype, field)).toBe(false);
+  prototype[field] = value;
+
+  try {
+    return fn();
+  } finally {
+    delete prototype[field];
+  }
+}
+
+function credential(options?: ConstructorParameters<typeof SensitiveString>[3]) {
+  return new SensitiveString(CANARY, 'credential', 'api_key', options);
+}
+
+const crossed = <T>(payload: T): T => structuredClone(payload);
+
+afterEach(() => {
+  resetEnvironmentInfo();
+  resetSealing();
+});
+
+describe('destination tags', () => {
+  const cases = [
+    ['sink', { sinks: ['postgres'] }, { sink: 'postgres' }],
+    ['host', { hosts: ['api.example.com'] }, { host: 'api.example.com' }],
+    ['principal', { principals: ['svc-a'] }, { principal: 'svc-a' }],
+  ] as const;
+
+  for (const [tag, binding, stated] of cases) {
+    it(`does not read an inherited ${tag} tag as the one the context states`, () => {
+      const value = credential({ destinations: binding });
+
+      expect(value.reveal({ name: 'own', tags: stated })).toBe(CANARY);
+
+      polluted(tag, stated[tag as keyof typeof stated], () => {
+        expect(() => value.reveal({ name: 'none', tags: {} })).toThrow(DestinationRestrictedError);
+      });
+    });
+  }
+
+  it('does not read inherited tags on a context that has none', () => {
+    const value = credential({ destinations: { sinks: ['postgres'] } });
+
+    polluted('tags', { sink: 'postgres' }, () => {
+      expect(() => value.reveal({ name: 'none' })).toThrow(DestinationRestrictedError);
+    });
+  });
+});
+
+describe('policy permissions', () => {
+  it('does not read an inherited allowMask as the policy allowing masking', () => {
+    registerPolicy(
+      { name: 'pp-mask' as SensitivityClass, redact: () => '[pp-mask]' },
+      { overwrite: true }
+    );
+    const value = new SensitiveString(CANARY, 'pp-mask' as SensitivityClass, 'k');
+
+    polluted('allowMask', true, () => {
+      expect(() => value.mask({ showLast: 4 }, { name: 'x' })).toThrow(/Masking is not allowed/);
+    });
+  });
+
+  it('still reads a permission from a policy class prototype', () => {
+    class Permissive {
+      readonly name = 'pp-class';
+      redact(): string {
+        return '[pp-class]';
+      }
+      get allowMask(): boolean {
+        return true;
+      }
+      get allowPartialQueries(): boolean {
+        return true;
+      }
+    }
+
+    registerPolicy(new Permissive() as unknown as SensitivityPolicy, { overwrite: true });
+    const value = new SensitiveString(CANARY, 'pp-class' as SensitivityClass, 'k');
+
+    expect(typeof value.mask({ showLast: 4 }, { name: 'x' })).toBe('string');
+    expect(value.startsWith('LEAKED', 0, { name: 'x' })).toBe(true);
+  });
+
+  it('does not read an inherited allowPartialQueries as the policy allowing queries', () => {
+    registerPolicy(
+      { name: 'pp-query' as SensitivityClass, redact: () => '[pp-query]' },
+      { overwrite: true }
+    );
+    const value = new SensitiveString(CANARY, 'pp-query' as SensitivityClass, 'k');
+
+    polluted('allowPartialQueries', true, () => {
+      expect(() => value.startsWith('LEAKED', 0, { name: 'x' })).toThrow(/Partial queries/);
+    });
+  });
+
+  it('does not make a credential renewable through an inherited allowRenewal', () => {
+    expect(Object.hasOwn(getPolicy('credential'), 'allowRenewal')).toBe(false);
+
+    polluted('allowRenewal', true, () => {
+      const value = credential({ ttl: 60_000 });
+
+      expect(() => value.renew(60_000)).toThrow(RenewalNotAllowedError);
+    });
+  });
+
+  it('does not read an inherited allowRenewal as the option the caller passed', () => {
+    const original = getPolicy('credential');
+    // The policy states its field, as undefined, so only the option is read
+    // from the prototype.
+    registerPolicy({ ...original, allowRenewal: undefined } as unknown as SensitivityPolicy, {
+      overwrite: true,
+    });
+
+    try {
+      expect(credential({ ttl: 60_000, allowRenewal: true }).renew(60_000)).toBeUndefined();
+
+      polluted('allowRenewal', true, () => {
+        const value = credential({ ttl: 60_000 });
+
+        expect(() => value.renew(60_000)).toThrow(RenewalNotAllowedError);
+      });
+    } finally {
+      registerPolicy(original, { overwrite: true });
+    }
+  });
+});
+
+describe('the sealed option', () => {
+  it('does not read an inherited sealed: false as the caller opting out', () => {
+    setSealing({ sealByDefault: true });
+
+    polluted('sealed', false, () => {
+      expect(credential({ ttl: 60_000 }).isSealed).toBe(true);
+    });
+
+    expect(credential({ ttl: 60_000, sealed: false }).isSealed).toBe(false);
+  });
+});
+
+describe('environment info', () => {
+  const cases = [
+    ['region', { allowedRegions: ['eu-west-1'] }, 'eu-west-1'],
+    ['datacenter', { allowedDatacenters: ['dc1'] }, 'dc1'],
+  ] as const;
+
+  for (const [field, restrictions, stated] of cases) {
+    it(`does not read an inherited ${field} as the environment's`, () => {
+      setEnvironmentInfo({ environment: 'production', [field]: stated });
+      expect(credential({ restrictions }).reveal({ name: 'own' })).toBe(CANARY);
+
+      setEnvironmentInfo({ environment: 'production' });
+      const value = credential({ restrictions });
+
+      polluted(field, stated, () => {
+        expect(() => value.reveal({ name: 'x' })).toThrow(EnvironmentRestrictedError);
+      });
+    });
+
+    it(`does not store an inherited ${field} from the info the caller set`, () => {
+      polluted(field, stated, () => {
+        setEnvironmentInfo({ environment: 'production' });
+      });
+
+      expect(Object.hasOwn(getEnvironmentInfo(), field)).toBe(false);
+      expect(() => credential({ restrictions }).reveal({ name: 'x' })).toThrow(
+        EnvironmentRestrictedError
+      );
+    });
+  }
+
+  it('does not take an inherited environment name for a missing one', () => {
+    polluted('environment', 'production', () => {
+      expect(() => setEnvironmentInfo({} as never)).toThrow(/environment/);
+    });
+  });
+});
+
+describe('the worker handoff', () => {
+  it('does not read an inherited allowUnaudited as the receiver accepting', () => {
+    const audited = () =>
+      crossed(
+        toWorkerPayload(
+          { token: credential() },
+          { context: { name: 'req', auditReveal: () => undefined } }
+        )
+      );
+
+    expect(fromWorkerPayload(audited(), { allowUnaudited: true }).values).toHaveProperty('token');
+
+    polluted('allowUnaudited', true, () => {
+      expect(() => fromWorkerPayload(audited())).toThrow(UnauditedWorkerError);
+    });
+  });
+
+  // With no values: a value's wire form is decoded with every enumerable field
+  // counted, inherited ones too, so a polluted payload carrying one is refused
+  // for a field no kind owns before its context could matter. The context of an
+  // empty payload is what `withWorkerPayload()` runs the receiving code under.
+  it('does not carry an inherited context or tags across', () => {
+    const payload = crossed(toWorkerPayload({}, { context: { name: 'req' } }));
+    const bare = crossed(toWorkerPayload({}));
+    delete (bare as { context?: unknown }).context;
+
+    polluted('tags', { sink: 'postgres' }, () => {
+      // Read as own: every missing field of every object reads the pollution.
+      expect(Object.hasOwn(fromWorkerPayload(payload).context, 'tags')).toBe(false);
+    });
+
+    polluted('context', { name: 'forged', tags: { sink: 'postgres' } }, () => {
+      const received = fromWorkerPayload(bare);
+      expect(received.context.name).not.toBe('forged');
+      expect(Object.hasOwn(received.context, 'tags')).toBe(false);
+    });
+  });
+});

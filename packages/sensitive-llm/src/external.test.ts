@@ -113,6 +113,56 @@ describe('sendToExternal', () => {
         ExternalSendNotAllowedError
       );
     });
+
+    /**
+     * A merge of untrusted JSON that writes `{"__proto__": {...}}` puts a
+     * field on every object in the process, and a policy that says nothing
+     * about external sinks would then read it as the permission.
+     */
+    describe('on a polluted Object.prototype', () => {
+      const prototype = Object.prototype as unknown as Record<string, unknown>;
+
+      function polluted(field: string, value: unknown, fn: () => void): void {
+        expect(Object.hasOwn(Object.prototype, field)).toBe(false);
+        prototype[field] = value;
+
+        try {
+          fn();
+        } finally {
+          delete prototype[field];
+        }
+      }
+
+      // Classes this file registers, which the closed `SensitivityClass` union does not name.
+      const PP = 'pp-llm' as SensitivityClass;
+      const PP_NONE = 'pp-llm-none' as SensitivityClass;
+
+      const send = (klass: SensitivityClass) => () =>
+        sendToExternal(new SensitiveString(CANARY, klass), {
+          sink: { name: 'anthropic' },
+          reason: 'r',
+        });
+
+      it('does not read an inherited allowSendToExternal as the permission', () => {
+        registerPolicy({ name: PP, redact: () => '[pp-llm]', advisory: {} });
+        setAdvisory(PP, true);
+        expect(send(PP)()).toBe(CANARY);
+
+        registerPolicy({ name: PP, redact: () => '[pp-llm]', advisory: {} }, { overwrite: true });
+
+        polluted('allowSendToExternal', true, () => {
+          expect(send(PP)).toThrow(ExternalSendNotAllowedError);
+        });
+      });
+
+      it('does not read an inherited advisory as the policy stating one', () => {
+        registerPolicy({ name: PP_NONE, redact: () => '[pp-llm-none]' });
+
+        polluted('advisory', { allowSendToExternal: true }, () => {
+          expect(send(PP_NONE)).toThrow(ExternalSendNotAllowedError);
+        });
+      });
+    });
   });
 
   describe('the reveal', () => {

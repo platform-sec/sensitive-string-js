@@ -7,6 +7,7 @@ import type {
 import { GuardRefusal } from './errors.js';
 import { defineBuiltinGuard, type Guard, type GuardSpec } from './guard.js';
 import { defineBuiltinKind, type GuardKind, keepSpecs } from './guard-kind.js';
+import { ownedField } from './own-property.js';
 
 /**
  * Destination binding: a value says where it may go, and the gate checks the
@@ -368,7 +369,7 @@ function statedTag(
   ctx: RevealContext | null | undefined,
   name: DestinationKind
 ): string | undefined {
-  const tag = ctx?.tags?.[name];
+  const tag = ownedField(ownedField(ctx, 'tags'), name);
 
   return typeof tag === 'string' ? tag : undefined;
 }

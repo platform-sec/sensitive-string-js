@@ -29,3 +29,39 @@ export function assignOwn(target: object, key: string, value: unknown): void {
 
   (target as Record<string, unknown>)[key] = value;
 }
+
+/**
+ * Read a field of an object the library did not create, as absent when the
+ * only object in its prototype chain that has it is `Object.prototype`.
+ *
+ * A field a check reads as a permission, or as a fact it matches against an
+ * allowlist, is usually absent: a policy that says nothing about masking, a
+ * reveal context that names no principal, an environment with no region. A
+ * plain `target[key]` then reads `Object.prototype`, and a merge of untrusted
+ * JSON that wrote `{"__proto__": {"principal": "svc-a"}}` into it anywhere in
+ * the process answers for every such object at once: the destination binding
+ * let a reveal through that stated no principal, and a policy with no
+ * `allowMask` allowed masking. Read here, that field is absent, as its author
+ * left it.
+ *
+ * Anything below `Object.prototype` still counts, so a policy built as a
+ * class instance with a getter, or a context made with `Object.create`, reads
+ * as it did. An object with a null prototype has only its own fields.
+ */
+export function ownedField(target: unknown, key: string): unknown {
+  if ((typeof target !== 'object' && typeof target !== 'function') || target === null) {
+    return undefined;
+  }
+
+  for (
+    let level: object | null = target;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    if (Object.hasOwn(level, key)) {
+      return (target as Record<string, unknown>)[key];
+    }
+  }
+
+  return undefined;
+}
