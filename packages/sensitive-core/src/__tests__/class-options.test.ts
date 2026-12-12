@@ -561,6 +561,19 @@ describe('the option types', () => {
     const Plain = createSensitive(plain);
     // @ts-expect-error without the reader the subclass is typed without the options
     expect(() => new Plain(CANARY, 'credential', 'label', { ttl: 1 })).toThrow(/'ttl'/);
+
+    // With the reader, the plain form types the base the subclass extends as
+    // one without the options, so it refuses at compile time what the runtime
+    // takes. The docs name CreateSensitiveWithOptions<BoundClass> for this case.
+    const narrowed = {
+      options: sensitiveStringOptions,
+      kinds: [ttlGuardKind],
+      extend: (base) => class Token<C extends SensitivityClass = 'credential'> extends base<C> {},
+    } satisfies CreateSensitiveOptions<BoundClass>;
+    const Narrowed = createSensitive(narrowed);
+    // @ts-expect-error typed without the options the reader gives the class
+    const taken = new Narrowed(CANARY, 'credential', 'label', { ttl: 60_000 });
+    expect(guardsOf(taken).map(({ guard }) => guard.kind)).toEqual(['ttl']);
   });
 
   it('admit them in a declared class bound with the reader and extending the base under its type', () => {
