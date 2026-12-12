@@ -190,7 +190,10 @@ forgotten.
 **Profiling payloads, the continuous profiler, live debugger snapshots, AppSec and IAST.** All off by
 default, none routed through the trace payload, none reachable from a plugin hook. Turn them off
 explicitly with `DD_PROFILING_ENABLED`, `DD_APPSEC_ENABLED`, `DD_IAST_ENABLED` and
-`DD_DYNAMIC_INSTRUMENTATION_ENABLED` if you want them off rather than defaulted off.
+`DD_DYNAMIC_INSTRUMENTATION_ENABLED` if you want them off rather than defaulted off. Turned on, a live
+debugger snapshot or exception replay reads local variables through the inspector protocol, private
+fields included, so it captures an unsealed value's plaintext, and its redaction goes by variable
+name. Seal a value that must not appear in one.
 
 **Runtime metrics and the telemetry payload.** Measured, the telemetry payload posted at startup
 carried no canary, and it does carry the resolved configuration. A secret in an environment variable
