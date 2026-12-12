@@ -17,6 +17,7 @@ import type {
   SensitiveInstanceOptions,
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { Got, Response, StrictOptions } from 'got';
 
 import { scrubError, scrubResponse } from './scrub.js';
@@ -173,9 +174,22 @@ function unwrap(error: unknown): unknown {
   return cause instanceof SensitiveHttpError ? cause : error;
 }
 
-export function createSensitiveGot(client: Got, options: SensitiveGotOptions = {}): SensitiveGot {
+export function createSensitiveGot(
+  client: Got,
+  instanceOptions: SensitiveGotOptions = {}
+): SensitiveGot {
+  // The instance options and each call's config are read through copies
+  // holding only what the caller set. Every field here is one a caller usually
+  // leaves out, and read directly, a field written onto `Object.prototype` by
+  // a merge of untrusted JSON answered instead: an inherited `retries` revealed
+  // the credential once per extra attempt, and an inherited `searchParams`,
+  // `form` or `method` replaced the request the caller built. got is still
+  // handed options built from the caller's own fields.
+  const options = ownOptions(instanceOptions);
+
   async function attempt<T>(
     url: string,
+    callerConfig: SensitiveGotRequestConfig,
     config: SensitiveGotRequestConfig,
     attemptNumber: number
   ): Promise<SensitiveGotResponse<T>> {
@@ -196,7 +210,7 @@ export function createSensitiveGot(client: Got, options: SensitiveGotOptions = {
 
     try {
       const call = client as unknown as (url: string, opts: unknown) => Promise<Response>;
-      const response = await call(prepared.url, outgoing(prepared, config, options));
+      const response = await call(prepared.url, outgoing(prepared, callerConfig, config, options));
 
       return finish<T>(scrubResponse(response, prepared.plan), options);
     } catch (error) {
@@ -206,14 +220,15 @@ export function createSensitiveGot(client: Got, options: SensitiveGotOptions = {
 
   async function send<T>(
     url: string,
-    config: SensitiveGotRequestConfig = {}
+    callerConfig: SensitiveGotRequestConfig = {}
   ): Promise<SensitiveGotResponse<T>> {
+    const config = ownOptions(callerConfig);
     const resolved = resolveUrl(client, url);
     const budget = options.retries ?? 0;
 
     for (let attemptNumber = 1; ; attemptNumber += 1) {
       try {
-        return await attempt<T>(resolved, config, attemptNumber);
+        return await attempt<T>(resolved, callerConfig, config, attemptNumber);
       } catch (error) {
         // A refusal from this package is not something a retry can fix, and
         // retrying it would reveal again for no reason.
@@ -235,6 +250,7 @@ export function createSensitiveGot(client: Got, options: SensitiveGotOptions = {
   function outgoing(
     prepared: PreparedRequest,
     config: SensitiveGotRequestConfig,
+    settings: SensitiveGotRequestConfig,
     opts: SensitiveGotOptions
   ): StrictOptions & Record<string, unknown> {
     const {
@@ -297,7 +313,9 @@ export function createSensitiveGot(client: Got, options: SensitiveGotOptions = {
       let hop = 0;
 
       out['hooks'] = {
-        ...((rest as { hooks?: Record<string, unknown> }).hooks ?? {}),
+        // From the copy: `rest` is a fresh object literal, so a caller who
+        // set no hooks would have had an inherited `hooks` spread in here.
+        ...((settings as { hooks?: Record<string, unknown> }).hooks ?? {}),
         beforeRedirect: [
           (redirectOptions: {
             url: URL | undefined;

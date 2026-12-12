@@ -1,4 +1,8 @@
-import { SensitiveString, type SensitivityClass } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  ownOptions,
+  type SensitivityClass,
+} from '@platform-sec/sensitive-string-core';
 
 /** The value a `sensitive` keyword takes in a schema. */
 export interface SensitiveKeywordSchema {
@@ -148,13 +152,17 @@ export const sensitiveKeyword: SensitiveKeywordDefinition = {
     // label, so only a property name becomes one by default. A name longer
     // than a label may be (256 characters) is left unlabelled rather than
     // failing the request: under `additionalProperties` the client chose it.
+    //
+    // The schema's own fields only: `label` is usually left out, and an
+    // inherited one would label every such value with the attacker's name.
+    const declared = ownOptions(schema);
     const label =
-      schema.label ??
+      declared.label ??
       (typeof property === 'string' && property.length <= MAX_LABEL_LENGTH ? property : undefined);
 
     (parent as Record<string | number, unknown>)[property] = new SensitiveString(
       data,
-      schema.klass,
+      declared.klass,
       label
     );
 

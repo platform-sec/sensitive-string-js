@@ -1,4 +1,4 @@
-import { wrapSensitiveByPath } from '@platform-sec/sensitive-string-core';
+import { ownOptions, wrapSensitiveByPath } from '@platform-sec/sensitive-string-core';
 import type { RequestHandler } from 'express';
 import { compilePathFields } from './fields.js';
 import type { SensitiveBodyOptions } from './types.js';
@@ -55,7 +55,12 @@ const DEFAULT_CONTENT_TYPES = ['application/json', 'application/x-www-form-urlen
  * });
  * ```
  */
-export function sensitiveBody(options: SensitiveBodyOptions): RequestHandler {
+export function sensitiveBody(bodyOptions: SensitiveBodyOptions): RequestHandler {
+  // Read through a copy of what the caller set. `contentTypes` is usually left
+  // out, and read directly, an inherited one written onto `Object.prototype` by
+  // a merge of untrusted JSON narrowed the types this middleware processes, so
+  // a JSON body's password reached the handler as a plain string.
+  const options = ownOptions(bodyOptions);
   const fields = compilePathFields(options.fields, 'sensitiveBody');
   const contentTypes = options.contentTypes ?? DEFAULT_CONTENT_TYPES;
 

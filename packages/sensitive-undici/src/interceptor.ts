@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import { containsMarker } from '@platform-sec/sensitive-string-http';
 import { MarkerLeakError } from '@platform-sec/sensitive-string-http';
 import type { Dispatcher } from 'undici';
@@ -22,7 +23,11 @@ import type { Dispatcher } from 'undici';
  * undici's own `InvalidArgumentError` names the header and not the value, which
  * is correct behaviour this leaves alone.
  */
-export function markerGuard(options: { base64?: boolean } = {}) {
+export function markerGuard(guardOptions: { base64?: boolean } = {}) {
+  // A copy of what the caller set, so an inherited `base64` written onto
+  // `Object.prototype` does not change which scan every request gets.
+  const options = ownOptions(guardOptions);
+
   return (dispatch: Dispatcher['dispatch']): Dispatcher['dispatch'] =>
     function markerGuardDispatch(
       opts: Dispatcher.DispatchOptions,

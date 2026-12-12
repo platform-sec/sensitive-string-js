@@ -1,4 +1,4 @@
-import { MARKER_PREFIX, redactionMatchers } from '@platform-sec/sensitive-string-core';
+import { MARKER_PREFIX, ownOptions, redactionMatchers } from '@platform-sec/sensitive-string-core';
 
 import { MarkerLeakError } from './errors.js';
 
@@ -149,10 +149,17 @@ function needsPercentDecoding(wire: string): boolean {
  * before encoding and says so, rather than claiming the outgoing bytes were
  * checked.
  */
-export function assertNoMarker(wire: string, where: string, options?: MarkerScanOptions): void {
+export function assertNoMarker(wire: string, where: string, scanOptions?: MarkerScanOptions): void {
   if (wire === '') {
     return;
   }
+
+  // `decodeForms` is read as "anything but false", and the scan options this
+  // package builds for itself name only `base64`. Read directly, an inherited
+  // `decodeForms: false` written onto `Object.prototype` by a merge of
+  // untrusted JSON turned the percent-decoded scan off for every request, and a
+  // form-encoded marker reached the wire.
+  const options = scanOptions === undefined ? undefined : ownOptions(scanOptions);
 
   const matchers = markerMatchers();
 

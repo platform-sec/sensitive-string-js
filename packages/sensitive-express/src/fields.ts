@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type {
   SensitiveFieldConfig,
   SensitiveFieldOptions,
@@ -102,8 +103,14 @@ function compile(
     keys.validate(rawKey);
 
     const key = keys.normalize(rawKey);
-    const klass = typeof entry === 'string' ? entry : entry?.klass;
-    const label = typeof entry === 'string' ? undefined : entry?.label;
+    // An entry's own fields only. `label` is usually left out, and read
+    // directly, an inherited one written onto `Object.prototype` by a merge of
+    // untrusted JSON labelled every such value with the attacker's name; an
+    // inherited `klass` turned an entry that names none from a refusal into a
+    // wrapped value of that class.
+    const spec = typeof entry === 'string' ? undefined : ownOptions(entry);
+    const klass = typeof entry === 'string' ? entry : spec?.klass;
+    const label = spec?.label;
 
     if (typeof klass !== 'string' || !KNOWN_CLASSES.includes(klass)) {
       throw new TypeError(

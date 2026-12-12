@@ -18,6 +18,7 @@ import type {
   SensitiveHeaders,
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 
 import { scrubError } from './scrub.js';
@@ -77,32 +78,39 @@ export function sensitiveFetch<T = unknown>(
   url: string,
   init: SensitiveFetchInit & SensitiveFetchOptions = {}
 ): SensitiveFetchResult<T> {
+  // Every field below is one a caller usually leaves out, so each is read from
+  // a copy holding only what the caller set. Read from `init`, a field written
+  // onto `Object.prototype` by a merge of untrusted JSON answered instead:
+  // an inherited `maxRedirects` lifted the hop budget, and an inherited
+  // `sensitiveJson`, `form` or `method` replaced the request the caller built.
+  const options = ownOptions(init);
+
   const settle = (async () => {
     let currentUrl = new URL(url).toString();
-    let currentMethod = (init.method ?? 'GET').toUpperCase();
-    let body = init.sensitiveJson;
-    let form = init.form;
+    let currentMethod = (options.method ?? 'GET').toUpperCase();
+    let body = options.sensitiveJson;
+    let form = options.form;
     let hop = 0;
     // Names dropped by `'strip'` so far, accumulated rather than recomputed: a
     // credential removed at hop two stays removed at hop three, and a name taken
     // out of the caller's headers cannot be refilled by anything merged in later.
     let dropped: readonly string[] = [];
-    const budget = init.maxRedirects ?? 5;
+    const budget = options.maxRedirects ?? 5;
 
     for (;;) {
       const prepared = prepareRequest(
         {
           method: currentMethod,
           url: currentUrl,
-          headers: headersWithout(init.headers, dropped),
+          headers: headersWithout(options.headers, dropped),
           // Merged on the first hop only; `prepareRequest` drops it for the
           // hops that follow.
-          query: init.searchParams,
+          query: options.searchParams,
           body,
           form,
-          rawBody: init.body,
+          rawBody: options.body,
         },
-        { ...init, client: 'fetch', attempt: 1, hop: hop + 1 }
+        { ...options, client: 'fetch', attempt: 1, hop: hop + 1 }
       );
 
       const manual = prepared.redirects !== 'client';
@@ -110,7 +118,7 @@ export function sensitiveFetch<T = unknown>(
       let response: Response;
 
       try {
-        response = await fetch(prepared.url, outgoing(prepared, init, manual));
+        response = await fetch(prepared.url, outgoing(prepared, init, options.body, manual));
       } catch (error) {
         throw scrubError(error, prepared.plan, prepared.url);
       }
@@ -170,7 +178,7 @@ export function sensitiveFetch<T = unknown>(
         url: safeUrl(prepared.url),
         contentType: response.headers.get('content-type') ?? undefined,
       }),
-      init.responseFields
+      options.responseFields
     ) as T;
   };
 
@@ -183,18 +191,22 @@ export function sensitiveFetch<T = unknown>(
 function outgoing(
   prepared: PreparedRequest,
   init: SensitiveFetchInit & SensitiveFetchOptions,
+  rawBody: string | Uint8Array | undefined,
   manual: boolean
 ): RequestInit {
   // This package's own options share one object with `RequestInit`, which is
   // what makes the call site read well. They are stripped here rather than
   // handed to `fetch`, which would otherwise be given the caller's `log`
-  // callback and `responseFields` object to ignore.
+  // callback and `responseFields` object to ignore. What `fetch` is handed is
+  // built from the caller's own fields, as it always was; the body this package
+  // sends is the one `sensitiveFetch` read from its copy, since a destructured
+  // default reads `Object.prototype` like any other.
   const {
     headers: _headers,
     searchParams: _searchParams,
     sensitiveJson: _json,
     form: _form,
-    body: rawBody,
+    body: _body,
     context: _context,
     reason: _reason,
     allowedHosts: _allowedHosts,

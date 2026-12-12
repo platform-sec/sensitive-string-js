@@ -17,6 +17,7 @@ import type {
   SensitiveInstanceOptions,
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { KyInstance, Options } from 'ky';
 
 import { scrubError, scrubResponse } from './scrub.js';
@@ -145,14 +146,26 @@ function withInstanceHeaders(
 
 export function createSensitiveKy(
   client: KyInstance,
-  options: SensitiveKyOptions & { prefix?: string } = {}
+  instanceOptions: SensitiveKyOptions & { prefix?: string } = {}
 ): SensitiveKy {
+  // The instance options and each call's config are read through copies
+  // holding only what the caller set. Every field here is one a caller usually
+  // leaves out, and read directly, a field written onto `Object.prototype` by
+  // a merge of untrusted JSON answered instead: an inherited `prefix` resolved
+  // a relative URL against the attacker's host and sent the credential there,
+  // an inherited `maxRedirects` lifted the hop budget, and an inherited `form`
+  // or `method` replaced the request the caller built. ky is still handed
+  // options built from the caller's own fields, and reads some of them, such
+  // as `json`, through the prototype chain itself.
+  const options = ownOptions(instanceOptions);
+
   if (options.prefix !== undefined) {
     prefixes.set(client, options.prefix);
   }
 
   async function attempt(
     url: string,
+    callerConfig: SensitiveKyRequestConfig,
     config: SensitiveKyRequestConfig,
     attemptNumber: number
   ): Promise<{ response: Response; prepared: PreparedRequest }> {
@@ -187,7 +200,7 @@ export function createSensitiveKy(
       let response: Response;
 
       try {
-        response = await client(prepared.url, outgoing(prepared, config, manual));
+        response = await client(prepared.url, outgoing(prepared, callerConfig, manual));
       } catch (error) {
         // ky throws on every non-2xx, so a 3xx under `redirect: 'manual'`
         // arrives as an `HTTPError` rather than as a response. The hop loop
@@ -288,8 +301,9 @@ export function createSensitiveKy(
 
   function send<T>(
     url: string,
-    config: SensitiveKyRequestConfig = {}
+    callerConfig: SensitiveKyRequestConfig = {}
   ): SensitiveResponsePromise<T> {
+    const config = ownOptions(callerConfig);
     const budget = options.retries ?? 0;
 
     const settle = (async () => {
@@ -300,7 +314,7 @@ export function createSensitiveKy(
 
       for (let attemptNumber = 1; ; attemptNumber += 1) {
         try {
-          return await attempt(resolved, config, attemptNumber);
+          return await attempt(resolved, callerConfig, config, attemptNumber);
         } catch (error) {
           // A refusal from this package is not something a retry can fix, and
           // retrying it would reveal again for no reason.

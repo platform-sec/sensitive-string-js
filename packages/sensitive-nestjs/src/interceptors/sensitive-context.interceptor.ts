@@ -7,7 +7,11 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { withRevealContext, type RevealContext } from '@platform-sec/sensitive-string-core';
+import {
+  ownOptions,
+  withRevealContext,
+  type RevealContext,
+} from '@platform-sec/sensitive-string-core';
 import type { Observable } from 'rxjs';
 import { REVEAL_CONTEXT_KEY, SENSITIVE_CONTEXT_FACTORY } from '../constants.js';
 import type { HandlerRevealContext, RevealContextFactory } from '../types.js';
@@ -82,9 +86,14 @@ function mergeContexts(
     return base;
   }
 
+  // `tags` read from copies of what each side set. Either usually names no
+  // tags, and read directly, an inherited `tags` written onto
+  // `Object.prototype` by a merge of untrusted JSON was spread into the merged
+  // context as its own: core's destination binding then read the attacker's
+  // `principal` as a fact, and a value bound to that principal was revealed.
   return {
     ...base,
     ...override,
-    tags: { ...base.tags, ...override.tags },
+    tags: { ...ownOptions(base).tags, ...ownOptions(override).tags },
   };
 }

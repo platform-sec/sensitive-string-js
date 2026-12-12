@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 
-import { redactCopy } from '@platform-sec/sensitive-string-core';
+import { ownOptions, redactCopy } from '@platform-sec/sensitive-string-core';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 import { isAuthHeader, isStrippedAcrossOrigins } from './auth.js';
@@ -203,8 +203,21 @@ function proxyHost(proxy: string | URL | undefined): string | undefined {
 /** Steps 1 to 5. Throws before revealing anything when a check fails. */
 export function prepareRequest(
   incoming: OutgoingRequest,
-  options: PrepareOptions
+  callerOptions: PrepareOptions
 ): PreparedRequest {
+  // Both objects are read through copies holding only what the caller set.
+  // Every option here is one a caller usually leaves out, so a plain read
+  // answered from `Object.prototype` once a merge of untrusted JSON had written
+  // `{"__proto__": {...}}` anywhere in the process: an inherited
+  // `allowInsecureTransport` sent a credential over plain `http://`, and an
+  // inherited `allowedHosts` followed a redirect to the attacker's host with
+  // the header attached. The request's optional fields are read the same way,
+  // so an inherited `proxy`, `headers` or `body` is not added to the request.
+  // A wrapper that hands in `{ ...init, client }` is covered too, since a
+  // spread copy still inherits.
+  const options = ownOptions(callerOptions);
+  const described = ownOptions(incoming);
+
   // A redirect target is the URL the server named and nothing else. The
   // caller's query belongs to the request they made, so it is merged on the
   // first hop only. Re-applying it on every hop carried a wrapped query
@@ -213,10 +226,13 @@ export function prepareRequest(
   // against GHSA-p2f4-r6v6-j797 and withdrew on reasoning that held only for
   // the delegated mode. Dropped here rather than in each wrapper, so a wrapper
   // cannot forget.
+  //
+  // Built on a null prototype like the copy it comes from: a literal spread
+  // would inherit again, and `request.proxy` below would read `Object.prototype`.
   const request: OutgoingRequest =
-    (options.hop ?? 1) > 1 && incoming.query !== undefined
-      ? { ...incoming, query: undefined }
-      : incoming;
+    (options.hop ?? 1) > 1 && described.query !== undefined
+      ? Object.assign(Object.create(null) as OutgoingRequest, described, { query: undefined })
+      : described;
 
   const url = new URL(request.url);
   const method = request.method.toUpperCase();

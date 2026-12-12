@@ -16,6 +16,7 @@ import type {
   SensitiveInstanceOptions,
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 
 import { scrubError, scrubResponse } from './scrub.js';
@@ -161,6 +162,7 @@ function resolveValidateStatus(
 function outgoingConfig(
   prepared: PreparedRequest,
   config: SensitiveAxiosRequestConfig,
+  settings: SensitiveAxiosRequestConfig,
   manualRedirects: boolean,
   client: AxiosInstance,
   dropped: readonly string[] = []
@@ -209,7 +211,10 @@ function outgoingConfig(
     // same as absent, so `??` cannot be used to fall through to the defaults:
     // a caller who passed `validateStatus: null` had every status turned back
     // into an error the moment the wrapper started following hops.
-    const callerValidates = resolveValidateStatus(config, client);
+    //
+    // Read from `settings`, the copy of what the caller set: `in` finds an
+    // inherited `validateStatus` as readily as a property access does.
+    const callerValidates = resolveValidateStatus(settings, client);
 
     // The one axios option the wrapper touches beyond redirects, and only while
     // it is following them: a 3xx has to come back as a response for the hop
@@ -224,9 +229,23 @@ function outgoingConfig(
 
 export function createSensitiveAxios(
   client: AxiosInstance,
-  options: SensitiveAxiosOptions = {}
+  instanceOptions: SensitiveAxiosOptions = {}
 ): SensitiveAxios {
-  async function send<T>(config: SensitiveAxiosRequestConfig): Promise<SensitiveAxiosResponse<T>> {
+  // The instance options and each call's config are read through copies
+  // holding only what the caller set. Every field here is one a caller usually
+  // leaves out, and read directly, a field written onto `Object.prototype` by
+  // a merge of untrusted JSON answered instead: an inherited `proxy: false`
+  // tagged a request through an environment proxy as direct, so a value bound
+  // to the destination host was revealed into the proxy; an inherited
+  // `maxRedirects` lifted the hop budget, and an inherited `url`, `data` or
+  // `method` replaced the request the caller built. axios is still handed a
+  // config built from the caller's own fields.
+  const options = ownOptions(instanceOptions);
+
+  async function send<T>(
+    callerConfig: SensitiveAxiosRequestConfig
+  ): Promise<SensitiveAxiosResponse<T>> {
+    const config = ownOptions(callerConfig);
     const method = (config.method ?? 'get').toUpperCase();
     const budget = config.maxRedirects ?? options.maxRedirects ?? 5;
 
@@ -276,7 +295,14 @@ export function createSensitiveAxios(
 
       try {
         response = await client.request<T>(
-          outgoingConfig(prepared, { ...config, method: currentMethod }, manual, client, dropped)
+          outgoingConfig(
+            prepared,
+            { ...callerConfig, method: currentMethod },
+            config,
+            manual,
+            client,
+            dropped
+          )
         );
       } catch (error) {
         throw scrubError(error, prepared.plan);

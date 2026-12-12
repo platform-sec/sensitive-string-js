@@ -1,4 +1,4 @@
-import { createChildContext } from '@platform-sec/sensitive-string-core';
+import { createChildContext, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 
 import type { ContextOption, RequestDescriptor } from './types.js';
@@ -26,12 +26,21 @@ import type { ContextOption, RequestDescriptor } from './types.js';
  * assembled at run time from user options, which is exactly what this is.
  */
 export function buildAttemptContext(
-  request: RequestDescriptor,
+  descriptor: RequestDescriptor,
   client: string,
   option: ContextOption | undefined,
   reason: string | undefined
 ): RevealContext {
-  const supplied = typeof option === 'function' ? option(request) : option;
+  const given = typeof option === 'function' ? option(descriptor) : option;
+  // `proxy` is absent for a direct request, and an inherited one would tag
+  // every reveal with a machine the request never reaches.
+  const request = ownOptions(descriptor);
+  // Read through a copy of what the caller set. A context object usually names
+  // no `tags`, and an inherited one written onto `Object.prototype` by a merge
+  // of untrusted JSON was spread into every reveal's tags, where core's
+  // destination binding reads `principal` as a fact: a value bound to one
+  // principal was revealed under a context that never named it.
+  const supplied = given === undefined ? undefined : ownOptions(given);
 
   const overrides: Partial<RevealContext> & { name: string } = {
     name: supplied?.name ?? `${request.method} ${request.url}`,

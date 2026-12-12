@@ -1,4 +1,8 @@
-import { SensitiveString, type SensitivityClass } from '@platform-sec/sensitive-string-core';
+import {
+  SensitiveString,
+  ownOptions,
+  type SensitivityClass,
+} from '@platform-sec/sensitive-string-core';
 import type { Request, RequestHandler } from 'express';
 import { compileNameFields } from './fields.js';
 import type { SensitiveHeadersOptions, SensitiveRequest } from './types.js';
@@ -50,7 +54,10 @@ interface CompiledHeader {
  * });
  * ```
  */
-export function sensitiveHeaders(options: SensitiveHeadersOptions): RequestHandler {
+export function sensitiveHeaders(headersOptions: SensitiveHeadersOptions): RequestHandler {
+  // Read through a copy of what the caller set, so a caller who left `fields`
+  // out is refused rather than handed one inherited from `Object.prototype`.
+  const options = ownOptions(headersOptions);
   const headers: CompiledHeader[] = Object.entries(
     compileNameFields(options.fields, 'sensitiveHeaders')
   ).map(([name, entry]) => ({ name, klass: entry.klass, label: entry.label }));

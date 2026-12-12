@@ -1,3 +1,4 @@
+import { ownOptions } from '@platform-sec/sensitive-string-core';
 import type { FastifyInstance, FastifyPluginAsync, FastifySchema } from 'fastify';
 import fp from 'fastify-plugin';
 import { DEFAULT_CONTENT_TYPES, installBodyWrapping } from './body.js';
@@ -14,7 +15,13 @@ const NAME = '@platform-sec/sensitive-string-fastify';
 // The async form, though nothing here awaits: it is what turns an option error
 // into a rejected `register()`. Measured, a synchronous throw from the callback
 // form escapes avvio as an uncaught exception instead.
-const plugin: FastifyPluginAsync<SensitivePluginOptions> = async (fastify, options) => {
+const plugin: FastifyPluginAsync<SensitivePluginOptions> = async (fastify, pluginOptions) => {
+  // Read through a copy of what the caller set. Every option is one a caller
+  // may leave out, and read directly, a field written onto `Object.prototype`
+  // by a merge of untrusted JSON answered instead: an inherited `contentTypes`
+  // narrowed the bodies this plugin wraps, so a JSON body's password reached
+  // the handler as a plain string.
+  const options = ownOptions(pluginOptions);
   const bodyFields =
     options.body === undefined
       ? undefined

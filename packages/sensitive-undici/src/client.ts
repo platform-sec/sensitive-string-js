@@ -19,6 +19,8 @@ import type {
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
 
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+
 import { scrubError } from './scrub.js';
 
 /**
@@ -79,8 +81,15 @@ export interface SensitiveUndiciResponse<T> {
 
 export async function sensitiveRequest<T = unknown>(
   url: string,
-  options: SensitiveUndiciRequestOptions & SensitiveUndiciOptions = {}
+  callerOptions: SensitiveUndiciRequestOptions & SensitiveUndiciOptions = {}
 ): Promise<SensitiveUndiciResponse<T>> {
+  // Every field this package reads is one a caller usually leaves out, so each
+  // is read from a copy holding only what the caller set. Read directly, a
+  // field written onto `Object.prototype` by a merge of untrusted JSON answered
+  // instead: an inherited `maxRedirects` lifted the hop budget, and an
+  // inherited `json`, `form` or `method` replaced the request the caller built.
+  // What undici is handed is still built from the caller's own fields.
+  const options = ownOptions(callerOptions);
   let currentUrl = new URL(url).toString();
   let currentMethod = (options.method ?? 'GET').toUpperCase();
   let body = options.json;
@@ -123,7 +132,7 @@ export async function sensitiveRequest<T = unknown>(
 
     try {
       response = await undiciRequest(prepared.url, {
-        ...requestRest(options),
+        ...requestRest(callerOptions),
         method: currentMethod,
         headers,
         ...(outBody === undefined ? {} : { body: outBody }),

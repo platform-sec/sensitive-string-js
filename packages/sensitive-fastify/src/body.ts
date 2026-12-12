@@ -1,5 +1,6 @@
 import {
   checkSensitiveFieldsWrapped,
+  ownOptions,
   wrapSensitiveByPath,
 } from '@platform-sec/sensitive-string-core';
 import type { FastifyContextConfig, FastifyInstance, FastifyRequest } from 'fastify';
@@ -113,7 +114,12 @@ function fieldsFor(
     return cached;
   }
 
-  const declared = config.sensitive?.body;
+  // Read through copies of what the route declared. A route usually declares
+  // no `sensitive`, and read directly, one inherited from `Object.prototype`
+  // was merged over the scope's map: a field the scope declared a credential
+  // was wrapped as `sensitive` instead.
+  const sensitive = ownOptions(config).sensitive;
+  const declared = sensitive === undefined ? undefined : ownOptions(sensitive).body;
   const merged = mergeFields(
     scopeFields,
     declared === undefined ? undefined : compilePathFields(declared, 'route config.sensitive.body')
