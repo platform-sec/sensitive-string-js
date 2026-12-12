@@ -54,7 +54,7 @@ afterEach(() => {
 
 /**
  * Resolve once a datagram has arrived and 50 ms have passed with nothing more,
- * or after five seconds. Loopback UDP is not synchronous, and a fixed wait lost
+ * or after five seconds with none; throw if datagrams are still arriving then. Loopback UDP is not synchronous, and a fixed wait lost
  * the datagram whenever the suite ran beside the rest of `pnpm verify`. The
  * quiet spell is what lets a canary check see a second datagram sent in a later
  * tick, which returning at the first would miss. It is the whole window: a
@@ -62,16 +62,21 @@ afterEach(() => {
  * idle machine as on a loaded one.
  */
 async function arrived(packets: readonly string[]): Promise<void> {
+  // One deadline for both waits, inside the test's 10 s timeout. Datagrams
+  // still arriving at it are a failure of their own, named as one.
   const until = Date.now() + 5_000;
 
   while (packets.length === 0 && Date.now() < until) {
     await new Promise((done) => setTimeout(done, 5));
   }
 
-  // Bounded too, so a stream of datagrams fails the assertions, not the timeout.
-  const settled = Date.now() + 5_000;
   let seen = -1;
-  while (seen !== packets.length && Date.now() < settled) {
+  while (seen !== packets.length) {
+    if (Date.now() >= until) {
+      throw new Error(
+        `datagrams were still arriving after 5000 ms: ${String(packets.length)} so far`
+      );
+    }
     seen = packets.length;
     await new Promise((done) => setTimeout(done, 50));
   }

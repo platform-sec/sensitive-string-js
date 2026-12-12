@@ -35,15 +35,22 @@ async function waitFor(done: () => boolean, deadline: number): Promise<void> {
 }
 
 /**
- * Resolve once 50 ms pass with nothing more received, or after
- * {@link DELIVERY_DEADLINE} if datagrams keep coming, so a stream of them
- * fails the test's assertions rather than its timeout.
+ * Resolve once 50 ms pass with nothing more received. Throw if datagrams are
+ * still arriving after {@link DELIVERY_DEADLINE}: an exporter that sends
+ * without end is a failure in itself, whatever the test's assertions count,
+ * and named as one rather than as the test's timeout.
  */
 async function quiet(received: readonly unknown[]): Promise<void> {
   const until = Date.now() + DELIVERY_DEADLINE;
   let seen = -1;
 
-  while (seen !== received.length && Date.now() < until) {
+  while (seen !== received.length) {
+    if (Date.now() >= until) {
+      throw new Error(
+        `datagrams were still arriving after ${String(DELIVERY_DEADLINE)} ms: ` +
+          `${String(received.length)} so far`
+      );
+    }
     seen = received.length;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -441,7 +448,9 @@ describe('StatsDExporter', () => {
     void String(new SensitiveString(CANARY, 'credential', 'api_key'));
 
     // The throw would escape from the lookup's callback, outside this test's
-    // stack, so only an uncaughtException listener sees it here.
+    // stack, so only an uncaughtException listener sees it here. While the
+    // listener is on, vitest reports no uncaught exception of this worker
+    // itself, so `escaped` is the only record of one, unrelated ones included.
     process.on('uncaughtException', listener);
 
     try {
@@ -454,8 +463,10 @@ describe('StatsDExporter', () => {
       process.off('uncaughtException', listener);
     }
 
+    expect(escaped.map((error) => (error instanceof Error ? error.stack : String(error)))).toEqual(
+      []
+    );
     expect(reported).toBe(1);
-    expect(escaped).toEqual([]);
   });
 
   it('starts one timer however many times start() is called, and does not hold the process open', () => {
