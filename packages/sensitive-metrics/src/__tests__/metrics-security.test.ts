@@ -53,6 +53,19 @@ afterEach(() => {
 });
 
 /**
+ * Resolve once a datagram has arrived, or after five seconds. Loopback UDP is
+ * not synchronous, and a fixed wait lost the datagram whenever the suite ran
+ * beside the rest of `pnpm verify`; the assertions after say which it was.
+ */
+async function arrived(packets: readonly string[]): Promise<void> {
+  const until = Date.now() + 5_000;
+
+  while (packets.length === 0 && Date.now() < until) {
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+/**
  * Everything a value can be put through here, so a canary check covers the
  * whole surface rather than the one path a test happened to pick.
  */
@@ -100,7 +113,7 @@ describe('INV-MET-001: no metric carries the value', () => {
     exercise(new SensitiveString(CANARY, 'credential', 'key'), metrics);
     statsd.flush();
 
-    await new Promise((done) => setTimeout(done, 50));
+    await arrived(packets);
     statsd.stop();
 
     expect(packets.join('\n')).not.toContain(CANARY);
@@ -279,7 +292,7 @@ describe('the isolate boundary, which the headline number depends on', () => {
     );
 
     await new Promise((done) => worker.on('exit', done));
-    await new Promise((done) => setTimeout(done, 100));
+    await arrived(datagrams);
 
     // The main thread saw its own rendering and not one of the worker's five.
     expect(mainThread.getRedactionCount()).toBe(1);

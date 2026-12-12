@@ -22,6 +22,28 @@ function started(...args: ConstructorParameters<typeof MetricsCollector>): Metri
   return created;
 }
 
+/** How long a datagram a test expects may take, which only a stalled machine reaches. */
+const DELIVERY_DEADLINE = 5_000;
+
+/** Resolve once `done()` holds, or once `deadline` milliseconds have passed. */
+async function waitFor(done: () => boolean, deadline: number): Promise<void> {
+  const until = Date.now() + deadline;
+
+  while (!done() && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** Resolve once 50 ms pass with nothing more received. */
+async function quiet(received: readonly unknown[]): Promise<void> {
+  let seen = -1;
+
+  while (seen !== received.length) {
+    seen = received.length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /**
  * A real StatsD server on loopback.
  *
@@ -32,7 +54,7 @@ function started(...args: ConstructorParameters<typeof MetricsCollector>): Metri
 async function listener(): Promise<{
   port: number;
   received: string[];
-  drain: () => Promise<string[]>;
+  drain: (datagrams?: number) => Promise<string[]>;
 }> {
   const socket = createSocket('udp4');
   const received: string[] = [];
@@ -51,11 +73,15 @@ async function listener(): Promise<{
   return {
     port,
     received,
-    // UDP delivery on loopback is effectively immediate but not synchronous,
-    // so the datagrams are collected after the event loop has turned rather
-    // than read straight after `flush()`.
-    drain: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    // UDP delivery on loopback is not synchronous, and under load it is not
+    // quick either: a fixed 50 ms wait lost datagrams whenever the suite ran
+    // beside the rest of `pnpm verify`. So this waits for the datagrams a test
+    // expects, then for a quiet spell, in which a datagram the test does not
+    // expect (a second flush that should have sent nothing) would arrive. Told
+    // to expect none, it waits the longest, since only time can show nothing.
+    drain: async (datagrams = 1) => {
+      await waitFor(() => received.length >= datagrams, datagrams === 0 ? 250 : DELIVERY_DEADLINE);
+      await quiet(received);
       return received.flatMap((packet) => packet.split('\n'));
     },
   };
@@ -118,7 +144,7 @@ describe('StatsDExporter', () => {
     void String(secret);
     statsd.flush();
 
-    const lines = await server.drain();
+    const lines = await server.drain(2);
     const redactions = lines.filter((line) => line.startsWith('sensitive_redactions_total:'));
 
     expect(redactions).toEqual([
@@ -156,7 +182,7 @@ describe('StatsDExporter', () => {
     void String(secret);
     statsd.flush();
 
-    const lines = await server.drain();
+    const lines = await server.drain(2);
 
     expect(lines).not.toContain(expect.stringContaining(':-'));
     expect(lines.filter((line) => line.startsWith('sensitive_redactions_total:'))).toEqual([
@@ -271,7 +297,7 @@ describe('StatsDExporter', () => {
     }
 
     statsd.flush();
-    await server.drain();
+    await server.drain(2);
 
     expect(server.received.length).toBeGreaterThan(1);
     for (const packet of server.received) {
@@ -301,7 +327,7 @@ describe('StatsDExporter', () => {
     void String(new SensitiveString(CANARY, 'credential', 'api_key'));
     statsd.flush();
 
-    expect(await server.drain()).toEqual([]);
+    expect(await server.drain(0)).toEqual([]);
   });
 
   it('drops a TCP flush rather than buffering without bound when the far end stops reading', async () => {
