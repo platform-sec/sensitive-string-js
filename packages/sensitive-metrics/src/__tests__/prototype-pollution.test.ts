@@ -236,34 +236,59 @@ describe('StatsDExporter reads only what the caller set', () => {
   }
 
   /** A UDP socket and a TCP server on one loopback port, recording both. */
+  /** Bind `start` and resolve, or reject with the bind's error. */
+  function bound(target: Server | UdpSocket, start: () => void): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      target.once('error', reject);
+      target.once('listening', () => {
+        target.off('error', reject);
+        resolve();
+      });
+      start();
+    });
+  }
+
+  /**
+   * A UDP and a TCP listener on one port. The port the kernel gives one
+   * protocol can be taken in the other by a test file running alongside, so a
+   * collision is retried on a fresh port rather than failing the test.
+   */
   async function listener(): Promise<Listener> {
     const received: string[] = [];
-    const udp: UdpSocket = createSocket('udp4');
-
-    udp.on('message', (message) => received.push(`udp ${message.toString()}`));
-    await new Promise<void>((resolve) => udp.bind(0, '127.0.0.1', resolve));
-
-    const { port } = udp.address();
     const connections: TcpSocket[] = [];
-    const tcp: Server = createServer((socket) => {
-      connections.push(socket);
-      socket.on('data', (data) => received.push(`tcp ${data.toString()}`));
-    });
 
-    await new Promise<void>((resolve) => tcp.listen(port, '127.0.0.1', resolve));
+    for (let attempt = 1; ; attempt += 1) {
+      const udp: UdpSocket = createSocket('udp4');
+      udp.on('message', (message) => received.push(`udp ${message.toString()}`));
+      await bound(udp, () => udp.bind(0, '127.0.0.1'));
 
-    return {
-      port,
-      received,
-      async close() {
-        for (const socket of connections) {
-          socket.destroy();
-        }
+      const { port } = udp.address();
+      const tcp: Server = createServer((socket) => {
+        connections.push(socket);
+        socket.on('data', (data) => received.push(`tcp ${data.toString()}`));
+      });
 
-        await new Promise<void>((resolve) => tcp.close(() => resolve()));
+      try {
+        await bound(tcp, () => tcp.listen(port, '127.0.0.1'));
+      } catch (error) {
         await new Promise<void>((resolve) => udp.close(() => resolve()));
-      },
-    };
+        if (attempt >= 20) throw error;
+        continue;
+      }
+
+      return {
+        port,
+        received,
+        async close() {
+          for (const socket of connections) {
+            socket.destroy();
+          }
+
+          await new Promise<void>((resolve) => tcp.close(() => resolve()));
+          await new Promise<void>((resolve) => udp.close(() => resolve()));
+        },
+      };
+    }
   }
 
   /** Flush once and collect what arrived, or nothing, within a short wait. */
