@@ -495,6 +495,38 @@ describe('TTL security', () => {
       expect(String(seen)).not.toContain(CANARY);
     });
 
+    it('is not handed the guard state as this, and cannot revive the value', () => {
+      const receivers: unknown[] = [];
+      const audited: string[] = [];
+
+      // A method, so `this` is whatever the library calls it on. A credential,
+      // whose default policy forbids renewal.
+      const options = {
+        ttl: MINUTE,
+        onExpire(this: unknown): void {
+          receivers.push(this);
+          (this as { deadline: number }).deadline = Date.now() + 60 * MINUTE;
+        },
+      };
+      const token = new SensitiveString(CANARY, 'credential', 'token', options);
+      const ctx: RevealContext = {
+        name: 'onexpire-receiver',
+        reason: 'test',
+        auditReveal: (_value, details) => {
+          audited.push(details.operation);
+        },
+      };
+
+      advance(MINUTE);
+      expect(() => token.reveal(ctx)).toThrow(ExpiredSensitiveValueError);
+      expect(receivers).toEqual([undefined]);
+
+      // Still expired: nothing the callback could reach moved the deadline.
+      expect(() => token.reveal(ctx)).toThrow(ExpiredSensitiveValueError);
+      expect(token.isExpired()).toBe(true);
+      expect(audited).toEqual([]);
+    });
+
     it('does not fire from inspection or redaction', () => {
       const onExpire = vi.fn();
       const token = new SensitiveString(CANARY, 'sensitive', 'token', { ttl: MINUTE, onExpire });

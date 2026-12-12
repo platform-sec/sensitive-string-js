@@ -231,6 +231,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `onExpire` is called as a plain function, with `this` undefined. It used to be called as a method
+  of the value's expiry state, so a callback written as a method could move the deadline, allow
+  renewal or plan one, and a later reveal of an expired value returned the plaintext with no
+  `renew()`, no policy check and no audit record of a renewal, even for a credential whose policy
+  forbids renewing. A callback that read `this` now gets `undefined`. Present since expiry was added.
 - A value's policy was looked up through an ordinary getter, so an own `policy` property written on
   an unfrozen instance replaced it: that object then decided the redaction, the policy hook and
   constant-time comparison, and `String(value)` could return the plaintext of a revoked or expired

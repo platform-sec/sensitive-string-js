@@ -408,8 +408,16 @@ function expiredDeadline(state: ExpiryState, now: number, notify: boolean): numb
   if (notify && !state.notified) {
     state.notified = true;
 
+    // Called as a plain function, never as a method of the state: a callback
+    // written as a method would otherwise get the guard's own state as `this`,
+    // and could move its deadline or plan a renewal with no `renew()`, no
+    // policy and no audit.
+    const { onExpire } = state;
+
     try {
-      state.onExpire?.();
+      if (onExpire !== undefined) {
+        Reflect.apply(onExpire, undefined, []);
+      }
     } catch {
       // A notification that fails must not replace the expiry error with its
       // own, which would hide why the operation was denied.
