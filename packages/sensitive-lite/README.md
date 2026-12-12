@@ -27,7 +27,7 @@ is refused with `ForeignCopyError` where it is handed in.
 
 ```typescript
 import { createSensitive } from '@platform-sec/sensitive-string-lite';
-import { ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { ttlGuard, ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
 
 const ApiKey = createSensitive({
   policies: {
@@ -40,7 +40,7 @@ const ApiKey = createSensitive({
       },
     },
   },
-  kinds: [ttlKind],
+  kinds: [ttlGuardKind],
 });
 
 const key = new ApiKey(process.env.API_KEY!, 'credential', 'api_key', {
@@ -52,13 +52,13 @@ key.reveal({ name: 'call-api', reason: 'auth' }); // the context is required, ne
 ```
 
 Revocation by label belongs to the lists a class is given, not to the process. A class whose
-values should be revocable by label is given `revocationKind` and a `Revocations`:
+values should be revocable by label is given `revocationGuardKind` and a `Revocations`:
 
 ```typescript
-import { Revocations, revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+import { Revocations, revocationGuardKind } from '@platform-sec/sensitive-string-lite/revocation';
 
 const revocations = new Revocations();
-const Token = createSensitive({ kinds: [revocationKind], revocations });
+const Token = createSensitive({ kinds: [revocationGuardKind], revocations });
 
 const token = new Token(raw, 'credential', 'api_key');
 revocations.revokeByLabel('api_key', 'rotated');

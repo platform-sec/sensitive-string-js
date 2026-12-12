@@ -5,7 +5,7 @@
 
 export {
   environmentGuard,
-  environmentKind,
+  environmentGuardKind,
   setEnvironmentInfo,
   getEnvironmentInfo,
   lockEnvironmentInfo,

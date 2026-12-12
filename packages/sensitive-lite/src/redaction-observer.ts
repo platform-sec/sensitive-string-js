@@ -205,7 +205,7 @@ function warnOnce(state: ObserverState, observer: RedactionObserver, error: unkn
  * `SensitiveString`'s are. A class without it reports nothing, and an
  * unobserved process pays one length read per rendering of a class with it.
  */
-export const redactionObserver = defineObserver('redaction', {
+export const redactionValueObserver = defineObserver('redaction', {
   rendered(value, surface) {
     if (redactionObservers.observers.length !== 0) {
       notifyRedaction(value.klass, value.label, surface);

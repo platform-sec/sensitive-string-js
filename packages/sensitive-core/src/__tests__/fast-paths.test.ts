@@ -35,7 +35,7 @@ import {
   type WireFields,
 } from '@platform-sec/sensitive-string-lite';
 import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
-import { ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
 
 const CANARY = 'LEAKED_SECRET_fast_paths_41c7d2';
 const CTX: RevealContext = { name: 'fast-paths', reason: 'test' };
@@ -464,7 +464,7 @@ describe('a class with two kinds that shape', () => {
       decode: () => [],
     };
     const Both = createSensitive({
-      kinds: [ttlKind, kind],
+      kinds: [ttlGuardKind, kind],
       policies: {
         sensitive: { name: 'sensitive', redact: () => '[R]', defaultTtl: 60_000 } as never,
       },

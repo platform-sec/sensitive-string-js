@@ -825,7 +825,7 @@ export function environmentSpec(options: SensitiveStringOptions): GuardSpec | un
  * `UnserializableRestrictionError`, as it always has, and the handoff as a
  * kind that refused, which the handoff reports as `restrictions`.
  */
-export const environmentKind: GuardKind = defineBuiltinKind({
+export const environmentGuardKind: GuardKind = defineBuiltinKind({
   kind: 'environment',
   fields: ['restrictions'],
   policyFields: [],

@@ -28,14 +28,14 @@ import { getCurrentRevealContext } from './context.js';
 import { bindSensitive, Sensitive } from '@platform-sec/sensitive-string-lite';
 import { registryPolicies } from '@platform-sec/sensitive-string-lite/registry';
 import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/options';
-import { environmentKind } from '@platform-sec/sensitive-string-lite/environment';
-import { destinationKind } from '@platform-sec/sensitive-string-lite/destination';
-import { releaseKind } from '@platform-sec/sensitive-string-lite/release';
+import { environmentGuardKind } from '@platform-sec/sensitive-string-lite/environment';
+import { destinationGuardKind } from '@platform-sec/sensitive-string-lite/destination';
+import { releaseGuardKind } from '@platform-sec/sensitive-string-lite/release';
 import * as devModeEntry from '@platform-sec/sensitive-string-lite/dev-mode';
 import type { DevInfo } from '@platform-sec/sensitive-string-lite/dev-mode';
 import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
 import * as sealingEntry from '@platform-sec/sensitive-string-lite/sealing';
-import { redactionObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
+import { redactionValueObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
 import * as budgetEntry from '@platform-sec/sensitive-string-lite/budget';
 import * as revocationEntry from '@platform-sec/sensitive-string-lite/revocation';
 import * as ttlEntry from '@platform-sec/sensitive-string-lite/ttl';
@@ -69,10 +69,11 @@ import type {
  */
 const { devInfo, devModeObserver, registerLibraryFile } = devModeEntry;
 const { isSealed, sealedStorage } = sealingEntry;
-const { budgetKind, isExhausted, revealsRemaining } = budgetEntry;
-const { isRevoked, processRevocations, revocationKind, revocationReason, revoke, revokedAt } =
+const { budgetGuardKind, isExhausted, revealsRemaining } = budgetEntry;
+const { isRevoked, processRevocations, revocationGuardKind, revocationReason, revoke, revokedAt } =
   revocationEntry;
-const { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlKind, ttlRemaining } = ttlEntry;
+const { expiresAt, isExpired, isRenewable, renew, renewalCount, ttlGuardKind, ttlRemaining } =
+  ttlEntry;
 const hashing = { ...hashEntry };
 const masking = { ...maskEntry };
 const regex = { ...regexEntry };
@@ -102,11 +103,18 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
     bindSensitive(this, {
       policies: registryPolicies,
       // In the order the wire was decoded in before they were kinds.
-      kinds: [environmentKind, destinationKind, ttlKind, releaseKind, budgetKind, revocationKind],
+      kinds: [
+        environmentGuardKind,
+        destinationGuardKind,
+        ttlGuardKind,
+        releaseGuardKind,
+        budgetGuardKind,
+        revocationGuardKind,
+      ],
       options: sensitiveStringOptions,
       // The lists `revokeByLabel()` and `revokeByPattern()` write.
       revocations: processRevocations,
-      observers: [devModeObserver, redactionObserver, memoryHygieneObserver],
+      observers: [devModeObserver, redactionValueObserver, memoryHygieneObserver],
       storage: sealedStorage,
     });
   }

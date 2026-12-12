@@ -376,7 +376,7 @@ let isRevocations: (value: unknown) => value is Revocations;
  * @example
  * ```ts
  * const revocations = new Revocations();
- * const Token = createSensitive({ kinds: [revocationKind], revocations });
+ * const Token = createSensitive({ kinds: [revocationGuardKind], revocations });
  * const token = new Token(raw, 'credential', 'api_key');
  * revocations.revokeByLabel('api_key', 'rotated');
  * token.reveal(ctx); // throws RevokedSensitiveValueError
@@ -456,7 +456,7 @@ export function adoptLists(lists: RevocationLists): Revocations {
  * `undefined` for a class given none.
  *
  * @throws TypeError For anything but a `Revocations`, and for lists given to a
- *   class without `revocationKind`, whose values have no revocation guard to
+ *   class without `revocationGuardKind`, whose values have no revocation guard to
  *   read them.
  * @internal
  */
@@ -477,7 +477,7 @@ export function compileRevocations(
 
   if (!kinds.has('revocation')) {
     throw new TypeError(
-      `${who}: revocations needs revocationKind among the kinds; without it no value ` +
+      `${who}: revocations needs revocationGuardKind among the kinds; without it no value ` +
         'of the class has a revocation guard to read them'
     );
   }

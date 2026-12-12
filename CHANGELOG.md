@@ -74,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `Revocations`, label and pattern revocation lists as an object, and the `revocations` option of
-  `createSensitive()` and `bindSensitive()`, which needs `revocationKind`. A class's values are
+  `createSensitive()` and `bindSensitive()`, which needs `revocationGuardKind`. A class's values are
   revoked by label or pattern only through the lists it was given: `processRevocations`, the lists
   `revokeByLabel()`, `revokeByPattern()` and `pruneRevocations()` write, which `SensitiveString` is
   bound with, or a `new Revocations()` of the class's own, whose `revokeByLabel()`,
@@ -109,7 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `restrictions`, `destinations` and `releasedBy`) with a `TypeError` that names the guard asking
   for the same thing, where it used to read them; an option set to `undefined` counts as absent.
   Added `revocationGuard(registry)`, the spec of a revocation guard that checks a registry: a class
-  given `revocationKind` adds no revocation guard of its own beside it. `SensitiveString` reads the
+  given `revocationGuardKind` adds no revocation guard of its own beside it. `SensitiveString` reads the
   options as before.
 - Sealing is a storage a class is bound with instead of a branch inside the base class.
   `SensitiveString` is bound with it and behaves as before. A class from `createSensitive()` takes it
@@ -120,7 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Development mode, the redaction observers and memory hygiene are observers of a class instead of
   checks inside the base class. `SensitiveString` is bound with all three and behaves as before. A
   class from `createSensitive()` takes them as `observers`, exported as `devModeObserver`,
-  `redactionObserver` and `memoryHygieneObserver`, and has none by default: its values are not
+  `redactionValueObserver` and `memoryHygieneObserver`, and has none by default: its values are not
   recorded by `setDevMode()`, reported to `observeRedactions()`, tracked for
   `clearAllSensitiveValues()` or frozen unless the class was given the observer. Only the package
   makes an observer, since one is told the plaintext of every reveal. `__devInfo` is a member of
@@ -152,14 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and
   `releasedBy` out of the gate into guards of the reserved `revocation`, `ttl`, `budget`,
-  `environment`, `destination` and `release` kinds, with `revocationKind`, `ttlGuard()`, `ttlKind`,
-  `budgetGuard()`, `budgetKind`, `environmentGuard()`, `environmentKind`, `destinationGuard()`,
-  `destinationKind`, `releaseGuard()` and `releaseKind` exported for a class from
-  `createSensitive()`. Every value of a class given `revocationKind` gets a revocation guard, which
+  `environment`, `destination` and `release` kinds, with `revocationGuardKind`, `ttlGuard()`, `ttlGuardKind`,
+  `budgetGuard()`, `budgetGuardKind`, `environmentGuard()`, `environmentGuardKind`, `destinationGuard()`,
+  `destinationGuardKind`, `releaseGuard()` and `releaseGuardKind` exported for a class from
+  `createSensitive()`. Every value of a class given `revocationGuardKind` gets a revocation guard, which
   checks `revoke()`, the label and pattern lists of the class's `revocations` option and any
   `revocationRegistry`; `SensitiveString` has the kind and the process-global lists. A class from
   `createSensitive()` without the kind no longer revokes its values by label or pattern, refuses a payload carrying `revoked` or `revocationReason`, and still
-  checks a registry given through `revocationGuard()` but cannot send that value. `ttlKind` owns the
+  checks a registry given through `revocationGuard()` but cannot send that value. `ttlGuardKind` owns the
   `expiresAt` wire field and the `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`
   policy fields, so such a class given a policy with one of them, or a payload with a deadline,
   needs it, and without it refuses to serialize a value with a ttl guard. The revocation members (`revoke()`, `isRevoked`, `revocationReason`, `revokedAt`), the

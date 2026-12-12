@@ -5,7 +5,7 @@
 
 export {
   destinationGuard,
-  destinationKind,
+  destinationGuardKind,
   DestinationRestrictedError,
   type DestinationKind,
 } from '../destination.js';

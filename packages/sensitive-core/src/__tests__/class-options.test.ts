@@ -23,18 +23,18 @@ import {
   UnserializableGuardError,
 } from '../index.js';
 import { bindSensitive, createSensitive, guardsOf } from '@platform-sec/sensitive-string-lite';
-import { budgetGuard, budgetKind } from '@platform-sec/sensitive-string-lite/budget';
+import { budgetGuard, budgetGuardKind } from '@platform-sec/sensitive-string-lite/budget';
 import { registryPolicies } from '@platform-sec/sensitive-string-lite/registry';
 import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/options';
-import { destinationKind } from '@platform-sec/sensitive-string-lite/destination';
-import { environmentKind } from '@platform-sec/sensitive-string-lite/environment';
-import { releaseKind } from '@platform-sec/sensitive-string-lite/release';
+import { destinationGuardKind } from '@platform-sec/sensitive-string-lite/destination';
+import { environmentGuardKind } from '@platform-sec/sensitive-string-lite/environment';
+import { releaseGuardKind } from '@platform-sec/sensitive-string-lite/release';
 import {
   revocationGuard,
-  revocationKind,
+  revocationGuardKind,
   revoke,
 } from '@platform-sec/sensitive-string-lite/revocation';
-import { ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { ttlGuard, ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
 import { defineInspectMarker } from '../../../sensitive-lite/src/guard.js';
 import { LivePolicies, OptionReader } from '../../../sensitive-lite/src/class-policies.js';
 import { optionGuards } from '../../../sensitive-lite/src/option-guards.js';
@@ -65,12 +65,12 @@ const FACADE_OPTIONS: [keyof SensitiveStringOptions, unknown, string, string, ob
 ];
 
 const ALL_KINDS = [
-  environmentKind,
-  destinationKind,
-  ttlKind,
-  releaseKind,
-  budgetKind,
-  revocationKind,
+  environmentGuardKind,
+  destinationGuardKind,
+  ttlGuardKind,
+  releaseGuardKind,
+  budgetGuardKind,
+  revocationGuardKind,
 ];
 
 /** Every class that reads guards alone, including one given all six kinds. */
@@ -170,7 +170,7 @@ describe("SensitiveString's order", () => {
 describe('revocationGuard()', () => {
   it('stands in for the revocation guard of a class with the kind', () => {
     const registry = new RevocationList();
-    const Cls = createSensitive({ kinds: [revocationKind] });
+    const Cls = createSensitive({ kinds: [revocationGuardKind] });
     const value = new Cls(CANARY, 'sensitive', 'listed', { guards: [revocationGuard(registry)] });
     const plain = new Cls(CANARY, 'sensitive', 'plain');
 
@@ -286,7 +286,7 @@ describe('bindSensitive()', () => {
       static {
         bindSensitive(this, {
           policies: { credential: { ...getPolicy('credential'), redact: () => '[TOKEN]' } },
-          kinds: [ttlKind],
+          kinds: [ttlGuardKind],
         });
       }
     }
@@ -342,7 +342,7 @@ describe('registryPolicies and sensitiveStringOptions', () => {
     const Live = createSensitive({
       policies: registryPolicies,
       options: sensitiveStringOptions,
-      kinds: [ttlKind],
+      kinds: [ttlGuardKind],
     });
     const value = new Live(CANARY, 'sensitive', 'l', { ttl: 60_000 });
 

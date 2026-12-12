@@ -49,21 +49,27 @@ import {
   type GuardKind,
   type GuardSlot,
 } from '@platform-sec/sensitive-string-lite';
-import { ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { ttlGuard, ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
 import {
   budgetGuard,
-  budgetKind,
+  budgetGuardKind,
   isExhausted,
   revealsRemaining,
 } from '@platform-sec/sensitive-string-lite/budget';
-import { environmentGuard, environmentKind } from '@platform-sec/sensitive-string-lite/environment';
-import { destinationGuard, destinationKind } from '@platform-sec/sensitive-string-lite/destination';
+import {
+  environmentGuard,
+  environmentGuardKind,
+} from '@platform-sec/sensitive-string-lite/environment';
+import {
+  destinationGuard,
+  destinationGuardKind,
+} from '@platform-sec/sensitive-string-lite/destination';
 import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
-import { releaseGuard, releaseKind } from '@platform-sec/sensitive-string-lite/release';
+import { releaseGuard, releaseGuardKind } from '@platform-sec/sensitive-string-lite/release';
 import {
   processRevocations,
   revocationGuard,
-  revocationKind,
+  revocationGuardKind,
 } from '@platform-sec/sensitive-string-lite/revocation';
 // Internal: the construction point every derivation routes through.
 import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
@@ -117,12 +123,12 @@ describe('the reserved kinds', () => {
   );
 
   it("refuses a kind object of a reserved name that is not the package's", () => {
-    const forged: GuardKind = { ...releaseKind };
+    const forged: GuardKind = { ...releaseGuardKind };
 
     expect(() => createSensitive({ kinds: [forged] })).toThrow(
       "'release' is the kind of one of the package's own guards"
     );
-    expect(() => createSensitive({ kinds: [releaseKind] })).not.toThrow();
+    expect(() => createSensitive({ kinds: [releaseGuardKind] })).not.toThrow();
   });
 });
 
@@ -197,7 +203,7 @@ describe('release', () => {
       settle = resolve;
     });
     const spec = releaseGuard(verification);
-    const Bound = createSensitive({ kinds: [releaseKind] });
+    const Bound = createSensitive({ kinds: [releaseGuardKind] });
     const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
     const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
 
@@ -242,7 +248,7 @@ describe('release', () => {
   });
 
   it('drops it from the wire in a class given the release kind', async () => {
-    const Bound = createSensitive({ kinds: [releaseKind] });
+    const Bound = createSensitive({ kinds: [releaseGuardKind] });
     const value = new Bound(CANARY, 'sensitive', 'r', {
       guards: [releaseGuard(Promise.resolve(true))],
     });
@@ -330,13 +336,13 @@ describe('destination', () => {
       packageKinds: ['destination'],
     });
     expect((error as Error).message).toMatch(
-      /destinationKind from '@platform-sec\/sensitive-string-lite\/destination'/
+      /destinationGuardKind from '@platform-sec\/sensitive-string-lite\/destination'/
     );
     expect((error as Error).message).not.toContain(CANARY);
   });
 
   it('carries the binding across the wire in a class given the destination kind', () => {
-    const Bound = createSensitive({ kinds: [destinationKind] });
+    const Bound = createSensitive({ kinds: [destinationGuardKind] });
     const value = new Bound(CANARY, 'credential', 'd', { guards: [destinationGuard(binding)] });
 
     const wire = value.serialize(toward('api.example.com'));
@@ -360,7 +366,7 @@ describe('destination', () => {
   });
 
   it('carries the binding through a worker handoff', () => {
-    const Bound = createSensitive({ kinds: [destinationKind] });
+    const Bound = createSensitive({ kinds: [destinationGuardKind] });
     const value = new Bound(CANARY, 'credential', 'd', { guards: [destinationGuard(binding)] });
 
     const payload = toWorkerPayload({ token: value }, { context: toward('api.example.com') });
@@ -516,7 +522,7 @@ describe('environment', () => {
 
   it('carries the restrictions across the wire in a class given the environment kind', () => {
     declare('eu-west-1');
-    const Bound = createSensitive({ kinds: [environmentKind] });
+    const Bound = createSensitive({ kinds: [environmentGuardKind] });
     const value = new Bound(CANARY, 'sensitive', 'e', { guards: [environmentGuard(euOnly)] });
 
     const wire = value.serialize(undefined);
@@ -663,7 +669,7 @@ describe('budget', () => {
 
   it('gives each value built from one spec its own count', () => {
     const spec = budgetGuard({ maxReveals: 1 });
-    const Bound = createSensitive({ kinds: [budgetKind] });
+    const Bound = createSensitive({ kinds: [budgetGuardKind] });
     const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
     const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
 
@@ -676,7 +682,7 @@ describe('budget', () => {
   it('gives each value built from one spec its own window', () => {
     vi.useFakeTimers({ now: 0 });
     const spec = budgetGuard({ revealWindow: 1_000, maxRevealsPerWindow: 1 });
-    const Bound = createSensitive({ kinds: [budgetKind] });
+    const Bound = createSensitive({ kinds: [budgetGuardKind] });
     const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
     const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
 
@@ -694,7 +700,7 @@ describe('budget', () => {
   });
 
   it('keeps the members on the facade only', () => {
-    const Bound = createSensitive({ kinds: [budgetKind] });
+    const Bound = createSensitive({ kinds: [budgetGuardKind] });
     const value = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 1 })] });
 
     expect('revealsRemaining' in value).toBe(false);
@@ -704,7 +710,7 @@ describe('budget', () => {
 
   it('drops the budget from the wire, through the facade and a class given the kind', () => {
     const value = new SensitiveString(CANARY, 'sensitive', 'b', { maxReveals: 1 });
-    const Bound = createSensitive({ kinds: [budgetKind] });
+    const Bound = createSensitive({ kinds: [budgetGuardKind] });
     const bound = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 1 })] });
 
     const expected = { __sensitive: true, klass: 'sensitive', value: CANARY, label: 'b' };
@@ -757,7 +763,7 @@ describe('budget', () => {
   });
 
   it('refuses the handoff by the option names in a class given the kind', () => {
-    const Bound = createSensitive({ kinds: [budgetKind] });
+    const Bound = createSensitive({ kinds: [budgetGuardKind] });
     const value = new Bound(CANARY, 'sensitive', 'b', { guards: [budgetGuard({ maxReveals: 2 })] });
 
     expect(caught(() => toWorkerPayload({ token: value }))).toMatchObject({
@@ -797,7 +803,7 @@ describe('ttl', () => {
     vi.useFakeTimers({ now: 0 });
     const Bound = createSensitive({
       policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) },
-      kinds: [ttlKind],
+      kinds: [ttlGuardKind],
     });
     const value = new Bound(CANARY, 'sensitive', 't');
 
@@ -904,7 +910,7 @@ describe('ttl', () => {
     vi.useFakeTimers({ now: 0 });
     const Bound = createSensitive({
       policies: { sensitive: policy('sensitive', { maxTtl: 1_000, allowRenewal: false }) },
-      kinds: [ttlKind],
+      kinds: [ttlGuardKind],
     });
     const value = new Bound(CANARY, 'sensitive', 't', { guards: [ttlGuard({ ttl: 60_000 })] });
 
@@ -918,7 +924,7 @@ describe('ttl', () => {
   it('refuses a value without a deadline when the policy requires one, and two deadlines', () => {
     const Bound = createSensitive({
       policies: { credential: policy('credential', { requireExpiration: true }) },
-      kinds: [ttlKind],
+      kinds: [ttlGuardKind],
     });
 
     expect(() => new Bound(CANARY, 'credential', 't')).toThrow(/requires an expiration/);
@@ -935,7 +941,7 @@ describe('ttl', () => {
       createSensitive({ policies: { sensitive: policy('sensitive', { defaultTtl: 1_000 }) } })
     ).toThrow(
       "sets 'defaultTtl', which no kind reads; pass the guard kind that reads it in kinds, " +
-        "which is ttlKind from '@platform-sec/sensitive-string-lite/ttl'"
+        "which is ttlGuardKind from '@platform-sec/sensitive-string-lite/ttl'"
     );
   });
 
@@ -977,7 +983,7 @@ describe('ttl', () => {
   it('gives each value built from one spec its own deadline', () => {
     vi.useFakeTimers({ now: 0 });
     const spec = ttlGuard({ ttl: 1_000 });
-    const Bound = createSensitive({ kinds: [ttlKind] });
+    const Bound = createSensitive({ kinds: [ttlGuardKind] });
     const one = new Bound('one', 'sensitive', 'one', { guards: [spec] });
     const two = new Bound('two', 'sensitive', 'two', { guards: [spec] });
 
@@ -989,7 +995,7 @@ describe('ttl', () => {
   });
 
   it('keeps the members on the facade only', () => {
-    const Bound = createSensitive({ kinds: [ttlKind] });
+    const Bound = createSensitive({ kinds: [ttlGuardKind] });
     const value = new Bound(CANARY, 'sensitive', 't', { guards: [ttlGuard({ ttl: 1_000 })] });
 
     for (const member of ['expiresAt', 'isExpired', 'ttlRemaining', 'isRenewable', 'renew']) {
@@ -1010,13 +1016,13 @@ describe('ttl', () => {
     const error = caught(() => Bound.deserialize(wire));
 
     expect(error).toMatchObject({ constructor: UnknownWireFieldError, fields: ['expiresAt'] });
-    expect((error as Error).message).toContain('ttlKind');
+    expect((error as Error).message).toContain('ttlGuardKind');
     expect((error as Error).message).not.toContain(CANARY);
   });
 
   it('carries the earliest deadline across the wire in a class given the kind', () => {
     vi.useFakeTimers({ now: 0 });
-    const Bound = createSensitive({ kinds: [ttlKind] });
+    const Bound = createSensitive({ kinds: [ttlGuardKind] });
     const first = new Bound('a', 'sensitive', 'a', { guards: [ttlGuard({ ttl: 5_000 })] });
     const second = new Bound('b', 'sensitive', 'b', { guards: [ttlGuard({ ttl: 2_000 })] });
     const joined = concat(first, second, undefined);
@@ -1031,7 +1037,7 @@ describe('ttl', () => {
     vi.useFakeTimers({ now: 0 });
     const Bound = createSensitive({
       policies: { sensitive: policy('sensitive', { maxTtl: 1_000 }) },
-      kinds: [ttlKind],
+      kinds: [ttlGuardKind],
     });
 
     const value = Bound.deserialize({
@@ -1106,7 +1112,7 @@ describe('revocation', () => {
   });
 
   it('revokes a value of a class with the kind, and not one of a class without it', () => {
-    const With = createSensitive({ kinds: [revocationKind], revocations: processRevocations });
+    const With = createSensitive({ kinds: [revocationGuardKind], revocations: processRevocations });
     const Without = createSensitive({});
     const kept = new With(CANARY, 'sensitive', 'listed');
     const bare = new Without(CANARY, 'sensitive', 'listed');
@@ -1189,7 +1195,7 @@ describe('revocation', () => {
   it('refuses a malformed revoked field before the policy decides the expiry', () => {
     const Bound = createSensitive({
       policies: { sensitive: { ...getPolicy('sensitive'), requireExpiration: true } },
-      kinds: [ttlKind, revocationKind],
+      kinds: [ttlGuardKind, revocationGuardKind],
     });
 
     expect(() =>
@@ -1244,7 +1250,7 @@ describe('revocation', () => {
       packageKinds: ['revocation'],
     });
     expect((error as Error).message).toMatch(
-      /revocationKind from '@platform-sec\/sensitive-string-lite\/revocation'/
+      /revocationGuardKind from '@platform-sec\/sensitive-string-lite\/revocation'/
     );
     expect((error as Error).message).not.toContain(CANARY);
   });

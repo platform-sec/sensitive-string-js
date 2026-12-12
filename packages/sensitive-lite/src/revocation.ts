@@ -123,7 +123,7 @@ const processLists = getGlobalSingleton<RevocationLists>('revocations', emptyLis
 /**
  * The process-global lists as a `Revocations`, for a class that should be
  * reached by `revokeByLabel()` and `revokeByPattern()` as `SensitiveString` is:
- * `createSensitive({ kinds: [revocationKind], revocations: processRevocations })`.
+ * `createSensitive({ kinds: [revocationGuardKind], revocations: processRevocations })`.
  */
 export const processRevocations: Revocations = adoptLists(processLists);
 
@@ -274,7 +274,7 @@ function registrySpec(registry: RevocationRegistry): GuardSpec {
 /**
  * The spec of a revocation guard that asks `registry` about the value's label
  * on every read, as well as its class's `revocations` lists. A value given one checks
- * the registry whatever its class; a class given `revocationKind` then adds no
+ * the registry whatever its class; a class given `revocationGuardKind` then adds no
  * revocation guard of its own to the value.
  *
  * `SensitiveString` builds this from the `revocationRegistry` option.
@@ -606,7 +606,7 @@ function revokeAuditDetails(record: RevocationRecord): RevokeAuditDetails {
  * revocation guard all the same, which the class adds at construction rather
  * than through `shape()` so that a value with no options is not shaped for it.
  */
-export const revocationKind: GuardKind = defineBuiltinKind(
+export const revocationGuardKind: GuardKind = defineBuiltinKind(
   {
     kind: 'revocation',
     fields: ['revoked', 'revocationReason'],

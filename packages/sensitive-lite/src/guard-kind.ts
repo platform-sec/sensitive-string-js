@@ -372,7 +372,7 @@ function compileKind(candidate: unknown): CompiledKind {
 
 /**
  * The spec of the guard every value of a class with these kinds gets, placed
- * first: the revocation guard, for a class given `revocationKind`. Asked once
+ * first: the revocation guard, for a class given `revocationGuardKind`. Asked once
  * per class, when it is bound.
  */
 export function leadOf(kinds: ReadonlyMap<string, CompiledKind>): GuardSpec | undefined {
@@ -470,7 +470,7 @@ export function requirePolicyFieldsClaimed(
           'pass the guard kind that reads it in kinds' +
           (builtin === undefined
             ? ''
-            : `, which is ${camel(builtin)}Kind from '@platform-sec/sensitive-string-lite/${builtin}'`) +
+            : `, which is ${camel(builtin)}GuardKind from '@platform-sec/sensitive-string-lite/${builtin}'`) +
           ', or remove the field'
       );
     }
@@ -747,7 +747,7 @@ function groupByKind(guards: readonly Guard[]): KindGroups {
   }
 
   // Guards of one kind, which is every value of a class with only
-  // `revocationKind`'s lead.
+  // `revocationGuardKind`'s lead.
   if (index === guards.length) {
     return { names: [first], groups: [guards.slice()] };
   }
@@ -978,7 +978,7 @@ export class UnknownWireFieldError extends SensitiveStringError {
     readonly packageKinds: readonly string[] = []
   ) {
     const imports = [...new Set(packageKinds)].map(
-      (kind) => `${camel(kind)}Kind from '@platform-sec/sensitive-string-lite/${kind}'`
+      (kind) => `${camel(kind)}GuardKind from '@platform-sec/sensitive-string-lite/${kind}'`
     );
 
     super(

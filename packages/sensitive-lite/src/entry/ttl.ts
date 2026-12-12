@@ -5,7 +5,7 @@
 
 export {
   ttlGuard,
-  ttlKind,
+  ttlGuardKind,
   ExpiredSensitiveValueError,
   expiresAt,
   isExpired,

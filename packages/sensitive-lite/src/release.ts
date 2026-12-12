@@ -143,7 +143,7 @@ export function releaseSpec(options: SensitiveStringOptions): GuardSpec | undefi
  * cannot be read to be sent, the gate refuses that first, and a released one is
  * released. No fields, so a payload never rebuilds one.
  */
-export const releaseKind: GuardKind = defineBuiltinKind({
+export const releaseGuardKind: GuardKind = defineBuiltinKind({
   kind: 'release',
   fields: [],
   policyFields: [],

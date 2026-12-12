@@ -566,7 +566,7 @@ export function destinationSpec(options: SensitiveStringOptions): GuardSpec | un
  * Both sends carry them, because the receiving process is the one about to
  * reveal the value toward somewhere.
  */
-export const destinationKind: GuardKind = defineBuiltinKind({
+export const destinationGuardKind: GuardKind = defineBuiltinKind({
   kind: 'destination',
   fields: ['destinations'],
   policyFields: [],

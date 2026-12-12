@@ -4,7 +4,7 @@
  *
  * `SensitiveString` is given `processRevocations`, the lists `revokeByLabel()`
  * and `revokeByPattern()` write, so nothing changes for it. A class from
- * `createSensitive()` with `revocationKind` and no lists is reached by
+ * `createSensitive()` with `revocationGuardKind` and no lists is reached by
  * `revoke()`, a registry and a payload marked revoked, never by a label; given
  * `new Revocations()` it is reached by those lists alone.
  */
@@ -19,7 +19,7 @@ import {
   pruneRevocations,
   revocationCount,
   revocationGuard,
-  revocationKind,
+  revocationGuardKind,
   RevocationList,
   Revocations,
   revoke,
@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 describe('a class with the kind and no lists', () => {
-  const Bare = createSensitive({ kinds: [revocationKind] });
+  const Bare = createSensitive({ kinds: [revocationGuardKind] });
 
   it('is not reached by the process lists', () => {
     const value = new Bare(CANARY, 'sensitive', 'listed');
@@ -89,7 +89,7 @@ describe('a class with the kind and no lists', () => {
 describe('a class given its own lists', () => {
   it('is revoked by its lists, by label and by pattern', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const byLabel = new Own(CANARY, 'credential', 'api_key');
     const byPattern = new Own(CANARY, 'sensitive', 'session_42');
     const untouched = new Own(CANARY, 'sensitive', 'other');
@@ -120,9 +120,9 @@ describe('a class given its own lists', () => {
   });
 
   it('is not reached by the process lists or by another class', () => {
-    const Own = createSensitive({ kinds: [revocationKind], revocations: new Revocations() });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations: new Revocations() });
     const otherLists = new Revocations();
-    createSensitive({ kinds: [revocationKind], revocations: otherLists });
+    createSensitive({ kinds: [revocationGuardKind], revocations: otherLists });
     const value = new Own(CANARY, 'sensitive', 'shared_label');
 
     revokeByLabel('shared_label', 'process');
@@ -134,7 +134,7 @@ describe('a class given its own lists', () => {
 
   it('does not reach SensitiveString', () => {
     const revocations = new Revocations();
-    createSensitive({ kinds: [revocationKind], revocations });
+    createSensitive({ kinds: [revocationGuardKind], revocations });
     const facade = new SensitiveString(CANARY, 'sensitive', 'facade_label');
 
     revocations.revokeByLabel('facade_label', 'class lists');
@@ -145,10 +145,10 @@ describe('a class given its own lists', () => {
 
   it('reaches every class it was given', () => {
     const revocations = new Revocations();
-    const First = createSensitive({ kinds: [revocationKind], revocations });
+    const First = createSensitive({ kinds: [revocationGuardKind], revocations });
     class Second extends Sensitive {
       static {
-        bindSensitive(this, { kinds: [revocationKind], revocations });
+        bindSensitive(this, { kinds: [revocationGuardKind], revocations });
       }
     }
     const first = new First(CANARY, 'sensitive', 'both');
@@ -162,7 +162,7 @@ describe('a class given its own lists', () => {
 
   it('reaches a derivative through the labels of its sources', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const left = new Own(CANARY, 'sensitive', 'left');
     const right = new Own('tail', 'sensitive', 'right');
     const joined = concat(left, right, undefined);
@@ -177,7 +177,7 @@ describe('a class given its own lists', () => {
 
   it('searches again once the lists change, after a clean read', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const value = new Own(CANARY, 'sensitive', 'later');
 
     expect(value.reveal(undefined)).toBe(CANARY);
@@ -190,7 +190,7 @@ describe('a class given its own lists', () => {
 
   it('keeps a refusal latched when the entry behind it is pruned', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const seen = new Own(CANARY, 'sensitive', 'pruned');
     const unseen = new Own(CANARY, 'sensitive', 'pruned');
 
@@ -205,7 +205,7 @@ describe('a class given its own lists', () => {
 
   it('checks a registry given to a value as well as the lists', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const registry = new RevocationList();
     const listed = new Own(CANARY, 'sensitive', 'listed', { guards: [revocationGuard(registry)] });
     const registered = new Own(CANARY, 'sensitive', 'registered', {
@@ -221,7 +221,7 @@ describe('a class given its own lists', () => {
 
   it('reaches a value rebuilt from the wire, and one marked revoked is refused', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const sent = new Own(CANARY, 'sensitive', 'sent').serialize(undefined);
     const rebuilt = Own.deserialize(sent);
 
@@ -254,7 +254,7 @@ describe('a class given its own lists', () => {
 
   it('copies a pattern without its g and y flags', () => {
     const revocations = new Revocations();
-    const Own = createSensitive({ kinds: [revocationKind], revocations });
+    const Own = createSensitive({ kinds: [revocationGuardKind], revocations });
     const pattern = /^gy_/gy;
     const first = new Own(CANARY, 'sensitive', 'gy_one');
     const second = new Own(CANARY, 'sensitive', 'gy_two');
@@ -270,7 +270,10 @@ describe('a class given its own lists', () => {
 describe('processRevocations', () => {
   it('are the lists revokeByLabel() writes, and SensitiveString reads them', () => {
     const facade = new SensitiveString(CANARY, 'sensitive', 'process_label');
-    const Process = createSensitive({ kinds: [revocationKind], revocations: processRevocations });
+    const Process = createSensitive({
+      kinds: [revocationGuardKind],
+      revocations: processRevocations,
+    });
     const lite = new Process(CANARY, 'sensitive', 'process_label');
     const other = new SensitiveString(CANARY, 'sensitive', 'by_method');
 
@@ -303,19 +306,19 @@ describe('the option', () => {
 
     for (const given of [fake, null, 'lists', new RevocationList()]) {
       expect(() =>
-        createSensitive({ kinds: [revocationKind], revocations: given as never })
+        createSensitive({ kinds: [revocationGuardKind], revocations: given as never })
       ).toThrow(/^createSensitive: revocations must be a Revocations, received /);
     }
 
     class Declared extends Sensitive {}
     expect(() =>
-      bindSensitive(Declared, { kinds: [revocationKind], revocations: fake as never })
+      bindSensitive(Declared, { kinds: [revocationGuardKind], revocations: fake as never })
     ).toThrow(/^bindSensitive: revocations must be a Revocations/);
   });
 
-  it('needs revocationKind, whose guard is what reads the lists', () => {
+  it('needs revocationGuardKind, whose guard is what reads the lists', () => {
     expect(() => createSensitive({ revocations: new Revocations() })).toThrow(
-      'createSensitive: revocations needs revocationKind among the kinds'
+      'createSensitive: revocations needs revocationGuardKind among the kinds'
     );
   });
 
@@ -330,7 +333,7 @@ describe('the option', () => {
         'pruneRevocations',
         'revocationCount',
         'revocationGuard',
-        'revocationKind',
+        'revocationGuardKind',
         'revocationReason',
         'revoke',
         'revokeByLabel',

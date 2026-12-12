@@ -18,7 +18,7 @@ import {
   UnshareableConstraintError,
   type RevealContext,
 } from '../index.js';
-import { budgetKind, budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
+import { budgetGuardKind, budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 import {
   createSensitive,
   defineGuard,
@@ -394,7 +394,7 @@ describe('a factory given kinds', () => {
       const log: string[] = [];
       const { kind } = geoKind(() => 'refuse');
       // The budget kind too: the reveal limit below is a guard of its own.
-      const Bound = createSensitive({ kinds: [kind, budgetKind] });
+      const Bound = createSensitive({ kinds: [kind, budgetGuardKind] });
       const value = new Bound(CANARY, 'sensitive', 'v', {
         guards: [fence('eu'), budgetGuard({ maxReveals: 1 })],
       });

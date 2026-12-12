@@ -738,7 +738,7 @@ defineInspectMarker('ttl', (hooks) =>
  * the policy has `defaultTtl`, `maxTtl` or `requireExpiration`, and refuses a
  * second deadline on one value.
  */
-export const ttlKind: GuardKind = defineBuiltinKind({
+export const ttlGuardKind: GuardKind = defineBuiltinKind({
   kind: 'ttl',
   fields: ['expiresAt'],
   policyFields: ['allowRenewal', 'defaultTtl', 'maxTtl', 'requireExpiration'],

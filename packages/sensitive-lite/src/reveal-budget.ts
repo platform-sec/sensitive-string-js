@@ -588,7 +588,7 @@ export function budgetSpec(options: SensitiveStringOptions): GuardSpec | undefin
  * `serialize()`, as the class always has, and refuses a worker handoff, which
  * the handoff reports by the options' names.
  */
-export const budgetKind: GuardKind = defineBuiltinKind({
+export const budgetGuardKind: GuardKind = defineBuiltinKind({
   kind: 'budget',
   fields: [],
   policyFields: [],

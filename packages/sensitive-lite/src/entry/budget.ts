@@ -5,7 +5,7 @@
 
 export {
   budgetGuard,
-  budgetKind,
+  budgetGuardKind,
   isExhausted,
   revealsRemaining,
   RevealLimitExceededError,

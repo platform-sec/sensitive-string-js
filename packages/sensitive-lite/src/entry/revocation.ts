@@ -6,7 +6,7 @@
 
 export {
   revocationGuard,
-  revocationKind,
+  revocationGuardKind,
   RevokedSensitiveValueError,
   RevocationList,
   Revocations,

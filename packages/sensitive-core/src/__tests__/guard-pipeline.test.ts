@@ -39,7 +39,7 @@ import {
   policyOf,
   renewGuard,
 } from '@platform-sec/sensitive-string-lite';
-import { revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+import { revocationGuardKind } from '@platform-sec/sensitive-string-lite/revocation';
 import type { RevealAccess, RevealContext } from '../index.js';
 import {
   type GuardAccess,
@@ -256,7 +256,7 @@ describe('defineGuard', () => {
   // leave the value with no revocation guard at all.
   it('reads each entry of guards once, so no entry is one spec to a check and another to use', () => {
     const noop = defineGuard('custom', 'noop', () => ({ check() {} }));
-    const [revoked] = revocationKind.decode({ revoked: true });
+    const [revoked] = revocationGuardKind.decode({ revoked: true });
     let reads = 0;
     const guards: GuardSpec[] = [];
     Object.defineProperty(guards, 0, {

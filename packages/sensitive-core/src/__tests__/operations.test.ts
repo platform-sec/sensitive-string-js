@@ -33,8 +33,8 @@ import {
 } from '../index.js';
 import { createSensitive } from '@platform-sec/sensitive-string-lite';
 import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
-import { revocationKind, revoke } from '@platform-sec/sensitive-string-lite/revocation';
-import { renew, ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { revocationGuardKind, revoke } from '@platform-sec/sensitive-string-lite/revocation';
+import { renew, ttlGuard, ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
 import { sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
 import { templateFor } from '@platform-sec/sensitive-string-lite/template';
 import { wrapFor } from '@platform-sec/sensitive-string-lite/wrap';
@@ -490,7 +490,7 @@ describe("a value's policy is its binding's, whatever is written on it", () => {
 describe('a refusal names the function or member called, not SensitiveString', () => {
   // A class from createSensitive() has no member `mask`, so a message naming
   // `SensitiveString.mask` would send its caller to an API it does not have.
-  const Plain = createSensitive({ kinds: [revocationKind, ttlKind] });
+  const Plain = createSensitive({ kinds: [revocationGuardKind, ttlGuardKind] });
   const Sealed = createSensitive({ storage: sealedStorage });
   const value = (): Sensitive<'credential'> =>
     new Plain(CANARY, 'credential', 'ops', {

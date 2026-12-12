@@ -23,7 +23,7 @@ import {
 import { createSensitive, type ValueObserver } from '@platform-sec/sensitive-string-lite';
 import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
 import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
-import { redactionObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
+import { redactionValueObserver } from '@platform-sec/sensitive-string-lite/redaction-observer';
 import { devInfo } from '../../../sensitive-lite/src/dev-mode.js';
 import { trackedInstanceCount } from '../../../sensitive-lite/src/hygiene.js';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
@@ -33,7 +33,7 @@ const CANARY = 'LEAKED_SECRET_observer_7f3a9c';
 
 type Value = Sensitive<SensitivityClass>;
 
-const ALL = [devModeObserver, redactionObserver, memoryHygieneObserver];
+const ALL = [devModeObserver, redactionValueObserver, memoryHygieneObserver];
 
 const stops: (() => void)[] = [];
 

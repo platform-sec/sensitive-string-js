@@ -58,7 +58,7 @@ export interface BindSensitiveOptions {
    */
   readonly kinds?: readonly GuardKind[];
   /**
-   * What hears of the class's values: `devModeObserver`, `redactionObserver`
+   * What hears of the class's values: `devModeObserver`, `redactionValueObserver`
    * and `memoryHygieneObserver`, which `SensitiveString` has all three of. Each
    * is called in the order given, and none is by default, so a value of the
    * class is not recorded by development mode, not reported to
@@ -85,7 +85,7 @@ export interface BindSensitiveOptions {
   readonly options?: OptionReader;
   /**
    * The label and pattern lists the class's values are revoked by, which
-   * needs `revocationKind` among the kinds. `processRevocations` are the lists
+   * needs `revocationGuardKind` among the kinds. `processRevocations` are the lists
    * `revokeByLabel()` and `revokeByPattern()` write, which `SensitiveString`
    * has; a `new Revocations()` are the class's own. Without them a value of the
    * class is refused only by `revoke()`, a registry or a payload marked revoked,
@@ -210,7 +210,7 @@ function compileBinding(options: BindSensitiveOptions, who: string): PolicySourc
  * ```ts
  * class Token<C extends SensitivityClass = SensitivityClass> extends Sensitive<C> {
  *   static {
- *     bindSensitive(this, { kinds: [ttlKind], observers: [devModeObserver] });
+ *     bindSensitive(this, { kinds: [ttlGuardKind], observers: [devModeObserver] });
  *   }
  * }
  * ```

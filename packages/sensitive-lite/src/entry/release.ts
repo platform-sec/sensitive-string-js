@@ -5,7 +5,7 @@
 
 export {
   releaseGuard,
-  releaseKind,
+  releaseGuardKind,
   UnreleasedSensitiveValueError,
   type ReleaseStatus,
 } from '../release.js';

@@ -4,7 +4,7 @@
  */
 
 export {
-  redactionObserver,
+  redactionValueObserver,
   observeRedactions,
   type RedactionEvent,
   type RedactionObserver,
