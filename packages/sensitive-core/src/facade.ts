@@ -47,6 +47,7 @@ import {
 } from '@platform-sec/sensitive-string-lite/budget';
 import {
   isRevoked,
+  processRevocations,
   revocationKind,
   revocationReason,
   revoke,
@@ -103,6 +104,8 @@ export class SensitiveString<C extends SensitivityClass = SensitivityClass> exte
       // In the order the wire was decoded in before they were kinds.
       kinds: [environmentKind, destinationKind, ttlKind, releaseKind, budgetKind, revocationKind],
       options: sensitiveStringOptions,
+      // The lists `revokeByLabel()` and `revokeByPattern()` write.
+      revocations: processRevocations,
       observers: [devModeObserver, redactionObserver, memoryHygieneObserver],
       storage: sealedStorage,
     });

@@ -59,7 +59,11 @@ import { environmentGuard, environmentKind } from '@platform-sec/sensitive-strin
 import { destinationGuard, destinationKind } from '@platform-sec/sensitive-string-lite/destination';
 import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
 import { releaseGuard, releaseKind } from '@platform-sec/sensitive-string-lite/release';
-import { revocationGuard, revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+import {
+  processRevocations,
+  revocationGuard,
+  revocationKind,
+} from '@platform-sec/sensitive-string-lite/revocation';
 // Internal: the construction point every derivation routes through.
 import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
 // Internal: what the facade's expiry members read, for a class without them.
@@ -1100,7 +1104,7 @@ describe('revocation', () => {
   });
 
   it('revokes a value of a class with the kind, and not one of a class without it', () => {
-    const With = createSensitive({ kinds: [revocationKind] });
+    const With = createSensitive({ kinds: [revocationKind], revocations: processRevocations });
     const Without = createSensitive({});
     const kept = new With(CANARY, 'sensitive', 'listed');
     const bare = new Without(CANARY, 'sensitive', 'listed');

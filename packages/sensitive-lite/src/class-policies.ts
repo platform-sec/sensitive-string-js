@@ -13,6 +13,7 @@
 import { requirePolicyFieldsClaimed, type BoundPolicy, type CompiledKind } from './guard-kind.js';
 import type { CompiledObservers } from './observer.js';
 import type { StorageHooks } from './storage.js';
+import type { RevocationLists } from './revocation-lists.js';
 import { defaultPolicyFor, validateRedactFunction } from './default-policies.js';
 import type { OptionGuards, PolicySource } from './sensitive-string.js';
 import type { SensitiveStringOptions } from './types.js';
@@ -132,7 +133,8 @@ export function bindPolicies(
   kinds: ReadonlyMap<string, CompiledKind>,
   observers: CompiledObservers,
   storage: StorageHooks | undefined,
-  fromOptions?: (options: SensitiveStringOptions) => OptionGuards
+  fromOptions?: (options: SensitiveStringOptions) => OptionGuards,
+  revocations?: RevocationLists
 ): PolicySource {
   const live = sourceOf(given);
 
@@ -147,6 +149,7 @@ export function bindPolicies(
       refuseUnknownFields: true,
       storage,
       fromOptions,
+      revocations,
       ...observers,
     });
   }
@@ -207,6 +210,7 @@ export function bindPolicies(
     refuseUnknownFields: true,
     storage,
     fromOptions,
+    revocations,
     ...observers,
   });
 }

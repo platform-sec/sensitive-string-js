@@ -12,7 +12,20 @@ import {
   defineInspectMarker,
 } from './guard.js';
 import { defineBuiltinKind, keepSpecs, type GuardKind } from './guard-kind.js';
-import { snapshotStatelessRegExp } from './regexp.js';
+import {
+  adoptLists,
+  countLists,
+  describeType,
+  emptyLists,
+  pruneLists,
+  requireLabel,
+  requireReason,
+  revokeLabel,
+  revokePattern,
+  type RevocationLists,
+  type RevocationRecord,
+  type Revocations,
+} from './revocation-lists.js';
 // A cycle, read only at call time: the class imports this module for the
 // guard and the kind, and the member functions below read a value's guards
 // through the class.
@@ -25,26 +38,7 @@ import type {
   SensitivityClass,
 } from './types.js';
 
-/**
- * Describe a rejected option without disclosing it.
- */
-function describeType(value: unknown): string {
-  return value === null ? 'null' : typeof value;
-}
-
-/**
- * Why a value is refused, and where the refusal came from.
- *
- * `at` is epoch milliseconds rather than a Date, so a record can be shared and
- * cannot be moved by whoever reads it.
- */
-export interface RevocationRecord {
-  readonly reason: string;
-  readonly at: number;
-  readonly scope: RevocationScope;
-  /** What an unreachable registry threw, for a record of scope `'unavailable'`. */
-  readonly cause?: unknown;
-}
+export { Revocations, type RevocationRecord } from './revocation-lists.js';
 
 /**
  * Raised when an operation needs the raw value of a revoked instance.
@@ -99,25 +93,27 @@ export interface RevocationCell {
    */
   record: RevocationRecord | undefined;
   /**
-   * The generation of the process-global lists at which this cell was last
-   * found clean, or `-1` when it has never been checked. Comparing it is what
-   * keeps a read that revokes nothing from walking the pattern list.
+   * The generation of `lists` at which this cell was last found clean, or `-1`
+   * when it has never been checked. Comparing it is what keeps a read that
+   * revokes nothing from walking the pattern list.
    */
   generation: number;
   readonly label: string | undefined;
   readonly registry: RevocationRegistry | undefined;
+  /**
+   * The label and pattern lists of the value's class (its `revocations`
+   * option), or `undefined` for a class given none, whose values only a
+   * registry, `revoke()` or a payload marked revoked can refuse.
+   */
+  readonly lists: RevocationLists | undefined;
 }
 
 /** A revocation guard's hooks, which are its cell. */
 interface RevocationHooks extends RevocationCell, GuardHooks {}
 
 /**
- * The process-global label and pattern lists.
- *
- * `generation` increments on every change. A value that has already looked and
- * found nothing compares one integer instead of searching again, which is what
- * the overwhelming majority of reads in a process that never revokes anything
- * pay for this feature.
+ * The process-global label and pattern lists, which `SensitiveString` reads and
+ * `revokeByLabel()`, `revokeByPattern()` and `pruneRevocations()` write.
  *
  * The Symbol.for()-backed singleton keeps a revocation visible when an
  * application loads more than one physical copy of core. Like the policy
@@ -125,218 +121,19 @@ interface RevocationHooks extends RevocationCell, GuardHooks {}
  * secret and a misconfiguration, not against code already executing in the
  * process, which can revoke anything or prune anything.
  */
-interface GlobalRevocations {
-  readonly labels: Map<string, RevocationRecord>;
-  readonly patterns: { readonly pattern: RegExp; readonly record: RevocationRecord }[];
-  generation: number;
-}
-
-const revocations = getGlobalSingleton<GlobalRevocations>('revocations', () => ({
-  labels: new Map(),
-  patterns: [],
-  generation: 0,
-}));
-
-function requireLabel(value: unknown, operation: string): string {
-  if (typeof value !== 'string') {
-    throw new TypeError(`${operation}: label must be a string, received ${describeType(value)}`);
-  }
-
-  if (value.length === 0) {
-    throw new RangeError(
-      `${operation}: label must not be empty; a value with no label cannot be revoked by label`
-    );
-  }
-
-  return value;
-}
-
-export function requireReason(value: unknown, operation: string): string {
-  if (typeof value !== 'string') {
-    throw new TypeError(`${operation}: reason must be a string, received ${describeType(value)}`);
-  }
-
-  return value;
-}
+const processLists = getGlobalSingleton<RevocationLists>('revocations', emptyLists);
 
 /**
- * Read the quantifier at `index`, or `undefined` when there is none.
- *
- * `unbounded` marks the quantifiers that admit more than one repetition, which
- * are the ones that turn an ambiguous group into exponential backtracking. `?`
- * is a quantifier but not an unbounded one: it admits a single repetition and
- * cannot multiply the work inside the group it follows.
+ * The process-global lists as a `Revocations`, for a class that should be
+ * reached by `revokeByLabel()` and `revokeByPattern()` as `SensitiveString` is:
+ * `createSensitive({ kinds: [revocationKind], revocations: processRevocations })`.
  */
-function readQuantifier(
-  source: string,
-  index: number
-): { unbounded: boolean; end: number } | undefined {
-  const char = source[index];
-
-  if (char === '*' || char === '+') {
-    return { unbounded: true, end: index };
-  }
-
-  if (char === '?') {
-    return { unbounded: false, end: index };
-  }
-
-  if (char !== '{') {
-    return undefined;
-  }
-
-  const close = source.indexOf('}', index);
-
-  if (close < 0) {
-    return undefined;
-  }
-
-  const body = source.slice(index + 1, close);
-  const bounds = /^(\d+)(,(\d*))?$/.exec(body);
-
-  if (bounds === null) {
-    // Not a quantifier at all: a literal brace, which JavaScript permits.
-    return undefined;
-  }
-
-  const [, minimum, comma, maximum] = bounds;
-  const upper = comma === undefined ? Number(minimum) : maximum === '' ? Infinity : Number(maximum);
-
-  return { unbounded: upper > 1, end: close };
-}
+export const processRevocations: Revocations = adoptLists(processLists);
 
 /**
- * Whether a pattern applies a quantifier admitting more than one repetition
- * (`*`, `+`, or a `{...}` form whose upper bound is above one) to a group that
- * can already match the same input more than one way.
- *
- * This is the nested-quantifier heuristic, and it is deliberately strict: it
- * rejects `(a+)+`, `(a*)*`, `(a|b)+`, and anything that nests them, including
- * shapes that happen to be safe because their alternatives are disjoint. A
- * pattern kept in a process-global list is tested against every label a value
- * carries, on a thread that cannot be interrupted, so a false rejection with a
- * message and an easy rewrite is the right trade against a pattern that hangs
- * the process on the first read after somebody revokes something.
- *
- * It is a heuristic and not a decision procedure. It says nothing about
- * backtracking that arises between groups rather than inside one.
- */
-function nestsQuantifiers(source: string): boolean {
-  // One frame per open group, plus an implicit outermost frame for the pattern
-  // itself. `ambiguous` records that the frame's body can match the same input
-  // in more than one way, which is a quantifier or an alternation inside it.
-  const stack: { ambiguous: boolean }[] = [{ ambiguous: false }];
-  let inClass = false;
-
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index];
-
-    if (char === '\\') {
-      index++;
-      continue;
-    }
-
-    if (inClass) {
-      if (char === ']') {
-        inClass = false;
-      }
-      continue;
-    }
-
-    if (char === '[') {
-      inClass = true;
-      continue;
-    }
-
-    const frame = stack[stack.length - 1];
-
-    if (frame === undefined) {
-      // Unbalanced source. The RegExp constructor already accepted it, so this
-      // is a shape the scanner does not model; refuse rather than guess.
-      return true;
-    }
-
-    if (char === '(') {
-      stack.push({ ambiguous: false });
-      index = skipGroupPrefix(source, index);
-      continue;
-    }
-
-    if (char === ')') {
-      if (stack.length === 1) {
-        return true;
-      }
-
-      stack.pop();
-      const parent = stack[stack.length - 1];
-
-      if (parent === undefined) {
-        return true;
-      }
-
-      const quantifier = readQuantifier(source, index + 1);
-
-      if (quantifier !== undefined) {
-        if (quantifier.unbounded && frame.ambiguous) {
-          return true;
-        }
-
-        // A repeated group is itself a repetition in whatever contains it.
-        parent.ambiguous = true;
-        index = quantifier.end;
-      }
-
-      // A group whose body is ambiguous makes its container ambiguous too, so
-      // `((a+))+` is caught at the outer quantifier.
-      parent.ambiguous ||= frame.ambiguous;
-      continue;
-    }
-
-    if (char === '|') {
-      frame.ambiguous = true;
-      continue;
-    }
-
-    const quantifier = readQuantifier(source, index);
-
-    if (quantifier !== undefined) {
-      frame.ambiguous = true;
-      index = quantifier.end;
-    }
-  }
-
-  return false;
-}
-
-/**
- * Move past `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`, and `(?<name>`.
- *
- * Returns the index of the last character of the prefix, which the scanner's
- * own increment steps off. Without this the `?` of `(?:` reads as a quantifier
- * and every non-capturing group looks ambiguous.
- */
-function skipGroupPrefix(source: string, open: number): number {
-  if (source[open + 1] !== '?') {
-    return open;
-  }
-
-  const marker = source[open + 2];
-
-  if (marker !== '<') {
-    // (?: (?= (?!
-    return open + 2;
-  }
-
-  if (source[open + 3] === '=' || source[open + 3] === '!') {
-    return open + 3;
-  }
-
-  const close = source.indexOf('>', open + 3);
-  return close < 0 ? open + 2 : close;
-}
-
-/**
- * Revoke every value constructed under a label, in this process.
+ * Revoke every value constructed under a label, for `SensitiveString` and every
+ * class given `processRevocations`. A class from `createSensitive()` given
+ * lists of its own, or none, is not reached.
  *
  * The first revocation of a label wins: a second call leaves the original
  * reason and timestamp in place, because a revocation is a fact that already
@@ -346,20 +143,12 @@ function skipGroupPrefix(source: string, open: number): number {
  * @throws RangeError If `label` is empty.
  */
 export function revokeByLabel(label: string, reason: string): void {
-  const key = requireLabel(label, 'revokeByLabel');
-  const why = requireReason(reason, 'revokeByLabel');
-
-  if (revocations.labels.has(key)) {
-    return;
-  }
-
-  revocations.labels.set(key, Object.freeze({ reason: why, at: Date.now(), scope: 'label' }));
-  revocations.generation++;
+  revokeLabel(processLists, label, reason, 'revokeByLabel');
 }
 
 /**
- * Revoke every value whose construction label matches a pattern, in this
- * process.
+ * Revoke every value whose construction label matches a pattern, for
+ * `SensitiveString` and every class given `processRevocations`.
  *
  * The pattern is copied out of the caller's RegExp, so mutating theirs
  * afterwards changes nothing, and the copy drops `g` and `y`, which would
@@ -369,22 +158,7 @@ export function revokeByLabel(label: string, reason: string): void {
  *   not a string, or if the pattern nests quantifiers.
  */
 export function revokeByPattern(pattern: RegExp, reason: string): void {
-  const why = requireReason(reason, 'revokeByPattern');
-  const compiled = snapshotStatelessRegExp(pattern, 'revokeByPattern');
-
-  if (nestsQuantifiers(compiled.source)) {
-    throw new TypeError(
-      `revokeByPattern: /${compiled.source}/ applies an unbounded quantifier to a group that ` +
-        'can match the same input more than one way, which backtracks exponentially. ' +
-        'Rewrite it without the nested quantifier.'
-    );
-  }
-
-  revocations.patterns.push({
-    pattern: compiled,
-    record: Object.freeze({ reason: why, at: Date.now(), scope: 'pattern' }),
-  });
-  revocations.generation++;
+  revokePattern(processLists, pattern, reason, 'revokeByPattern');
 }
 
 /**
@@ -404,40 +178,12 @@ export function revokeByPattern(pattern: RegExp, reason: string): void {
  *   before it are dropped.
  */
 export function pruneRevocations(olderThan: Date | number): number {
-  const cutoff = typeof olderThan === 'number' ? olderThan : olderThan.getTime();
-
-  if (!Number.isFinite(cutoff)) {
-    throw new RangeError('pruneRevocations: olderThan must be a valid Date or a finite number');
-  }
-
-  let dropped = 0;
-
-  for (const [label, record] of revocations.labels) {
-    if (record.at < cutoff) {
-      revocations.labels.delete(label);
-      dropped++;
-    }
-  }
-
-  for (let index = revocations.patterns.length - 1; index >= 0; index--) {
-    const entry = revocations.patterns[index];
-
-    if (entry !== undefined && entry.record.at < cutoff) {
-      revocations.patterns.splice(index, 1);
-      dropped++;
-    }
-  }
-
-  if (dropped > 0) {
-    revocations.generation++;
-  }
-
-  return dropped;
+  return pruneLists(processLists, olderThan, 'pruneRevocations');
 }
 
 /** How many label and pattern revocations the process is holding. */
 export function revocationCount(): { labels: number; patterns: number } {
-  return { labels: revocations.labels.size, patterns: revocations.patterns.length };
+  return countLists(processLists);
 }
 
 /**
@@ -503,7 +249,7 @@ export class RevocationList implements RevocationRegistry {
 const REVOCATION_SPEC: GuardSpec = defineBuiltinGuard(
   'revoked',
   'revocation',
-  (_handle, { label }) => revocationHooks(undefined, label, undefined)
+  (_handle, { label, revocations }) => revocationHooks(undefined, label, undefined, revocations)
 );
 
 /**
@@ -523,14 +269,14 @@ export function revocationSpec(registry: unknown): GuardSpec {
 }
 
 function registrySpec(registry: RevocationRegistry): GuardSpec {
-  return defineBuiltinGuard('revoked', 'revocation', (_handle, { label }) =>
-    revocationHooks(undefined, label, registry)
+  return defineBuiltinGuard('revoked', 'revocation', (_handle, { label, revocations }) =>
+    revocationHooks(undefined, label, registry, revocations)
   );
 }
 
 /**
  * The spec of a revocation guard that asks `registry` about the value's label
- * on every read, as well as the process's own lists. A value given one checks
+ * on every read, as well as its class's `revocations` lists. A value given one checks
  * the registry whatever its class; a class given `revocationKind` then adds no
  * revocation guard of its own to the value.
  *
@@ -554,8 +300,13 @@ export function isRevocationSpec(spec: GuardSpec): boolean {
 
 /** A payload's revocation, latched when the rebuilt value's guard is created. */
 function wireRevokedSpec(reason: string): GuardSpec {
-  return defineBuiltinGuard('revoked', 'revocation', (_handle, { label }) =>
-    revocationHooks(Object.freeze({ reason, at: Date.now(), scope: 'wire' }), label, undefined)
+  return defineBuiltinGuard('revoked', 'revocation', (_handle, { label, revocations }) =>
+    revocationHooks(
+      Object.freeze({ reason, at: Date.now(), scope: 'wire' }),
+      label,
+      undefined,
+      revocations
+    )
   );
 }
 
@@ -581,9 +332,10 @@ function requireRegistry(registry: unknown, name: string): RevocationRegistry {
 function revocationHooks(
   record: RevocationRecord | undefined,
   label: string | undefined,
-  registry: RevocationRegistry | undefined
+  registry: RevocationRegistry | undefined,
+  lists: RevocationLists | undefined
 ): RevocationHooks {
-  return { record, generation: -1, label, registry, check: checkRevocation };
+  return { record, generation: -1, label, registry, lists, check: checkRevocation };
 }
 
 /**
@@ -613,25 +365,29 @@ function checkRevocation(
 }
 
 /**
- * Search the process-global lists for this cell, and cache a clean answer
- * against the generation it was taken at.
+ * Search the cell's lists, and cache a clean answer against the generation it
+ * was taken at.
  *
  * Only ever called when the generation has moved, so a cell that has looked
  * once does not search again until something is revoked or pruned. The
  * comparison that decides that is inline at both call sites rather than here,
  * so the common case reaches no call at all.
  */
-function searchGlobal(cell: RevocationCell, generation: number): RevocationRecord | undefined {
+function searchLists(
+  cell: RevocationCell,
+  lists: RevocationLists,
+  generation: number
+): RevocationRecord | undefined {
   const { label } = cell;
 
   if (label !== undefined) {
-    const byLabel = revocations.labels.get(label);
+    const byLabel = lists.labels.get(label);
 
     if (byLabel !== undefined) {
       return byLabel;
     }
 
-    for (const { pattern, record } of revocations.patterns) {
+    for (const { pattern, record } of lists.patterns) {
       if (pattern.test(label)) {
         return record;
       }
@@ -732,21 +488,25 @@ function cellInForce(cell: RevocationCell): RevocationRecord | undefined {
     return cell.record;
   }
 
-  // Read per cell rather than once for a walk. A registry consulted for an
-  // earlier cell is caller code, and it is free to revoke something; a
-  // generation hoisted out of the walk would let a later cell cache that stale
-  // number and skip the search that would have found it.
-  const { generation } = revocations;
+  // The generation is read per cell rather than once for a walk. A registry
+  // consulted for an earlier cell is caller code, and it is free to revoke
+  // something; a generation hoisted out of the walk would let a later cell
+  // cache that stale number and skip the search that would have found it.
+  const { lists } = cell;
 
-  // Both guards are inline. A value that has looked once and was given no
+  // Every guard is inline. A value that has looked once and was given no
   // registry leaves this check having compared two integers and called
   // nothing, which is what every read in a process that revokes nothing pays.
-  if (cell.generation !== generation) {
-    const global = searchGlobal(cell, generation);
+  if (lists !== undefined) {
+    const { generation } = lists;
 
-    if (global !== undefined) {
-      cell.record = global;
-      return global;
+    if (cell.generation !== generation) {
+      const listed = searchLists(cell, lists, generation);
+
+      if (listed !== undefined) {
+        cell.record = listed;
+        return listed;
+      }
     }
   }
 
@@ -778,13 +538,13 @@ export function observedRevocation(cells: readonly RevocationCell[]): Revocation
       return cell.record;
     }
 
-    const { generation } = revocations;
+    const { lists } = cell;
 
-    if (cell.generation !== generation) {
-      const global = searchGlobal(cell, generation);
+    if (lists !== undefined && cell.generation !== lists.generation) {
+      const listed = searchLists(cell, lists, lists.generation);
 
-      if (global !== undefined) {
-        return global;
+      if (listed !== undefined) {
+        return listed;
       }
     }
   }
@@ -837,7 +597,7 @@ function revokeAuditDetails(record: RevocationRecord): RevokeAuditDetails {
  * The revocation kind. A revoked value is never sent, because reading it to
  * build the payload goes through the gate, which refuses it, so the kind drops
  * its guards from both sends: a registry is a live object in this process and
- * does not travel, and the receiver's own lists still apply to the copy.
+ * does not travel, and the receiving class's lists still apply to the copy.
  *
  * `revoked` and `revocationReason` exist so a payload assembled elsewhere can
  * tell the receiver not to use what it is sending, and they can only tighten:

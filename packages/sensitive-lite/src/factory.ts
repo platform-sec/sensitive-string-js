@@ -24,6 +24,7 @@ import {
   type OptionReader,
 } from './class-policies.js';
 import { registerLibraryFile } from './library-files.js';
+import { compileRevocations, type Revocations } from './revocation-lists.js';
 import { compileObservers, type ValueObserver } from './observer.js';
 import { compileStorage, type ValueStorage } from './storage.js';
 import {
@@ -82,6 +83,15 @@ export interface BindSensitiveOptions {
    * guard to use instead.
    */
   readonly options?: OptionReader;
+  /**
+   * The label and pattern lists the class's values are revoked by, which
+   * needs `revocationKind` among the kinds. `processRevocations` are the lists
+   * `revokeByLabel()` and `revokeByPattern()` write, which `SensitiveString`
+   * has; a `new Revocations()` are the class's own. Without them a value of the
+   * class is refused only by `revoke()`, a registry or a payload marked revoked,
+   * never by a label.
+   */
+  readonly revocations?: Revocations;
 }
 
 /** What `createSensitive()` takes. */
@@ -156,12 +166,15 @@ function compileBinding(options: BindSensitiveOptions, who: string): PolicySourc
     throw new TypeError(`${who}: options must be an object`);
   }
 
+  const kinds = compileKinds(options.kinds);
+
   return bindPolicies(
     options.policies ?? {},
-    compileKinds(options.kinds),
+    kinds,
     compileObservers(options.observers, who),
     compileStorage(options.storage, who),
-    compileOptionReader(options.options, who)
+    compileOptionReader(options.options, who),
+    compileRevocations(options.revocations, kinds, who)
   );
 }
 

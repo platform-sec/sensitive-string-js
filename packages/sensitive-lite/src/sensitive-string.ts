@@ -51,6 +51,7 @@ import {
   type GuardHooks,
 } from './guard.js';
 import type { RedactionSurface } from './redaction-observer.js';
+import type { RevocationLists } from './revocation-lists.js';
 import { claimCopy, COPY_KEY, foreignCopyOf, ForeignCopyError } from './copy-brand.js';
 
 // The constructor and the gate sit between an observer that captures a stack
@@ -249,6 +250,13 @@ export interface PolicySource extends CompiledObservers {
    * refuses those options rather than drop the constraints they ask for.
    */
   readonly fromOptions: ((options: SensitiveStringOptions) => OptionGuards) | undefined;
+  /**
+   * The label and pattern lists a revocation guard of the class's values
+   * searches (`revocation-lists.ts`), or `undefined` for a class given none:
+   * `SensitiveString` has the process-global lists, a class from
+   * `createSensitive()` only the lists it was given as `revocations`.
+   */
+  readonly revocations: RevocationLists | undefined;
 }
 
 /** What `fromOptions` makes of one value's options. */
@@ -854,7 +862,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       kinds.size === 0 || !kindsShape(kinds)
         ? specs
         : shapeSpecs(kinds, specs, policy as BoundPolicy, klass),
-      { klass, policy, label },
+      { klass, policy, label, revocations: binding.revocations },
       first
     );
   }

@@ -58,6 +58,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Revocations`, label and pattern revocation lists as an object, and the `revocations` option of
+  `createSensitive()` and `bindSensitive()`, which needs `revocationKind`. A class's values are
+  revoked by label or pattern only through the lists it was given: `processRevocations`, the lists
+  `revokeByLabel()`, `revokeByPattern()` and `pruneRevocations()` write, which `SensitiveString` is
+  bound with, or a `new Revocations()` of the class's own, whose `revokeByLabel()`,
+  `revokeByPattern()`, `prune()` and `count()` reach no other class. A class given the kind and no
+  lists is revoked by `revoke()`, a registry and a payload marked revoked, never by a label. Both
+  are exported from the lite package's
+  `/revocation`. `SensitiveString` is unchanged.
+
 - Added the package `@platform-sec/sensitive-string-lite`, which holds the base class `Sensitive` and
   everything built on it, and which core is now built on and declares as a peer dependency. Its root
   loads the class, `createSensitive()`, `bindSensitive()`, the guard API and the errors, and nothing
@@ -131,9 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `budgetGuard()`, `budgetKind`, `environmentGuard()`, `environmentKind`, `destinationGuard()`,
   `destinationKind`, `releaseGuard()` and `releaseKind` exported for a class from
   `createSensitive()`. Every value of a class given `revocationKind` gets a revocation guard, which
-  checks `revoke()`, the process-global label and pattern lists and any `revocationRegistry`;
-  `SensitiveString` has the kind. A class from `createSensitive()` without it no longer revokes its
-  values by label or pattern, refuses a payload carrying `revoked` or `revocationReason`, and still
+  checks `revoke()`, the label and pattern lists of the class's `revocations` option and any
+  `revocationRegistry`; `SensitiveString` has the kind and the process-global lists. A class from
+  `createSensitive()` without the kind no longer revokes its values by label or pattern, refuses a payload carrying `revoked` or `revocationReason`, and still
   checks a registry given through `revocationGuard()` but cannot send that value. `ttlKind` owns the
   `expiresAt` wire field and the `allowRenewal`, `defaultTtl`, `maxTtl` and `requireExpiration`
   policy fields, so such a class given a policy with one of them, or a payload with a deadline,

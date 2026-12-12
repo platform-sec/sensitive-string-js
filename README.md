@@ -1076,7 +1076,11 @@ revokeByLabel('api_key', 'Emergency rotation');
 revokeByPattern(/^session:/, 'User logged out');
 ```
 
-Both lists are process-global and both reach values constructed before or after the revocation. A
+Both lists are process-global and both reach values constructed before or after the revocation.
+They reach `SensitiveString` and any class from `createSensitive()` given them as `revocations:
+processRevocations`, and no other class: a class whose lists should be its own is given `new
+Revocations()`, which has the same `revokeByLabel()`, `revokeByPattern()`, `prune()` and `count()`
+as methods (see [Bound Policies](#bound-policies)). A
 `revocationRegistry` passed at construction is a fourth source, consulted on every read, which is
 where a list backed by Redis or a control plane belongs. `RevocationList` is the in-process
 implementation; anything with a synchronous `isRevoked(label)` satisfies the interface.
@@ -1454,7 +1458,12 @@ The rules a guard runs under:
   kinds are reserved, so `defineGuard()` and `createSensitive()` refuse them. Every value of a class
   given `revocationKind` gets a revocation guard, which is what `revoke()`, `revokeByLabel()`,
   `revokeByPattern()` and a `revocationRegistry` act through, so `guardsOf()` lists one first on
-  every `SensitiveString`; a class without the kind is revoked by none of the lists. A class from
+  every `SensitiveString`. Which label and pattern lists that guard searches is the class's
+  `revocations` option: `SensitiveString` has `processRevocations`, the lists `revokeByLabel()` and
+  `revokeByPattern()` write, and a class from `createSensitive()` has only the lists it was given,
+  `processRevocations` or a `new Revocations()` of its own, which needs `revocationKind`. A class
+  given none is revoked by `revoke()`, a registry and a payload marked revoked, never by a label,
+  and a class without the kind by none of these. A class from
   `createSensitive()` takes these constraints as specs, from `ttlGuard(options)`,
   `budgetGuard(limits)`, `revocationGuard(registry)`, `environmentGuard(restrictions)`,
   `destinationGuard(binding)` and `releaseGuard(promise)`, in `guards`. Each guard and its kind come

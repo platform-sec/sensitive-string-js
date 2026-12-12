@@ -85,7 +85,8 @@ export interface SensitiveStringOptions {
 
   /**
    * A revocation list consulted on every read of this value, in addition to the
-   * process-global one that `revokeByLabel()` and `revokeByPattern()` write.
+   * lists of the value's class, which for `SensitiveString` are the
+   * process-global ones that `revokeByLabel()` and `revokeByPattern()` write.
    *
    * It is matched against the label this value is constructed with. A value
    * with no label is still consulted for, with `undefined` as the label, so a
@@ -353,7 +354,8 @@ export interface SerializedDestinationBinding {
  *
  * - `instance`: somebody called `revoke()` on the value or on something derived
  *   from it.
- * - `label`, `pattern`: the process-global lists.
+ * - `label`, `pattern`: the lists of the value's class: its `revocations`
+ *   option, which for `SensitiveString` are the process-global lists.
  * - `registry`: the `revocationRegistry` the value was constructed with.
  * - `wire`: the value arrived from `deserialize()` already marked revoked.
  * - `unavailable`: the registry could not be reached, or did not answer the

@@ -29,7 +29,11 @@ import { sensitiveStringOptions } from '@platform-sec/sensitive-string-lite/opti
 import { destinationKind } from '@platform-sec/sensitive-string-lite/destination';
 import { environmentKind } from '@platform-sec/sensitive-string-lite/environment';
 import { releaseKind } from '@platform-sec/sensitive-string-lite/release';
-import { revocationGuard, revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+import {
+  revocationGuard,
+  revocationKind,
+  revoke,
+} from '@platform-sec/sensitive-string-lite/revocation';
 import { ttlGuard, ttlKind } from '@platform-sec/sensitive-string-lite/ttl';
 import { defineInspectMarker } from '../../../sensitive-lite/src/guard.js';
 import { LivePolicies, OptionReader } from '../../../sensitive-lite/src/class-policies.js';
@@ -249,7 +253,9 @@ describe('inspection markers', () => {
 
     value.reveal(undefined);
     vi.setSystemTime(1_000);
-    revokeByLabel('m', 'rotated');
+    // The base class has no revocation lists, so a label revocation would not
+    // reach it; the value's own revocation latches its guard's cell.
+    revoke(value, 'rotated', undefined);
 
     const shown = util.inspect(value);
     expect(shown).toBe(

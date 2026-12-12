@@ -51,6 +51,23 @@ String(key);                                    // '[api-key]'
 key.reveal({ name: 'call-api', reason: 'auth' }); // the context is required, never filled in
 ```
 
+Revocation by label belongs to the lists a class is given, not to the process. A class whose
+values should be revocable by label is given `revocationKind` and a `Revocations`:
+
+```typescript
+import { Revocations, revocationKind } from '@platform-sec/sensitive-string-lite/revocation';
+
+const revocations = new Revocations();
+const Token = createSensitive({ kinds: [revocationKind], revocations });
+
+const token = new Token(raw, 'credential', 'api_key');
+revocations.revokeByLabel('api_key', 'rotated');
+token.reveal(ctx); // throws RevokedSensitiveValueError
+```
+
+`processRevocations` are the lists the process-global `revokeByLabel()` and `revokeByPattern()`
+write, which `SensitiveString` reads; a class given them is revoked with it.
+
 A class declared as `class X extends Sensitive` is bound from its own static block with
 `bindSensitive(this, options)`, which takes the options `createSensitive()` takes other than
 `extend`.

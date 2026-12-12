@@ -1,7 +1,7 @@
 /**
- * `@platform-sec/sensitive-string-lite/revocation`: Revocation: the guard and its kind, the
- * process-global label and pattern lists, a registry, and the revocation members of
- * `SensitiveString` as functions of a value.
+ * `@platform-sec/sensitive-string-lite/revocation`: Revocation: the guard and its kind,
+ * label and pattern lists for a class (`Revocations`) and the process-global ones, a
+ * registry, and the revocation members of `SensitiveString` as functions of a value.
  */
 
 export {
@@ -9,6 +9,8 @@ export {
   revocationKind,
   RevokedSensitiveValueError,
   RevocationList,
+  Revocations,
+  processRevocations,
   revokeByLabel,
   revokeByPattern,
   pruneRevocations,

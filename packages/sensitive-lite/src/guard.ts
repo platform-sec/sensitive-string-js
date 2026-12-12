@@ -27,6 +27,7 @@
  */
 
 import type { RevealContext, RevealDetails, SensitivityClass, SensitivityPolicy } from './types.js';
+import type { RevocationLists } from './revocation-lists.js';
 
 /** What the gate is being asked for. A renewal reads no value. */
 export type GuardAccess = 'compare' | 'expose' | 'renew';
@@ -145,8 +146,9 @@ interface SpecRecord {
 
 /**
  * What a built-in guard's `create` is told of the value it is made for, which a
- * caller's guard is not: the class, the policy the value is read under, and its
- * label. An expiry needs all three to decide its deadline at construction.
+ * caller's guard is not: the class, the policy the value is read under, its
+ * label and its class's revocation lists. An expiry needs the first three to
+ * decide its deadline at construction, a revocation guard the label and lists.
  *
  * @internal
  */
@@ -154,6 +156,8 @@ export interface BuiltinContext {
   readonly klass: SensitivityClass;
   readonly policy: SensitivityPolicy;
   readonly label: string | undefined;
+  /** The revocation lists of the value's class, or `undefined` for none. */
+  readonly revocations: RevocationLists | undefined;
 }
 
 /** The bit of each slot in a value's slot set. */
