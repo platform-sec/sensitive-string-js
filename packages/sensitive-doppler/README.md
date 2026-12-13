@@ -107,6 +107,14 @@ it is the first thing to fix if this package is used in anger.
   turns that off for a deployment that would rather have less.
 - **The Doppler CLI's own injection.** An application started by `doppler run` receives its secrets
   through `process.env`, upstream of anything here. That is the configuration loaders row's problem.
+- **What the runtime hands an observer.** The default transport uses Node's own `fetch` (undici).
+  Under `NODE_DEBUG=http,https,net,tls,fetch,undici` it prints the URL with its query string (the
+  project and config names) and the status, and never a header or a body, measured on Node 22.23
+  with undici 6.29.1. A `diagnostics_channel` subscriber is handed more. `undici:client:sendHeaders`
+  and every `undici:request:*` message carry the request headers, `authorization` included, and the
+  response bytes are reachable from that request object until this package has read them. An APM
+  agent that records outgoing request headers therefore records the token, so configure it to drop
+  `authorization`. `src/__tests__/real-fetch.test.ts` pins the `NODE_DEBUG` output and the header.
 - **Memory dumps and heap persistence before GC**, which is the library-wide limitation.
 
 ## License

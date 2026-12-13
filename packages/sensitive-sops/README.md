@@ -126,6 +126,14 @@ that survives a crash.
 The suite asserts the parent's `process.env` never gains `SOPS_AGE_KEY`, on the success path and on
 the failure path, because a cleanup that only runs on success is the usual shape of that bug.
 
+`NODE_DEBUG=child_process` prints the identity. With that namespace on, Node logs the options of
+every `spawn` to stderr, the child's environment included, so `SOPS_AGE_KEY` appears in full on
+every decrypt. Measured on Node 22.23.4 and pinned by `src/__tests__/runtime-logging.test.ts`. The
+same test shows that the decrypted values do not appear, with `stream` and `net` on as well: Node
+logs the spawn, not what comes back on the pipes. Leave that namespace off wherever stderr is
+collected. No option here avoids it, since every way of handing the key to sops (environment, a
+file, an argument) is visible to the same process.
+
 ### stderr on a failure
 
 ```typescript

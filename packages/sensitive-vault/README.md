@@ -205,6 +205,14 @@ would also leave a request path that does not exist.
 - **A response body reaching a log through your own transport.** This package consumes the response
   and returns only the decoded body plus a status, and no error it throws carries a body. A transport
   you supply is yours to keep quiet.
+- **What the runtime hands an observer.** The default transport uses Node's own `fetch` (undici).
+  Under `NODE_DEBUG=http,https,net,tls,fetch,undici` it prints the URL with its query string (only
+  `version`, for a pinned read) and the status, and never a header or a body, measured on Node 22.23
+  with undici 6.29.1. A `diagnostics_channel` subscriber is handed more. `undici:client:sendHeaders`
+  and every `undici:request:*` message carry the request headers, `X-Vault-Token` included, and the
+  response bytes are reachable from that request object until this package has read them. An APM
+  agent that records outgoing request headers therefore records the token, so configure it to drop
+  `X-Vault-Token`. `src/__tests__/real-fetch.test.ts` pins the `NODE_DEBUG` output and the header.
 - **Memory dumps and heap persistence before GC**, which is the library-wide limitation.
 
 A Vault API failure does carry Vault's own `errors` array, which describes policy and paths rather
