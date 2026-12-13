@@ -1,4 +1,8 @@
-import { ownOptions, wrapSensitiveByPath } from '@platform-sec/sensitive-string-core';
+import {
+  ownOptions,
+  refuseUnreadKeys,
+  wrapSensitiveByPath,
+} from '@platform-sec/sensitive-string-core';
 import type { RequestHandler } from 'express';
 import { compilePathFields } from './fields.js';
 import type { SensitiveBodyOptions } from './types.js';
@@ -60,6 +64,9 @@ export function sensitiveBody(bodyOptions: SensitiveBodyOptions): RequestHandler
   // out, and read directly, an inherited one written onto `Object.prototype` by
   // a merge of untrusted JSON narrowed the types this middleware processes, so
   // a JSON body's password reached the handler as a plain string.
+  // `{ fields, options: { ttl } }` built a middleware that wrapped with no
+  // deadline, and nothing here reads one.
+  refuseUnreadKeys(bodyOptions, ['fields', 'contentTypes'], 'sensitiveBody options');
   const options = ownOptions(bodyOptions);
   const fields = compilePathFields(options.fields, 'sensitiveBody');
   const contentTypes = options.contentTypes ?? DEFAULT_CONTENT_TYPES;

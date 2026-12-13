@@ -1,7 +1,7 @@
-import { ownOptions } from '@platform-sec/sensitive-string-core';
+import { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
 import type { FastifyInstance, FastifyPluginAsync, FastifySchema } from 'fastify';
 import fp from 'fastify-plugin';
-import { DEFAULT_CONTENT_TYPES, installBodyWrapping } from './body.js';
+import { DEFAULT_CONTENT_TYPES, installBodyWrapping, routeBodyFields } from './body.js';
 import { CONTEXT_HOOKS, installContextHook } from './context.js';
 import { compileNameFields, compilePathFields } from './fields.js';
 import { installHeaderExtraction, sensitiveGetter } from './headers.js';
@@ -12,6 +12,23 @@ import type { SensitivePluginOptions } from './types.js';
 /** The name fastify-plugin registers under, and the prefix on its own errors. */
 const NAME = '@platform-sec/sensitive-string-fastify';
 
+/**
+ * What the plugin reads, and the three keys Fastify itself reads from a
+ * registration's options (`register(plugin, { prefix })`), which arrive here
+ * beside them.
+ */
+const PLUGIN_KEYS: readonly string[] = [
+  'body',
+  'contentTypes',
+  'headers',
+  'context',
+  'contextHook',
+  'responseFilter',
+  'prefix',
+  'logLevel',
+  'logSerializers',
+];
+
 // The async form, though nothing here awaits: it is what turns an option error
 // into a rejected `register()`. Measured, a synchronous throw from the callback
 // form escapes avvio as an uncaught exception instead.
@@ -21,6 +38,9 @@ const plugin: FastifyPluginAsync<SensitivePluginOptions> = async (fastify, plugi
   // by a merge of untrusted JSON answered instead: an inherited `contentTypes`
   // narrowed the bodies this plugin wraps, so a JSON body's password reached
   // the handler as a plain string.
+  // `{ fields }`, express's name for `body`, registered a plugin that wrapped
+  // nothing, and `{ body, options: { ttl } }` one that wrapped with no deadline.
+  refuseUnreadKeys(pluginOptions, PLUGIN_KEYS, 'sensitivePlugin options');
   const options = ownOptions(pluginOptions);
   const bodyFields =
     options.body === undefined
@@ -60,6 +80,7 @@ const plugin: FastifyPluginAsync<SensitivePluginOptions> = async (fastify, plugi
   }
 
   refuseKeywordInHeaderSchemas(fastify);
+  refuseRouteConfigEarly(fastify);
 
   if (options.context !== undefined) {
     installContextHook(fastify, options.context, contextHook);
@@ -104,6 +125,20 @@ function compileContentTypes(configured: string[] | undefined): readonly string[
     const separator = type.indexOf(';');
 
     return (separator === -1 ? type : type.slice(0, separator)).trim().toLowerCase();
+  });
+}
+
+/**
+ * Check a route's `config.sensitive` when the route is declared, so a key the
+ * plugin does not read refuses registration rather than the route's requests.
+ *
+ * Best effort, as {@link refuseKeywordInHeaderSchemas} is: `onRoute` sees only
+ * routes declared after this plugin loaded. The body hook checks every route
+ * again when a request reaches it, which is what holds for the rest.
+ */
+function refuseRouteConfigEarly(fastify: FastifyInstance): void {
+  fastify.addHook('onRoute', (route) => {
+    routeBodyFields(route.config);
   });
 }
 

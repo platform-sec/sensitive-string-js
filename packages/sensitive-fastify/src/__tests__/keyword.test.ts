@@ -259,6 +259,32 @@ describe('sensitiveKeyword', () => {
     await expect(app.ready()).rejects.toThrow(/sensitive/i);
   });
 
+  test('rejects a key beside klass and label in the keyword', async () => {
+    const app = buildApp();
+
+    app.post(
+      '/extra',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            properties: {
+              // `klass` is there, so only `additionalProperties: false` refuses
+              // the `options` nothing reads.
+              secret: {
+                type: 'string',
+                sensitive: { klass: 'credential', options: { ttl: 1 } },
+              },
+            },
+          },
+        },
+      },
+      async () => ({ ok: true })
+    );
+
+    await expect(app.ready()).rejects.toThrow(/must NOT have additional properties/);
+  });
+
   test('is refused at route registration when the keyword is not registered', async () => {
     const { default: Fastify } = await import('fastify');
     const app = Fastify();

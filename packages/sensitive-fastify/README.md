@@ -237,9 +237,9 @@ inherits that function's behaviour:
 - **Labels default to the last path segment**, so `'creditCard.number'` produces label `number`.
 - **An entry is read for `klass` and `label` only.** Core's type also allows `options`, which the
   plugin never passes on, so `{ klass, options: { ttl } }`, or a `ttl` beside `klass`, throws a
-  `TypeError` naming the key, at registration for the plugin's maps, and for a route's
-  `config.sensitive.body` on each request to it, which fails with a 500 rather than wrapping
-  with no deadline.
+  `TypeError` naming the key rather than wrapping with no deadline. So does a plugin option the
+  plugin does not read (`fields`, express's name for `body`, registered a plugin that wrapped
+  nothing), and a key of a route's `config.sensitive` other than `body`.
 - **Idempotent.** An existing `SensitiveString` at a configured path is left alone, and a body whose
   configured paths are all already wrapped is not cloned at all.
 - **Non-string values are skipped.** `{ "pin": 1234 }` stays a number. Coercing would silently change
@@ -248,8 +248,10 @@ inherits that function's behaviour:
 - **Prototype keys are refused.** A path containing `__proto__`, `constructor`, or `prototype` is
   rejected when the plugin is registered, rather than silently matching nothing.
 
-A scope map is validated at registration; a route's `config.sensitive.body` is validated the first
-time a request reaches that route, because that is when the plugin first sees it.
+A scope map is validated at registration. A route's `config.sensitive` is validated when the route
+is declared, if the plugin loaded first, and again whenever a request whose body is an object of a
+configured media type reaches the route: for a route declared before the plugin that is the only
+check, and each such request fails with a 500 until the config is fixed.
 
 ## Header extraction
 

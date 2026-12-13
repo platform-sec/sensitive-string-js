@@ -38,7 +38,9 @@ export interface SensitivePluginOptions {
    * Dot notation to a sensitivity class or to `{ klass, label }`: core's
    * `SensitiveFieldConfig`, the same type `wrapSensitiveByPath` takes, so one
    * field map can be shared between the plugin and any direct call to core's
-   * path helpers. A label defaults to the path's last segment.
+   * path helpers, as long as no entry carries `options`: the plugin reads
+   * `klass` and `label` and refuses any other key. A label defaults to the
+   * path's last segment.
    *
    * Routes that carry a JSON Schema do not need this; the `sensitive` keyword
    * wraps during validation instead.

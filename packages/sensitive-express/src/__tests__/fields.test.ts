@@ -143,6 +143,29 @@ describe('a key an entry is not read for', () => {
     });
   });
 
+  it('refuses a key the middleware options are not read for', () => {
+    expect(() =>
+      sensitiveBody({
+        fields: { password: 'credential' },
+        options: { ttl: 1 },
+      } as unknown as Parameters<typeof sensitiveBody>[0])
+    ).toThrow(
+      /sensitiveBody options: "options" is not a key it reads; it reads fields, contentTypes/
+    );
+    expect(() =>
+      sensitiveHeaders({
+        fields: { authorization: 'credential' },
+        contentTypes: ['application/json'],
+      } as unknown as Parameters<typeof sensitiveHeaders>[0])
+    ).toThrow(/sensitiveHeaders options: "contentTypes"/);
+    expect(
+      typeof sensitiveBody({
+        fields: { password: 'credential' },
+        contentTypes: ['application/json'],
+      })
+    ).toBe('function');
+  });
+
   it('refuses through the middleware when it is built', () => {
     expect(() =>
       sensitiveBody({

@@ -1,6 +1,7 @@
 import {
   checkSensitiveFieldsWrapped,
   ownOptions,
+  refuseUnreadKeys,
   wrapSensitiveByPath,
 } from '@platform-sec/sensitive-string-core';
 import type { FastifyContextConfig, FastifyInstance, FastifyRequest } from 'fastify';
@@ -114,20 +115,41 @@ function fieldsFor(
     return cached;
   }
 
+  const merged = mergeFields(scopeFields, routeBodyFields(config));
+
+  cache.set(config, merged);
+
+  return merged;
+}
+
+/**
+ * A route's own body map, compiled, or `undefined` when it declares none.
+ *
+ * `config.sensitive` is read for `body` alone: a map written straight under it
+ * (`{ sensitive: { password: 'credential' } }`) or a `headers` map, which only
+ * the plugin's options take, was ignored and the field arrived plain. Called
+ * when a route is declared after the plugin, and again when a request reaches
+ * any route, which is what holds for a route declared before it.
+ */
+export function routeBodyFields(
+  config: FastifyContextConfig | undefined
+): CompiledFields | undefined {
   // Read through copies of what the route declared. A route usually declares
   // no `sensitive`, and read directly, one inherited from `Object.prototype`
   // was merged over the scope's map: a field the scope declared a credential
   // was wrapped as `sensitive` instead.
   const sensitive = ownOptions(config).sensitive;
-  const declared = sensitive === undefined ? undefined : ownOptions(sensitive).body;
-  const merged = mergeFields(
-    scopeFields,
-    declared === undefined ? undefined : compilePathFields(declared, 'route config.sensitive.body')
-  );
 
-  cache.set(config, merged);
+  if (sensitive === undefined) {
+    return undefined;
+  }
 
-  return merged;
+  refuseUnreadKeys(sensitive, ['body'], 'route config.sensitive');
+  const declared = ownOptions(sensitive).body;
+
+  return declared === undefined
+    ? undefined
+    : compilePathFields(declared, 'route config.sensitive.body');
 }
 
 /**

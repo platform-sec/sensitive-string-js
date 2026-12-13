@@ -573,11 +573,9 @@ describe('field map validation', () => {
     ).rejects.toThrow(/reserved segment/);
   });
 
-  test('rejects a malformed route config on the first request to that route', async () => {
+  test('refuses a malformed route config on a request, for a route declared before the plugin', async () => {
     const app = buildPlainApp();
     const errors: unknown[] = [];
-
-    await app.register(sensitivePlugin, {});
 
     app.setErrorHandler(async (error, _request, reply) => {
       errors.push(error);
@@ -585,53 +583,90 @@ describe('field map validation', () => {
       return reply.code(500).send({ error: 'handled' });
     });
 
+    // Declared first, so the plugin's onRoute check never sees it and the
+    // body hook's check is the one that holds.
     app.post(
       '/bad-config',
       { config: { sensitive: { body: { token: 'nope' as never } } } },
       async () => ({ ok: true })
     );
-
-    const response = await app.inject({
-      method: 'POST',
-      url: '/bad-config',
-      payload: { token: CANARY },
-    });
-
-    expect(response.statusCode).toBe(500);
-    expect(String(errors[0])).toMatch(/route config\.sensitive\.body\['token'\]/);
-  });
-
-  test('refuses a key a body entry is not read for, at the plugin and on a route', async () => {
-    const app = buildPlainApp();
-    const errors: unknown[] = [];
-
-    await expect(
-      buildPlainApp().register(sensitivePlugin, {
-        body: { token: { klass: 'credential', ttl: 60_000 } },
-      } as never)
-    ).rejects.toThrow(/sensitivePlugin\.body\['token'\]: "ttl" is not a key/);
-
-    await app.register(sensitivePlugin, {});
-    app.setErrorHandler(async (error, _request, reply) => {
-      errors.push(error);
-
-      return reply.code(500).send({ error: 'handled' });
-    });
     app.post(
       '/unread-key',
       { config: { sensitive: { body: { token: { klass: 'credential', options: { ttl: 1 } } } } } },
       async () => ({ ok: true })
     );
+    await app.register(sensitivePlugin, {});
 
-    const response = await app.inject({
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/bad-config',
+      payload: { token: CANARY },
+    });
+    const unread = await app.inject({
       method: 'POST',
       url: '/unread-key',
       payload: { token: CANARY },
     });
 
-    expect(response.statusCode).toBe(500);
-    expect(String(errors[0])).toMatch(/route config\.sensitive\.body\['token'\]: "options"/);
-    expect(String(errors[0])).not.toContain(CANARY);
-    expect(response.body).not.toContain(CANARY);
+    expect(bad.statusCode).toBe(500);
+    expect(unread.statusCode).toBe(500);
+    expect(String(errors[0])).toMatch(/route config\.sensitive\.body\['token'\]/);
+    expect(String(errors[1])).toMatch(/route config\.sensitive\.body\['token'\]: "options"/);
+    expect(String(errors[1])).not.toContain(CANARY);
+    expect(unread.body).not.toContain(CANARY);
+  });
+
+  test('refuses a route config the plugin does not read when the route is declared', async () => {
+    const app = buildPlainApp();
+
+    await app.register(sensitivePlugin, {});
+
+    for (const [sensitive, pattern] of [
+      [{ body: { token: 'nope' } }, /route config\.sensitive\.body\['token'\]/],
+      [
+        { body: { token: { klass: 'credential', options: { ttl: 1 } } } },
+        /route config\.sensitive\.body\['token'\]: "options"/,
+      ],
+      // A map written straight under `sensitive`, and a headers map, which
+      // only the plugin's options take: both left the field plain.
+      [
+        { password: 'credential' },
+        /route config\.sensitive: "password" is not a key it reads; it reads body/,
+      ],
+      [{ headers: { authorization: 'credential' } }, /route config\.sensitive: "headers"/],
+    ] as const) {
+      expect(() =>
+        app.post('/declared', { config: { sensitive } } as never, async () => ({ ok: true }))
+      ).toThrow(pattern);
+    }
+  });
+
+  test('refuses a key a body entry or the plugin options are not read for', async () => {
+    await expect(
+      buildPlainApp().register(sensitivePlugin, {
+        body: { token: { klass: 'credential', ttl: 60_000 } },
+      } as never)
+    ).rejects.toThrow(/sensitivePlugin\.body\['token'\]: "ttl" is not a key/);
+    // Express's name for the map: the plugin registered and wrapped nothing.
+    await expect(
+      buildPlainApp().register(sensitivePlugin, { fields: { password: 'credential' } } as never)
+    ).rejects.toThrow(/sensitivePlugin options: "fields" is not a key it reads/);
+    await expect(
+      buildPlainApp().register(sensitivePlugin, {
+        body: { password: 'credential' },
+        options: { ttl: 1 },
+      } as never)
+    ).rejects.toThrow(/sensitivePlugin options: "options"/);
+  });
+
+  test("takes Fastify's own registration options beside the plugin's", async () => {
+    const app = buildPlainApp();
+
+    await app.register(sensitivePlugin, {
+      body: { password: 'credential' },
+      prefix: '/api',
+      logLevel: 'warn',
+    } as never);
+    await app.ready();
   });
 });

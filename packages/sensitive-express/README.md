@@ -138,6 +138,8 @@ middleware inherits that function's behaviour:
 - **An entry is read for `klass` and `label` only.** Core's type also allows `options`, which the
   middleware never passes on, so `{ klass, options: { ttl } }`, or a `ttl` beside `klass`, throws a
   `TypeError` naming the key when the middleware is built, rather than wrapping with no deadline.
+  So does an option the middleware does not read: `sensitiveBody` reads `fields` and
+  `contentTypes`, and `sensitiveHeaders` reads `fields`.
 - **Idempotent.** An existing `SensitiveString` at a configured path is left alone, so a global
   mount plus a per-route one wraps once.
 - **Non-string values are skipped.** `{ "pin": 1234 }` stays a number. Coercing would silently

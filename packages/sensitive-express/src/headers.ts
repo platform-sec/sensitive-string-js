@@ -2,6 +2,7 @@ import {
   SensitiveString,
   ownOptions,
   type SensitivityClass,
+  refuseUnreadKeys,
 } from '@platform-sec/sensitive-string-core';
 import type { Request, RequestHandler } from 'express';
 import { compileNameFields } from './fields.js';
@@ -57,6 +58,7 @@ interface CompiledHeader {
 export function sensitiveHeaders(headersOptions: SensitiveHeadersOptions): RequestHandler {
   // Read through a copy of what the caller set, so a caller who left `fields`
   // out is refused rather than handed one inherited from `Object.prototype`.
+  refuseUnreadKeys(headersOptions, ['fields'], 'sensitiveHeaders options');
   const options = ownOptions(headersOptions);
   const headers: CompiledHeader[] = Object.entries(
     compileNameFields(options.fields, 'sensitiveHeaders')

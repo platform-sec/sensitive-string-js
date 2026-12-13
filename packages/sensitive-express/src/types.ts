@@ -15,7 +15,8 @@ export interface SensitiveBodyOptions {
    *
    * This is core's `SensitiveFieldConfig`, the same type `wrapSensitiveByPath`
    * takes, so one field map can be shared between the middleware and any
-   * direct call to core's path helpers.
+   * direct call to core's path helpers, as long as no entry carries `options`:
+   * the middleware reads `klass` and `label` and refuses any other key.
    */
   fields: SensitiveFieldConfig;
 
