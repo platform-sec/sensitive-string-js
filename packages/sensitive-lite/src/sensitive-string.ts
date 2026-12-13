@@ -724,9 +724,13 @@ function refuseUnknownOptions(options: unknown, readsFacadeOptions: boolean): vo
     level = Object.getPrototypeOf(level) as object | null
   ) {
     for (const name of Reflect.ownKeys(level)) {
+      // A name `Object.prototype` has is skipped as well as `constructor`: an
+      // object from another realm (a `vm` context, or `structuredClone` inside
+      // Jest's sandbox) has that realm's `Object.prototype` below it, which the
+      // walk does not stop at, and its `__defineGetter__` is not an option.
       if (
         typeof name !== 'string' ||
-        name === 'constructor' ||
+        Object.hasOwn(Object.prototype, name) ||
         CLASS_OPTIONS.has(name) ||
         FACADE_OPTIONS.has(name)
       ) {

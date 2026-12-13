@@ -149,7 +149,13 @@ export function refuseUnreadKeys(given: unknown, known: readonly string[], where
     level = Object.getPrototypeOf(level) as object | null
   ) {
     for (const name of Reflect.ownKeys(level)) {
-      if (typeof name !== 'string' || name === 'constructor' || known.includes(name)) {
+      // A name `Object.prototype` has, `constructor` among them, is skipped: an
+      // object from another realm has that realm's `Object.prototype` below it.
+      if (
+        typeof name !== 'string' ||
+        Object.hasOwn(Object.prototype, name) ||
+        known.includes(name)
+      ) {
         continue;
       }
 

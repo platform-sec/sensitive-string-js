@@ -10,7 +10,8 @@ option no class reads with a `TypeError` naming it, for `SensitiveString` and fo
 constraint its caller believed it had. TypeScript already rejected such a key in an object literal
 written in place, and not in a variable or a spread. Every string key below `Object.prototype` is
 checked, inherited or own, enumerable or not, which is what the option readers see; an option set
-to `undefined`, a symbol key and `constructor` are taken as absent. The check comes before any
+to `undefined`, a symbol key and a name `Object.prototype` has (`constructor`, `toString`) are taken
+as absent, so an options object from another realm, such as a `vm` context, is read as before. The check comes before any
 option is read: `fromOptional()` makes it when the value is missing too, and `fromBuffer()` before
 it reads the bytes, which a refusal leaves as given. Options that are not an object (a string, a
 number) are refused with a `TypeError` as well, where they were accepted.

@@ -8,6 +8,7 @@
  */
 
 import * as util from 'node:util';
+import * as vm from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type SensitivityClass,
@@ -22,6 +23,9 @@ import {
   trackedInstanceCount,
   UnknownWireFieldError,
   UnserializableGuardError,
+  refuseUnreadKeys,
+  wrapSensitiveByPath,
+  type SensitiveFieldConfig,
 } from '../index.js';
 import {
   bindSensitive,
@@ -808,5 +812,43 @@ describe('the option types', () => {
     const options: SensitiveOptionsFromRoot = { guards: [] };
     const reader: SensitiveWithOptions | undefined = undefined;
     expect([options, reader]).toHaveLength(2);
+  });
+});
+
+/**
+ * An options object from another realm has that realm's `Object.prototype`
+ * below it, which is not this realm's, so the walk passes it and met
+ * `__defineGetter__`. Accepted and honoured before the check existed.
+ */
+describe('options from another realm', () => {
+  const CANARY = 'LEAKED_REALM_CANARY_r4m1';
+
+  it('are read, not refused for what their Object.prototype holds', () => {
+    const options = vm.runInNewContext('({ ttl: 60000 })') as { ttl: number };
+    const value = new SensitiveString(CANARY, 'credential', 'realm', options);
+
+    expect(value.ttlRemaining()).toBeGreaterThan(0);
+    expect(
+      wrapSensitiveByPath(
+        { a: CANARY },
+        vm.runInNewContext(
+          "({ a: { klass: 'credential', options: { ttl: 60000 } } })"
+        ) as SensitiveFieldConfig
+      ).a
+    ).toBeInstanceOf(SensitiveString);
+    expect(() =>
+      refuseUnreadKeys(vm.runInNewContext('({ fields: {} })'), ['fields'], 'mine')
+    ).not.toThrow();
+  });
+
+  it('still refuse an unread key of their own', () => {
+    const options = vm.runInNewContext('({ ttl: 60000, expiresIn: 1 })') as object;
+
+    expect(() => new SensitiveString(CANARY, 'credential', 'realm', options)).toThrow(
+      /"expiresIn" is not an option/
+    );
+    expect(() =>
+      refuseUnreadKeys(vm.runInNewContext('({ fields: {}, option: 1 })'), ['fields'], 'mine')
+    ).toThrow(/"option"/);
   });
 });
