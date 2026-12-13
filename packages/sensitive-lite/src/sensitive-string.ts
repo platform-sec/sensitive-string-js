@@ -653,6 +653,20 @@ export let classPolicyOf: (
 export let sealedOf: (value: Sensitive<SensitivityClass>) => boolean;
 
 /**
+ * `deserialize()` under a bound class, building the value sealed, for the
+ * worker handoff (`worker.ts`), which rebuilds a value that was sealed on the
+ * sending side sealed on this one. The caller checks first that the class has
+ * a storage; a class without one refuses `{ sealed: true }` as its constructor
+ * always does.
+ *
+ * @internal
+ */
+export let deserializeSealedUnder: (
+  cls: BoundClass,
+  serialized: unknown
+) => Sensitive<SensitivityClass>;
+
+/**
  * Refuse an option only `SensitiveString` reads, naming the guard that asks for
  * the same thing.
  *
@@ -1647,6 +1661,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       Sensitive.#refuseForeign(value);
       return value.#box !== undefined;
     };
+    deserializeSealedUnder = (cls, serialized) =>
+      Sensitive.#deserializeUnder(cls, serialized, true);
   }
 
   /**
@@ -2317,6 +2333,19 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
    * @throws If the klass is not a registered sensitivity class.
    */
   static deserialize<C extends SensitivityClass>(serialized: unknown): Sensitive<C> {
+    return Sensitive.#deserializeUnder(this, serialized, false) as Sensitive<C>;
+  }
+
+  /**
+   * `deserialize()` under `cls`, sealed when `sealed` is set. Only the worker
+   * handoff asks for a sealed rebuild, through `deserializeSealedUnder`; the
+   * wire format itself says nothing about storage.
+   */
+  static #deserializeUnder(
+    cls: BoundClass,
+    serialized: unknown,
+    sealed: boolean
+  ): Sensitive<SensitivityClass> {
     // Type guard for runtime validation of untrusted data
     if (
       typeof serialized !== 'object' ||
@@ -2334,7 +2363,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     // Validate that klass is a registered sensitivity class
-    const bound = resolveBinding(this);
+    const bound = resolveBinding(cls);
 
     if (!bound.binding.hasPolicy(serialized.klass as SensitivityClass)) {
       throw new Error(
@@ -2372,15 +2401,19 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       label,
       bound.binding.refuseUnknownFields
     );
-    const options = guards.length === 0 ? undefined : { guards };
+    const options = sealed
+      ? guards.length === 0
+        ? { sealed: true }
+        : { guards, sealed: true }
+      : guards.length === 0
+        ? undefined
+        : { guards };
 
-    const value = Reflect.construct(
+    return Reflect.construct(
       Sensitive,
       [serialized.value, serialized.klass, label, options],
       bound.cls
-    ) as Sensitive<C>;
-
-    return value;
+    ) as Sensitive<SensitivityClass>;
   }
 
   /**

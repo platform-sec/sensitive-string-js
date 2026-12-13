@@ -848,36 +848,38 @@ describe('the wire format', () => {
 });
 
 describe('the worker handoff', () => {
-  it('carries the plaintext and lets the receiving side decide how to store it', () => {
+  it('carries the plaintext, and the receiving side seals it again under its own key', () => {
     const sealedToken = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
     const payload = toWorkerPayload({ token: sealedToken });
 
     // A box cannot travel: the key is per isolate, because `getGlobalSingleton`
     // keys on `globalThis` and a worker is a separate one. The handoff is an
-    // `expose` through the gate, so it decrypts on this side and the far side
-    // seals its own copy under its own key if its own configuration says to.
+    // `expose` through the gate, so it decrypts on this side, says which values
+    // were sealed, and the far side seals its own copy under its own key.
     expect(payload.values.token).toEqual({
       __sensitive: true,
       klass: 'credential',
       value: CANARY,
       label: 'api_key',
     });
-    expect(JSON.stringify(payload)).not.toContain('sealed');
+    expect(payload.sealed).toEqual(['token']);
 
     const received = fromWorkerPayload<{ token: SensitiveString<'credential'> }>(
       structuredClone(payload)
     );
 
-    expect(received.values.token.isSealed).toBe(false);
+    expect(received.values.token.isSealed).toBe(true);
     expect(received.values.token.reveal()).toBe(CANARY);
   });
 
-  it('seals on the receiving side when that side configured it', () => {
+  it('seals an unsealed value on the receiving side when that side configured it', () => {
     const payload = structuredClone(
       toWorkerPayload({
-        token: new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true }),
+        token: new SensitiveString(CANARY, 'credential', 'api_key'),
       })
     );
+
+    expect(payload.sealed).toBeUndefined();
 
     setSealing({ sealByDefault: true });
     const received = fromWorkerPayload<{ token: SensitiveString<'credential'> }>(payload);

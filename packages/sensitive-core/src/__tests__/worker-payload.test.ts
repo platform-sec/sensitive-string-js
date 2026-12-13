@@ -35,6 +35,9 @@ import {
   withRevealContext,
   withWorkerPayload,
 } from '../index.js';
+import { createSensitive, type Sensitive } from '@platform-sec/sensitive-string-lite';
+import { isSealed, sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
+import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
 import type {
   AuditContext,
   RevealContext,
@@ -1379,5 +1382,85 @@ describe('the marker-aware walks over an unconsumed payload', () => {
 
     expect(JSON.stringify(payload)).toContain(CANARY);
     expect(util.inspect(payload, { depth: null })).toContain(CANARY);
+  });
+});
+
+describe('a sealed value across the handoff', () => {
+  it('is rebuilt sealed, and an unsealed value beside it is not', () => {
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const plain = new SensitiveString(OTHER_CANARY, 'sensitive', 'other');
+    const payload = toWorkerPayload({ sealed, plain }, { context: { name: 'send' } });
+
+    expect(payload.sealed).toEqual(['sealed']);
+
+    const { values } = fromWorkerPayload<{
+      sealed: SensitiveString<'credential'>;
+      plain: SensitiveString<'sensitive'>;
+    }>(crossed(payload));
+
+    expect(values.sealed.isSealed).toBe(true);
+    expect(values.plain.isSealed).toBe(false);
+    expect(values.sealed.reveal({ name: 'test' })).toBe(CANARY);
+    expect(util.inspect(values.sealed)).not.toContain(CANARY);
+  });
+
+  it('rebuilds a fromBuffer value sealed, through the JSON transport too', () => {
+    const bytes = SensitiveString.fromBuffer(Buffer.from(CANARY), 'credential', 'api_key');
+    const payload = toWorkerPayload({ bytes }, { context: { name: 'send' }, transport: 'json' });
+    const { values } = fromWorkerPayload<{ bytes: SensitiveString<'credential'> }>(
+      JSON.parse(JSON.stringify(payload)) as unknown
+    );
+
+    expect(values.bytes.isSealed).toBe(true);
+    expect(values.bytes.reveal({ name: 'test' })).toBe(CANARY);
+  });
+
+  it('omits the field when nothing was sealed', () => {
+    const payload = toWorkerPayload({ a: token() }, { context: { name: 'send' } });
+
+    expect('sealed' in payload).toBe(false);
+  });
+
+  it('is refused by a class that cannot seal, before anything is rebuilt, and consumed', () => {
+    const Plain = createSensitive();
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const received = crossed(toWorkerPayload({ sealed }, { context: { name: 'send' } }));
+
+    let thrown: unknown;
+    try {
+      workerFor(Plain).fromWorkerPayload(received);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(UnshareableConstraintError);
+    expect((thrown as UnshareableConstraintError).key).toBe('sealed');
+    expect((thrown as UnshareableConstraintError).constraints).toEqual(['sealed']);
+    expect(String(thrown)).toMatch(/no sealing storage/);
+    expect(String(thrown)).not.toContain(CANARY);
+    expect(JSON.stringify(received)).not.toContain(CANARY);
+    expect(received.consumed).toBe(true);
+  });
+
+  it('is rebuilt sealed by a class given the sealing storage', () => {
+    const Sealing = createSensitive({ storage: sealedStorage });
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const { values } = workerFor(Sealing).fromWorkerPayload<{
+      sealed: Sensitive<'credential'>;
+    }>(crossed(toWorkerPayload({ sealed }, { context: { name: 'send' } })));
+
+    expect(isSealed(values.sealed)).toBe(true);
+    expect(values.sealed.reveal(undefined)).toBe(CANARY);
+  });
+
+  it.each([
+    ['not a list', 'sealed'],
+    ['a key that is not a value', ['missing']],
+    ['a key that is not a string', [1]],
+  ])('refuses a sealed field that is %s', (_name, field) => {
+    const payload = crossed(toWorkerPayload({ a: token() }, { context: { name: 'send' } }));
+    (payload as unknown as Record<string, unknown>)['sealed'] = field;
+
+    expect(() => fromWorkerPayload(payload)).toThrow(MalformedWorkerPayloadError);
   });
 });

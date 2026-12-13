@@ -624,15 +624,16 @@ describe('the measured table', () => {
  *   shares rather than copies. A sealed value holds none, and
  *   `toWorkerPayload()` decrypts it into a string the payload holds until the
  *   caller drops the payload, `fromBuffer` included.
- * - The worker holds one string for as long as the rebuilt instance lives,
- *   whatever the sender's storage: `deserialize()` builds an unsealed value.
- *   Consumption deletes the payload's reference to that same string, so it
- *   removes no copy. Under `withWorkerPayload` nothing is live once the
- *   callback has returned.
+ * - The worker holds one string for as long as the rebuilt instance lives when
+ *   the sender's value was unsealed. Consumption deletes the payload's
+ *   reference to that same string, so it removes no copy. A sealed or
+ *   `fromBuffer` value is rebuilt sealed, so once the payload is consumed the
+ *   worker holds no live string. Under `withWorkerPayload` nothing is live once
+ *   the callback has returned.
  */
 function expectedLive(c: Case): SnapshotRun {
   const parentKeeps = c.storage === 'unsealed' ? 1 : 0;
-  const workerKeeps = c.receive === 'from' ? 1 : 0;
+  const workerKeeps = c.receive === 'from' && c.storage === 'unsealed' ? 1 : 0;
   const idle = c.transport === 'postMessage' ? 0 : null;
 
   return {

@@ -27,8 +27,10 @@ import { probeBuiltin, probeEntries, probeProperty, probeTag } from './probe.js'
 import { containsSensitive, sensitiveClassesIn } from './redact.js';
 import {
   checkHandoff,
+  deserializeSealedUnder,
   guardsOf,
   resolveBinding,
+  sealedOf,
   Sensitive,
   serializeSensitiveString,
   type BoundClass,
@@ -170,6 +172,13 @@ export interface WorkerPayload<T extends SensitiveValues<T> = AnySensitiveValues
   /** The authorizing context carried an `auditReveal` that could not cross. */
   readonly audited: boolean;
   readonly data?: unknown;
+  /**
+   * The keys of the values that were sealed on the sending side, which the
+   * receiver rebuilds sealed. Absent when none was. A receiving class with no
+   * sealing storage refuses the payload rather than hold such a value as a
+   * string.
+   */
+  readonly sealed?: readonly string[];
   /** Set by `fromWorkerPayload()`. Present only on a consumed payload. */
   consumed?: true;
 }
@@ -366,6 +375,11 @@ export class UnportableDataError extends SensitiveStringError {
  *
  * Both refusals are the rule that a derivative carries its parent's constraint
  * or refuses to exist, applied to a transport.
+ *
+ * The receiving side raises it too, under `'sealed'`, for a value that was
+ * sealed when it was sent and a receiving class that has no sealing storage to
+ * rebuild it with: holding it as a string is the one thing its sender chose it
+ * not to be.
  */
 export class UnshareableConstraintError extends SensitiveStringError {
   override readonly name = 'UnshareableConstraintError';
@@ -375,7 +389,9 @@ export class UnshareableConstraintError extends SensitiveStringError {
     readonly key: string,
     readonly constraints: readonly (keyof SensitiveStringOptions)[]
   ) {
-    const limits = constraints.filter((name) => name !== 'restrictions' && name !== 'guards');
+    const limits = constraints.filter(
+      (name) => name !== 'restrictions' && name !== 'guards' && name !== 'sealed'
+    );
     const carried: string[] = [];
 
     if (limits.length !== 0) {
@@ -389,6 +405,13 @@ export class UnshareableConstraintError extends SensitiveStringError {
       carried.push(
         'a custom restriction, which is a function rather than data: a handoff would leave the ' +
           'receiving thread enforcing only the declarative half of it'
+      );
+    }
+
+    if (constraints.includes('sealed')) {
+      carried.push(
+        'a value sealed on the sending side, and the receiving class has no sealing storage: a ' +
+          'rebuild would hold it as a string'
       );
     }
 
@@ -865,6 +888,13 @@ export function toWorkerPayload<T extends SensitiveValues<T>>(
   }
 
   const serialized: Record<string, SerializedSensitiveString> = {};
+  const sealed: string[] = [];
+
+  for (const [key, value] of entries) {
+    if (sealedOf(value)) {
+      sealed.push(key);
+    }
+  }
 
   for (const [key, value] of entries) {
     const details: WorkerHandoffAuditDetails = Object.freeze({
@@ -883,11 +913,16 @@ export function toWorkerPayload<T extends SensitiveValues<T>>(
     audited: boolean;
     context?: PortableRevealContext;
     data?: unknown;
+    sealed?: readonly string[];
   } = {
     __sensitiveWorkerPayload: 1,
     values: serialized as WorkerPayloadValues<T>,
     audited,
   };
+
+  if (sealed.length !== 0) {
+    payload.sealed = sealed;
+  }
 
   if (portable !== undefined) {
     payload.context = portable;
@@ -968,6 +1003,35 @@ function requireWireObject(
   }
 
   return entry as unknown as SerializedSensitiveString;
+}
+
+/**
+ * The keys the sender marked sealed: absent, or a list of strings each naming
+ * a value. Anything else was assembled or altered by hand, and reading it as
+ * "none sealed" would drop the one requirement the field exists to carry.
+ */
+function requireSealedKeys(sealed: unknown, values: Record<string, unknown>): ReadonlySet<string> {
+  if (sealed === undefined) {
+    return new Set();
+  }
+
+  if (!Array.isArray(sealed)) {
+    throw new MalformedWorkerPayloadError(
+      `sealed must be a list of keys when present, received ${describeKind(sealed)}`
+    );
+  }
+
+  const keys = new Set<string>();
+
+  for (const key of sealed as unknown[]) {
+    if (typeof key !== 'string' || !Object.hasOwn(values, key)) {
+      throw new MalformedWorkerPayloadError('sealed names something that is not a key of values');
+    }
+
+    keys.add(key);
+  }
+
+  return keys;
 }
 
 function requireContext(context: unknown): PortableRevealContext | undefined {
@@ -1098,13 +1162,28 @@ function receive<T extends SensitiveValues<T>>(
   }
 
   const carried = requireContext(ownedField(container, 'context'));
+  const sealed = requireSealedKeys(ownedField(container, 'sealed'), values);
+
+  // Refused before anything is rebuilt, and the payload consumed as for an
+  // expired value: the sender decided the value is not to live as a string,
+  // so a payload this side cannot honour that for stops holding one.
+  if (sealed.size !== 0 && bound.binding.storage === undefined) {
+    if (options.keepPayload !== true) {
+      consume(container, values);
+    }
+
+    throw new UnshareableConstraintError([...sealed][0]!, ['sealed']);
+  }
+
   const rebuilt: Record<string, Sensitive<SensitivityClass>> = {};
 
   for (const [key, wire] of entries) {
     let value: Sensitive<SensitivityClass>;
 
     try {
-      value = deserializeUnder(bound.cls, wire);
+      value = sealed.has(key)
+        ? deserializeSealedUnder(bound.cls, wire)
+        : deserializeUnder(bound.cls, wire);
     } catch (error) {
       // `deserialize()` describes the field, never the value, so its message
       // is safe to carry; what it lacks is the key.

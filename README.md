@@ -343,7 +343,7 @@ instead of writing to `tags`.
 | Debuggers and snapshot tools | The inspector protocol returns private fields, so a debugger, and a tool built on it that captures local variables (a live debugger snapshot, a failed-test replay), reads an unsealed value's plaintext. Sentry's local variables discard the private fields the protocol returns and show a class instance by its name; Datadog's snapshot collector keeps them | Seal a value that must not appear in a snapshot: the protocol then returns only ciphertext, at every depth such a tool reads, which `third-party-leaks.test.ts` pins. Sealing covers the value, not what it is revealed into: a string from `reveal()` held in a local of the captured frame is captured whatever the value was |
 | Spoofing the environment | `setEnvironmentInfo()` is process-global and any code can call it before the lock | `lockEnvironmentInfo()` early in startup, from a source you trust; the restriction guards a config mistake, not a caller who wants the value |
 | Worker threads and child processes | `AsyncLocalStorage` is per isolate, and `structuredClone` strips an instance to `{ klass, label }` | [`toWorkerPayload` / `fromWorkerPayload`](#worker-threads-and-child-processes) carry the values and the context explicitly |
-| Plaintext copies from a worker handoff | Structured cloning copies the value into the worker, and consuming the payload deletes a reference to that copy, not the copy. `toWorkerPayload()` decrypts a sealed value into a string, and the worker rebuilds it unsealed | Measured in `worker-retention.timing.test.ts`; see [what this does not fix](#what-this-does-not-fix). Prefer `withWorkerPayload()`, drop the payload once sent, and keep a `fromBuffer` value out of a handoff |
+| Plaintext copies from a worker handoff | Structured cloning copies the value into the worker, and consuming the payload deletes a reference to that copy, not the copy. `toWorkerPayload()` decrypts a sealed value into a string; the worker rebuilds it sealed, and the string it arrived as is dead but not erased | Measured in `worker-retention.timing.test.ts`; see [what this does not fix](#what-this-does-not-fix). Prefer `withWorkerPayload()`, drop the payload once sent, and keep a `fromBuffer` value out of a handoff |
 | Instrumentation of a revealed value | An HTTP integration reveals into the client's request, and Node's `http` client and undici (the global `fetch` included) publish that request on `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's instrumentation among them, can read the headers, query and body the destination receives, sealed values included | Keep header and body capture off in instrumentation for requests that carry credentials. A value handed to a client without an integration reaches a subscriber as its redaction, or is refused (undici's `request()`). Pinned in `introspection-leaks.test.ts` |
 | Revocation across a boundary | A value that crosses `serialize()` or a worker handoff leaves the reach of the sender's `revoke()`, the process-global lists and its `revocationRegistry`, and a receiver cannot bind a registry to a rebuilt value | Revoke by label in the receiving worker as well: its own label and pattern lists still reach the copy |
 | V8 heap persistence | Raw values may persist until GC, and a derived value can [retain the original](#derived-values-can-retain-the-original) | Consider WASM-based secure memory for highest sensitivity |
@@ -3183,12 +3183,14 @@ would be wrong about, all measured:
   worker holds one live string while the rebuilt value lives and none once `withWorkerPayload()`'s
   callback returns. A sealed or `fromBuffer` value is decrypted into a string by
   `toWorkerPayload()`, which the payload holds in the sender until the caller drops it, and the
-  worker rebuilds it unsealed. `workerData` and `postMessage` leave the same live copies. A heap
-  snapshot or an attached debugger sees the worker's copy while it lives, and `/proc/<pid>/mem`
-  can see it after collection: a process dump found up to six copies while the worker held a
-  32-byte value, and up to three after every reference was gone for a `fromBuffer` value that had
-  none before the handoff. Prefer `withWorkerPayload()`, drop the payload once it is sent, and do
-  not hand a worker a value whose protection is that it never becomes a string.
+  worker rebuilds it sealed, so once the payload is consumed the worker holds no live string; a
+  receiving class with no sealing storage refuses it with `UnshareableConstraintError`.
+  `workerData` and `postMessage` leave the same live copies. A heap snapshot or an attached
+  debugger sees a live copy, and `/proc/<pid>/mem` can see one after collection: a process dump
+  found up to six copies during the handoff of a 32-byte sealed value, and up to one after every
+  reference was gone for a `fromBuffer` value that had none before it. Prefer
+  `withWorkerPayload()`, drop the payload once it is sent, and do not hand a worker a value whose
+  protection is that it never becomes a string.
 
 ### NestJS Integration (Example)
 
