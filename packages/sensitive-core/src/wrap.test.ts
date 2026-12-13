@@ -648,6 +648,21 @@ describe('checkSensitiveFieldsWrapped', () => {
 });
 
 describe('edge cases', () => {
+  it('refuses a list of paths where the config object belongs, rather than wrapping nothing', () => {
+    const CANARY = 'LEAKED_SECRET_list_config_k2j3';
+    const listed = ['auth.token'] as unknown as SensitiveFieldConfig;
+    const body = { auth: { token: CANARY } };
+
+    expect(() => wrapSensitiveByPath(body, listed)).toThrow(/not a list of paths/);
+    expect(() => unwrapSensitiveByPath(body, listed, { name: 'list' })).toThrow(
+      /not a list of paths/
+    );
+
+    // The object form, for contrast, wraps the field.
+    const wrapped = wrapSensitiveByPath(body, { 'auth.token': 'credential' });
+    expect(safeStringify(wrapped)).not.toContain(CANARY);
+  });
+
   it('should handle empty config', () => {
     const input = { user: { email: 'test@test.local' } };
     const result = wrapSensitiveByPath(input, {});

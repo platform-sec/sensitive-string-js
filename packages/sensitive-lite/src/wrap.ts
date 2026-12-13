@@ -240,6 +240,22 @@ function refuseInstanceRoot(obj: unknown, where: string): void {
 }
 
 /**
+ * Refuse a list of paths where the config object belongs.
+ *
+ * `['token']` reads as "wrap token", and its keys are `'0'`, so the walk found
+ * no path and returned the clone with every field still a plain string. That
+ * is under-protection that fails silently, in code TypeScript does not check.
+ */
+function refuseListConfig(config: unknown, where: string): void {
+  if (Array.isArray(config)) {
+    throw new TypeError(
+      `${where}: the config is an object mapping each path to its class, such as ` +
+        "{ 'auth.token': 'credential' }, not a list of paths."
+    );
+  }
+}
+
+/**
  * Deep clone an object, preserving most types.
  * Does not clone functions, symbols, or class instances (except Date).
  *
@@ -283,6 +299,7 @@ function wrapByPath<T extends object>(
   config: SensitiveFieldConfig<object>
 ): T {
   refuseInstanceRoot(obj, 'wrapSensitiveByPath');
+  refuseListConfig(config, 'wrapSensitiveByPath');
 
   // Deep clone to avoid mutating the original
   const result = deepClone(obj, 'wrapSensitiveByPath') as Record<string, unknown>;
@@ -701,6 +718,8 @@ export function unwrapSensitiveByPath<T extends object>(
   config: SensitiveFieldConfig<object>,
   ctx: RevealContext | undefined
 ): T {
+  refuseListConfig(config, 'unwrapSensitiveByPath');
+
   // Deep clone to avoid mutating the original
   const result = deepClone(obj, 'unwrapSensitiveByPath') as Record<string, unknown>;
 
