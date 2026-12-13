@@ -88,6 +88,20 @@ It has to be a `SensitiveString<'credential'>`; a plain string is refused at con
 revealed per request under this package's own reveal context, which is a child of whatever is
 ambient, so an application's `auditReveal` still sees it.
 
+With this package's own transport the reveal states where the token goes: `tags.sink: 'http'` and
+the endpoint's host, as the HTTP integrations write them. A token built with core's `destinations`
+therefore reaches the host it names and is refused toward any other before a request is built:
+
+```ts
+const token = new SensitiveString(raw, 'credential', 'token', {
+  destinations: { hosts: ['app.infisical.com'] },
+});
+```
+
+A `transport` of your own states no destination, because where it sends the request is its own
+business, so a host-bound token refuses it. Tag the context yourself if you bind the token and bring
+a transport.
+
 ## Measured behaviour
 
 | Question | Answer | Verified on |

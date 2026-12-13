@@ -48,13 +48,34 @@ import type { VaultTransport } from './transport.js';
  * plain string as well would be convenient and would mean the one value that
  * unlocks every other one is the one value not covered.
  */
-function tokenContext(): RevealContext {
+function tokenContext(tags: Readonly<Record<string, string>> | undefined): RevealContext {
   // A child of whatever context is ambient, so the reveal carries this
   // package's name and still reaches an application's audit sink. An explicit
   // context object would name the operation correctly and make the most
   // security-relevant reveal in the process the one nobody's `auditReveal`
   // sees.
-  return createChildContext({ name: 'vault-request', reason: 'authenticating to Vault' });
+  return createChildContext({
+    name: 'vault-request',
+    reason: 'authenticating to Vault',
+    ...(tags === undefined ? {} : { tags }),
+  });
+}
+
+/**
+ * The destination a token reveal states, when this package's own transport
+ * sends it: `tags.sink: 'http'` and the endpoint's host, as the HTTP
+ * integrations write them, so a token built with `destinations` reaches the
+ * host it names and no other. A caller's own transport states none, because
+ * where it sends the request is its own, and a host-bound token refuses it.
+ * An endpoint that does not parse states the sink alone; the request fails on
+ * the same URL.
+ */
+function endpointTags(endpoint: string): Readonly<Record<string, string>> {
+  try {
+    return { sink: 'http', host: new URL(endpoint).host };
+  } catch {
+    return { sink: 'http' };
+  }
 }
 
 export interface VaultSecretSourceOptions extends SecretSourceOptions {
@@ -116,6 +137,8 @@ export class VaultSecretSource extends BaseSecretSource {
   readonly flavor: VaultFlavor;
 
   readonly #transport: VaultTransport;
+  /** What a token reveal states as its destination; none for a caller's transport. */
+  readonly #tokenTags: Readonly<Record<string, string>> | undefined;
   readonly #token: SensitiveString<'credential'>;
   readonly #namespace: string | undefined;
   readonly #mounts: Map<string, KvVersion>;
@@ -154,6 +177,8 @@ export class VaultSecretSource extends BaseSecretSource {
         endpoint: options.endpoint ?? '',
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       });
+    this.#tokenTags =
+      options.transport === undefined ? endpointTags(options.endpoint ?? '') : undefined;
     this.#token = options.token;
     this.#namespace = options.namespace;
     this.#mounts = new Map(
@@ -376,7 +401,7 @@ export class VaultSecretSource extends BaseSecretSource {
       path: 'sys/wrapping/unwrap',
       headers: {
         ...this.#baseHeaders(),
-        [tokenHeader(this.flavor)]: token.reveal(tokenContext()),
+        [tokenHeader(this.flavor)]: token.reveal(tokenContext(this.#tokenTags)),
       },
     });
 
@@ -519,7 +544,7 @@ export class VaultSecretSource extends BaseSecretSource {
   #headers(): Record<string, string> {
     return {
       ...this.#baseHeaders(),
-      [tokenHeader(this.flavor)]: this.#token.reveal(tokenContext()),
+      [tokenHeader(this.flavor)]: this.#token.reveal(tokenContext(this.#tokenTags)),
     };
   }
 }

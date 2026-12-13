@@ -16,15 +16,33 @@ import type {
   SecretSourceOptions,
 } from '@platform-sec/sensitive-string-secrets';
 
-import { InfisicalRequestError, fetchTransport } from './transport.js';
+import { DEFAULT_ENDPOINT, InfisicalRequestError, fetchTransport } from './transport.js';
 import type { InfisicalTransport } from './transport.js';
 
 /** The context every request-time reveal of the token happens under. */
-function tokenContext(): RevealContext {
+function tokenContext(tags: Readonly<Record<string, string>> | undefined): RevealContext {
   return createChildContext({
     name: 'infisical-request',
     reason: 'authenticating to Infisical',
+    ...(tags === undefined ? {} : { tags }),
   });
+}
+
+/**
+ * The destination a token reveal states, when this package's own transport
+ * sends it: `tags.sink: 'http'` and the endpoint's host, as the HTTP
+ * integrations write them, so a token built with `destinations` reaches the
+ * host it names and no other. A caller's own transport states none, because
+ * where it sends the request is its own, and a host-bound token refuses it.
+ * An endpoint that does not parse states the sink alone; the request fails on
+ * the same URL.
+ */
+function endpointTags(endpoint: string): Readonly<Record<string, string>> {
+  try {
+    return { sink: 'http', host: new URL(endpoint).host };
+  } catch {
+    return { sink: 'http' };
+  }
 }
 
 export interface InfisicalSecretSourceOptions extends SecretSourceOptions {
@@ -83,6 +101,8 @@ export class InfisicalSecretSource extends BaseSecretSource {
   protected readonly sourceName = 'infisical';
 
   readonly #transport: InfisicalTransport;
+  /** What a token reveal states as its destination; none for a caller's transport. */
+  readonly #tokenTags: Readonly<Record<string, string>> | undefined;
   readonly #token: SensitiveString<'credential'>;
   readonly #projectId: string | undefined;
   readonly #environment: string | undefined;
@@ -113,6 +133,10 @@ export class InfisicalSecretSource extends BaseSecretSource {
         ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       });
+    this.#tokenTags =
+      options.transport === undefined
+        ? endpointTags(options.endpoint ?? DEFAULT_ENDPOINT)
+        : undefined;
   }
 
   /**
@@ -158,7 +182,7 @@ export class InfisicalSecretSource extends BaseSecretSource {
           expandSecretReferences: 'true',
           include_imports: String(this.#includeImports),
         },
-        headers: { authorization: `Bearer ${this.#token.reveal(tokenContext())}` },
+        headers: { authorization: `Bearer ${this.#token.reveal(tokenContext(this.#tokenTags))}` },
       });
 
       body = response.body;

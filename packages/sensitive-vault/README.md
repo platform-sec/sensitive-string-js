@@ -130,6 +130,20 @@ covered. It is revealed once per request, under a reveal context named by this p
 whatever ambient context is active, so the reveal reaches your audit sink under the name
 `vault-request` rather than disappearing.
 
+With this package's own transport the reveal states where the token goes: `tags.sink: 'http'` and
+the endpoint's host, as the HTTP integrations write them. A token built with core's `destinations`
+therefore reaches the host it names and is refused toward any other before a request is built:
+
+```ts
+const token = new SensitiveString(raw, 'credential', 'token', {
+  destinations: { hosts: ['vault.internal:8200'] },
+});
+```
+
+A `transport` of your own states no destination, because where it sends the request is its own
+business, so a host-bound token refuses it. Tag the context yourself if you bind the token and bring
+a transport.
+
 A token from AppRole or Kubernetes auth has its own lease. `tokenRenewal` renews it on a timer, and a
 renewal failure is surfaced through `onAuthError` rather than retried silently until the token dies.
 
