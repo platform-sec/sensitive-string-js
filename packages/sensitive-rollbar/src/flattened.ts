@@ -110,6 +110,58 @@ export function restoreMarkers(payload: unknown): RestoredMarkers {
 }
 
 /**
+ * Take back the copies Rollbar spread from a flattened custom argument.
+ *
+ * `rollbar.error(error, value)` makes the value the occurrence's custom data,
+ * and `baseData` then copies every own key of the custom data onto the payload
+ * root, where no key is taken already. Measured on `rollbar` 3.1.0: a wrapped
+ * value passed that way arrived as `data.custom = { klass, label }` and also as
+ * `data.klass` and `data.label`, so the marker went back into `custom` and the
+ * label stayed at the root, out of `reportLabels`' reach.
+ *
+ * Only a root key whose value is the very string the flattened custom data
+ * holds under the same name goes, so a payload field of Rollbar's own, or of
+ * the caller's, that happens to share a name is left alone.
+ *
+ * @returns The root keys it deleted.
+ */
+export function dropSpreadCustom(payload: unknown): string[] {
+  if (payload === null || typeof payload !== 'object') {
+    return [];
+  }
+
+  const root = payload as Record<string, unknown>;
+  let custom: unknown;
+
+  try {
+    custom = root['custom'];
+  } catch {
+    return [];
+  }
+
+  const flattened = asFlattened(custom);
+
+  if (flattened === null) {
+    return [];
+  }
+
+  const dropped: string[] = [];
+
+  for (const [key, value] of Object.entries(flattened)) {
+    try {
+      if (Object.hasOwn(root, key) && root[key] === value) {
+        delete root[key];
+        dropped.push(key);
+      }
+    } catch {
+      // A frozen root. The label stays where Rollbar put it.
+    }
+  }
+
+  return dropped;
+}
+
+/**
  * The flattened form of a wrapped value, or `null` for anything else.
  *
  * `klass` comes back as a `string` rather than as core's `SensitivityClass`,

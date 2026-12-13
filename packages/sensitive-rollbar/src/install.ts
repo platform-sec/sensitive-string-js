@@ -12,7 +12,7 @@ import {
   type ScrubReport,
 } from '@platform-sec/sensitive-string-scrub';
 
-import { restoreMarkers } from './flattened.js';
+import { dropSpreadCustom, restoreMarkers } from './flattened.js';
 import { ROLLBAR_POLICY } from './paths.js';
 
 /** The options object `new Rollbar(...)` and `rollbar.configure(...)` accept. */
@@ -92,7 +92,7 @@ export class RollbarScrubbingError extends Error {
  *
  * This is the thinnest of the vendor packages and the README says so. Rollbar
  * 3.1.0 ships the best defaults measured, its own scrub runs before this
- * package's seam, and what is added on top is four things:
+ * package's seam, and what is added on top is five things:
  *
  * 1. Structural redaction, which is what a `serialize()` result needs. Measured:
  *    the wire format's `value` reaches the wire intact under stock scrubbing,
@@ -108,6 +108,8 @@ export class RollbarScrubbingError extends Error {
  *    this reason.
  * 4. The extra key names, the path list Rollbar ships but does not apply, and
  *    the seam inventory.
+ * 5. The `payload` option, scrubbed before Rollbar is handed it, because
+ *    Rollbar echoes it after the seam. See `scrubbedPayloadOption`.
  *
  * A `transform` you supply is composed, never replaced, and runs **before** the
  * scrubber, so that it cannot add raw data behind the scrubber's back. If it
@@ -121,7 +123,8 @@ export class RollbarScrubbingError extends Error {
  *
  * @throws RollbarScrubbingError when `overwriteScrubFields` is already set
  *         alongside a policy that takes a default key back, since the two
- *         answers to "who owns the scrub list" cannot both be honoured.
+ *         answers to "who owns the scrub list" cannot both be honoured, and
+ *         when the `payload` option cannot be scrubbed.
  */
 export function withSensitiveScrubbing<C extends RollbarConfig>(
   config: C,
@@ -158,6 +161,7 @@ export function withSensitiveScrubbing<C extends RollbarConfig>(
     scrubHeaders: [...resolved.denyKeys],
     scrubPaths: [...new Set([...(own.scrubPaths ?? []), ...resolved.denyPaths])],
     transform: composedTransform(resolved, own.transform),
+    ...(own.payload === undefined ? {} : { payload: scrubbedPayloadOption(own.payload, resolved) }),
     // Only when the caller asked for a key back. Rollbar concatenates a
     // supplied `scrubFields` onto its own defaults, measured at 25 + 1 = 26, so
     // by default this package adds to the vendor's list and leaves it
@@ -169,6 +173,42 @@ export function withSensitiveScrubbing<C extends RollbarConfig>(
   Object.defineProperty(wrapped, APPLIED, { value: true, enumerable: false });
 
   return wrapped;
+}
+
+/**
+ * The `payload` option, scrubbed once, here.
+ *
+ * Rollbar keeps the object it was constructed with as `_configuredOptions` and
+ * writes it to `notifier.configured_options` at transform position 12, after
+ * the seam, with only `accessToken` taken out. The `payload` option rides along.
+ * Measured on `rollbar` 3.1.0: `payload: { custom: { password } }` was censored
+ * in `custom` by the composed transform and sent verbatim under
+ * `notifier.configured_options.payload.custom.password` in the same occurrence,
+ * on every occurrence. `configure()` does not reach that copy, which keeps the
+ * constructor's.
+ *
+ * Scrubbed here, the option Rollbar merges into every payload and the copy it
+ * echoes after the seam are the same scrubbed object. The transform still scrubs
+ * the merged payload as before. What changes in the report is that a wrapped
+ * value in the option arrives as its marker already and is counted under
+ * `marker_seen` rather than `classes`.
+ *
+ * A failure here throws, at construction, rather than passing the option on
+ * unscrubbed or dropping it, which would move every occurrence out of its
+ * environment without a word.
+ */
+function scrubbedPayloadOption(
+  payload: NonNullable<RollbarConfig['payload']>,
+  policy: ResolvedScrubPolicy
+): NonNullable<RollbarConfig['payload']> {
+  try {
+    return scrubPayload(payload, policy, 'event').payload as NonNullable<RollbarConfig['payload']>;
+  } catch {
+    throw new RollbarScrubbingError(
+      'The payload option could not be scrubbed. Rollbar echoes it after every transform, so ' +
+        'it cannot be passed on as it is.'
+    );
+  }
 }
 
 /** Whether `withSensitiveScrubbing` already produced this config object. */
@@ -296,9 +336,11 @@ function scrub(data: Payload, policy: ResolvedScrubPolicy): void {
 
   try {
     const { payload, report: scrubbed } = scrubPayload(data, policy, 'event');
+    // Before the restore, which replaces the flattened custom data this reads.
+    const dropped = dropSpreadCustom(payload);
     const restored = restoreMarkers(payload);
 
-    replaceContents(data, payload);
+    replaceContents(data, payload, dropped);
     report = fold(scrubbed, restored);
   } catch {
     report = failedReport('event', policy);
@@ -366,14 +408,21 @@ function annotate(data: Payload, report: ScrubReport, reportLabels: boolean): vo
   }
 }
 
-/** Copy a scrubbed payload's own keys onto the object Rollbar will send. */
-function replaceContents(data: Payload, scrubbed: unknown): void {
+/**
+ * Copy a scrubbed payload's own keys onto the object Rollbar will send, and
+ * delete the root keys the scrub took out of the copy.
+ */
+function replaceContents(data: Payload, scrubbed: unknown, dropped: readonly string[]): void {
   if (scrubbed === null || typeof scrubbed !== 'object' || scrubbed === data) {
     return;
   }
 
   for (const [key, value] of Object.entries(scrubbed)) {
     data[key] = value;
+  }
+
+  for (const key of dropped) {
+    delete data[key];
   }
 }
 

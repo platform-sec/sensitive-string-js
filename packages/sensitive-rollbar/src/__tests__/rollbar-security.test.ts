@@ -294,6 +294,63 @@ describe('pinning: what this package depends on', () => {
   });
 });
 
+describe('the payload option, which Rollbar echoes after the seam', () => {
+  // TEST-ROLLBAR-PIN-CONFIGURED-PAYLOAD
+  it('sends the constructor payload option verbatim under notifier.configured_options', async () => {
+    // `addConfiguredOptions` runs at transform position 12, after the seam, and
+    // writes the object the client was constructed with. Rollbar merges the
+    // option into the body at position 10, after its own scrub at 9, so on a
+    // stock client neither copy is censored; the composed transform at 11
+    // reaches the merged copy and never the echo.
+    const canary = createCanary('configured');
+    const client = createClient(endpoint, { payload: { custom: { password: canary } } });
+
+    await report(client, new Error('boom'));
+
+    const data = endpoint.capture.last();
+    const configured = (data['notifier'] as { configured_options: { payload: unknown } })
+      .configured_options.payload;
+
+    expectCanaryPresent(configured, canary, 'the echoed payload option');
+  });
+
+  // TEST-ROLLBAR-CONFIGURED-PAYLOAD
+  it('scrubs the payload option before Rollbar can echo it', async () => {
+    const canary = createCanary('configured');
+    const client = createClient(
+      endpoint,
+      withSensitiveScrubbing({
+        payload: {
+          custom: { password: canary, 'x-api-key': canary },
+          person: { id: 'u1', authorization: canary },
+          wire: new SensitiveString(canary, 'credential').serialize(),
+          environment: 'kept',
+        },
+      })
+    );
+
+    await report(client, new Error('boom'));
+
+    const data = endpoint.capture.last();
+    const configured = (
+      data['notifier'] as { configured_options: { payload: Record<string, unknown> } }
+    ).configured_options.payload;
+
+    expectNoCanary(endpoint.capture.raw(), canary, 'the delivery');
+    // The option still does its job: the environment it sets is the occurrence's.
+    expect(data['environment']).toBe('kept');
+    expect(configured['environment']).toBe('kept');
+  });
+
+  it('does not modify the payload object the caller passed', () => {
+    const payload = { custom: { password: 'raw-value' } };
+
+    withSensitiveScrubbing({ payload });
+
+    expect(payload.custom.password).toBe('raw-value');
+  });
+});
+
 describe('the regions this package cannot reach', () => {
   // TEST-ROLLBAR-GAP
   it('does not scrub what Rollbar adds after the transform seam', async () => {

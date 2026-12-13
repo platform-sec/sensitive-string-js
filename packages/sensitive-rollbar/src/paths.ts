@@ -59,9 +59,11 @@ export const ROLLBAR_DENY_PATHS: readonly string[] = [
  * Not a policy entry, and not scrubbable: `addConfiguredOptions` and
  * `addDiagnosticKeys` are the two transforms after `userTransform`, measured,
  * and they write `notifier.configured_options` and `notifier.diagnostic`. The
- * second carries the original error's message and stack verbatim. Neither
- * carries anything the application captured that is not already in the body,
- * and the README says both are outside what this package can reach.
+ * second carries the original error's message and stack verbatim, which the
+ * body carries too. The first echoes the constructor's config, `payload`
+ * option included, which is why `withSensitiveScrubbing` scrubs that option
+ * before Rollbar is handed it; the README says both regions are otherwise
+ * outside what this package can reach.
  */
 export const ROLLBAR_UNREACHABLE_PATHS: readonly string[] = [
   'notifier.configured_options',

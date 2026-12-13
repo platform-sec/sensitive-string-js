@@ -47,7 +47,9 @@ because it lives in an ES2022 private field no property walk can reach. The **la
 rides out with the flattened object on every payload. Labels are off by default across this
 repository, for reasons the `scrub` README gives, and this package is what makes that true on this
 vendor. It recognizes the flattened shape, puts `[REDACTED:<class>]` back in its place, and routes
-the label into the report where `reportLabels` governs it.
+the label into the report where `reportLabels` governs it. A value passed as the custom argument
+itself, `rollbar.error(err, value)`, is also copied to the payload root as `klass` and `label`, and
+those two copies are taken back.
 
 **The paths Rollbar ships but does not apply.** `requestScrubFields` is documentation on a stock
 client: `scrubPaths` resolves to `undefined`. This package passes them.
@@ -150,10 +152,18 @@ counts positions rather than distinct strings.
 
 - **What Rollbar adds after the seam.** `addConfiguredOptions` and `addDiagnosticKeys` run at
   transform positions 12 and 13, after `transform` at position 11. They write
-  `notifier.configured_options`, which echoes the source text of your own `transform` and
-  `checkIgnore`, and `notifier.diagnostic`, which carries the original error's message and stack
-  verbatim. Neither carries anything captured that is not already in the body. There is a test
-  asserting this gap by executing it.
+  `notifier.configured_options`, which echoes the config the client was constructed with (the
+  source text of your own `transform` and `checkIgnore` included), and `notifier.diagnostic`, which
+  carries the original error's message and stack verbatim. The diagnostic carries nothing that is
+  not already in the body. The echo carries the `payload` option, which is why
+  `withSensitiveScrubbing` hands Rollbar that option already scrubbed: measured, a
+  `payload: { custom: { password } }` otherwise went out censored in `custom` and verbatim under
+  `configured_options`. A wrapped value in the option is therefore reported under `marker_seen`
+  rather than `classes`. There is a test asserting each of these by executing it.
+- **Rollbar's own logging.** With `verbose: true`, Rollbar prints the original `Error` through
+  `console.error`, own properties included, so a raw value set on an error as a property is
+  printed. That is the vendor's logger, outside every seam, and with console telemetry on the
+  printed line reaches the next occurrence as text.
 - **`checkIgnore`.** It runs after every transform, as a queue predicate, so it sees an already
   scrubbed item and its return value decides whether to send rather than what to send. Nothing is
   composed there; if yours adds data to the item it is not scrubbed.

@@ -221,6 +221,41 @@ describe('the flattened wrapped value', () => {
     expect(endpoint.capture.raw()).not.toContain(label);
   });
 
+  it('takes back the label Rollbar spread to the root from a value passed as the custom data', async () => {
+    // `baseData` copies every own key of the custom argument onto the payload
+    // root, so the flattened value also arrived as `data.klass` and `data.label`.
+    const label = createCanary('label');
+    const client = createClient(endpoint, withSensitiveScrubbing({}, { reportLabels: true }));
+
+    await new Promise<void>((resolve) => {
+      client.error(new Error('boom'), new SensitiveString('SECRET', 'credential', label), () =>
+        resolve()
+      );
+    });
+
+    const data = endpoint.capture.last();
+
+    expect(data).not.toHaveProperty('label');
+    expect(data).not.toHaveProperty('klass');
+    // Out of the payload and into the report, where `reportLabels` decides.
+    expect((lastCustom()[REPORT_KEY] as Record<string, unknown>)['labels']).toBe(label);
+  });
+
+  it('leaves a root field that only shares a name with the custom data alone', async () => {
+    const client = createClient(
+      endpoint,
+      withSensitiveScrubbing({ payload: { label: 'release-7' } })
+    );
+
+    await new Promise<void>((resolve) => {
+      client.error(new Error('boom'), new SensitiveString('SECRET', 'credential', 'other'), () =>
+        resolve()
+      );
+    });
+
+    expect(endpoint.capture.last()['label']).toBe('release-7');
+  });
+
   it('reports the class it recovered', async () => {
     const client = createClient(endpoint, withSensitiveScrubbing({}));
 
