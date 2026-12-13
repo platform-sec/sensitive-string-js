@@ -281,3 +281,101 @@ describe('casing, which this vendor is insensitive to', () => {
     expect(tags['http.request.headers.Authorization']).toBe('[SCRUBBED]');
   });
 });
+
+describe('keyed data outside the tag bag: events, links and trace tags', () => {
+  /**
+   * The leak matrix measures these against the real agent; this pins the
+   * shapes it cannot produce on demand. A span stand-in carrying `_events`,
+   * `_links` and a trace tag bag the way `dd-trace` 6.24.0 lays them out.
+   */
+  function spanWith(extra: { events?: unknown; links?: unknown; traceTags?: unknown }): {
+    span: DatadogSpan;
+    tags: Record<string, unknown>;
+  } {
+    const tags: Record<string, unknown> = {};
+    const span = Object.assign(
+      spanOver(tags, { getTags: () => tags, _trace: { tags: extra.traceTags } }),
+      { _events: extra.events, _links: extra.links }
+    );
+
+    return { span, tags };
+  }
+
+  it('censors a denied event attribute and rewrites a URL one', () => {
+    const attributes = {
+      password: 'raw',
+      'url.full': 'https://api.test/v1?cookie=raw&page=2',
+      note: 'keep-me',
+    };
+    const { span } = spanWith({ events: [{ name: 'probe', attributes }] });
+
+    buildManualScrubber(policy())(span);
+
+    expect(attributes).toEqual({
+      password: '[SCRUBBED]',
+      'url.full': 'https://api.test/v1?cookie=[SCRUBBED]&page=2',
+      note: 'keep-me',
+    });
+  });
+
+  it('censors a link attribute the agent flattened from an array', () => {
+    const attributes = { 'password.0': 'raw', 'password.1': 'raw', note: 'keep-me' };
+    const { span } = spanWith({ links: [{ context: {}, attributes }] });
+
+    buildManualScrubber(policy())(span);
+
+    expect(attributes).toEqual({
+      'password.0': '[SCRUBBED]',
+      'password.1': '[SCRUBBED]',
+      note: 'keep-me',
+    });
+  });
+
+  it('censors a baggage trace tag and leaves the agent its own', () => {
+    const traceTags = { 'baggage.password': 'raw', '_dd.p.dm': '-0', 'baggage.user.id': 'u1' };
+    const { span } = spanWith({ traceTags });
+
+    buildRequestHook(policy())(span);
+
+    expect(traceTags).toEqual({
+      'baggage.password': '[SCRUBBED]',
+      '_dd.p.dm': '-0',
+      'baggage.user.id': 'u1',
+    });
+  });
+
+  it('reports what it censored there, once, on a span whose own tags are clean', () => {
+    const onScrub = vi.fn();
+    const { span } = spanWith({
+      events: [{ name: 'probe', attributes: { password: 'raw' } }],
+    });
+
+    buildManualScrubber(policy({ onScrub }))(span);
+
+    expect(onScrub).toHaveBeenCalledTimes(1);
+    expect(onScrub.mock.calls[0]?.[0]).toMatchObject({ deniedKeys: ['password'] });
+  });
+
+  it('reports nothing for a span with nothing anywhere', () => {
+    const onScrub = vi.fn();
+    const { span } = spanWith({ events: [], links: [], traceTags: { '_dd.p.dm': '-0' } });
+
+    buildManualScrubber(policy({ onScrub }))(span);
+
+    expect(onScrub).not.toHaveBeenCalled();
+  });
+
+  it('skips an event list it cannot read and still scrubs the rest', () => {
+    const traceTags = { 'baggage.password': 'raw' };
+    const span = spanWith({ traceTags }).span;
+
+    Object.defineProperty(span, '_events', {
+      get() {
+        throw new Error('no');
+      },
+    });
+
+    expect(() => buildManualScrubber(policy())(span)).not.toThrow();
+    expect(traceTags['baggage.password']).toBe('[SCRUBBED]');
+  });
+});

@@ -218,11 +218,18 @@ function mark(span: DatadogSpan): void {
 function scrubSpan(
   span: DatadogSpan,
   policy: ResolvedScrubPolicy,
-  scrub: (bag: Record<string, unknown>) => {
+  scrub: (
+    bag: Record<string, unknown>,
+    extra: readonly string[]
+  ) => {
     payload: Record<string, unknown> | null;
     report: ScrubReport;
   }
 ): void {
+  // Before the tag bag, and whatever it holds: a span with nothing to scrub in
+  // its own tags can still carry a denied key in an event, a link or a trace
+  // tag, and those are the positions the tag walk never sees.
+  const extra = scrubBeyondTags(span, policy);
   const tags = readTags(span);
 
   if (tags === null) {
@@ -231,11 +238,12 @@ function scrubSpan(
 
   const bag = collectCandidates(tags, policy);
 
-  if (bag === null) {
+  if (bag === null && extra.length === 0) {
     return;
   }
 
-  const { payload } = scrub(bag);
+  const candidates = bag ?? {};
+  const { payload } = scrub(candidates, extra);
 
   // `guardedTagScrub` answers `null` only when scrubbing threw and then
   // censoring threw as well, which for a loop over an object this file just
@@ -248,8 +256,126 @@ function scrubSpan(
     throw new Error('sensitive-string-datadog: scrubbing and censoring both failed on a span');
   }
 
-  writeBack(span, bag, payload);
+  writeBack(span, candidates, payload);
 }
+
+/** As much of a span's state beyond its tags as `scrubBeyondTags` reads. */
+interface SpanInternals {
+  _events?: unknown;
+  _links?: unknown;
+}
+
+/**
+ * Apply the denylist to the three places a span carries keyed data that are
+ * not its tag bag: span events, span links, and the trace's own tags.
+ *
+ * Measured on `dd-trace` 6.24.0, each reached the payload with a raw
+ * `password` intact while the same key on a tag was censored:
+ *
+ * ```
+ * matrix.events  meta.events          [{"name":"probe","attributes":{"password":"<canary>"}}]
+ * matrix.links   meta._dd.span_links  [{..."attributes":{"password":"<canary>"}}]
+ * express.request meta.baggage.password "<canary>"
+ * ```
+ *
+ * `addEvent`, `recordException` and `addLink` keep their attributes on the
+ * span (`_events`, `_links`) and the formatter serializes them into `meta`
+ * after every hook has run. Inbound baggage under a key in `baggageTagKeys`
+ * becomes a tag on the **trace** (`context()._trace.tags`), which the
+ * formatter writes onto the first span of the chunk and `getTags()` never
+ * returns. All three are read through fields in no shipped declaration, like
+ * `getTags()` is, so every read is guarded and a refusal means nothing here.
+ *
+ * No structural pass: the agent drops an event or link attribute that is not
+ * a string, number, boolean or array of those, so a `SensitiveString` there
+ * never reaches the payload, and a trace tag is a string from the wire.
+ *
+ * @returns The keys that were censored or rewritten, for the report
+ */
+function scrubBeyondTags(span: DatadogSpan, policy: ResolvedScrubPolicy): string[] {
+  const denied: string[] = [];
+  const internals = span as unknown as SpanInternals;
+
+  try {
+    if (Array.isArray(internals._events)) {
+      for (const event of internals._events as unknown[]) {
+        scrubAttributes(attributesOf(event), policy, denied);
+      }
+    }
+  } catch {
+    // An event list this cannot read is one it cannot scrub either.
+  }
+
+  try {
+    if (Array.isArray(internals._links)) {
+      for (const link of internals._links as unknown[]) {
+        scrubAttributes(attributesOf(link), policy, denied);
+      }
+    }
+  } catch {
+    // As above.
+  }
+
+  try {
+    const trace = (span.context() as { _trace?: { tags?: unknown } })._trace;
+
+    scrubAttributes(trace?.tags, policy, denied);
+  } catch {
+    // As above.
+  }
+
+  return denied;
+}
+
+function attributesOf(holder: unknown): unknown {
+  return typeof holder === 'object' && holder !== null
+    ? (holder as { attributes?: unknown }).attributes
+    : undefined;
+}
+
+/**
+ * Censor or rewrite one flat attribute map in place, by the tag rules.
+ *
+ * A link attribute holding an array is flattened by the agent to `key.0`,
+ * `key.1`, so trailing index segments are dropped before the key is
+ * classified. An agent-owned key (`_dd.p.dm`) is never touched.
+ */
+function scrubAttributes(attributes: unknown, policy: ResolvedScrubPolicy, denied: string[]): void {
+  if (typeof attributes !== 'object' || attributes === null) {
+    return;
+  }
+
+  const bag = attributes as Record<string, unknown>;
+
+  for (const key of Object.keys(bag)) {
+    if (isReservedTag(key)) {
+      continue;
+    }
+
+    const decision = classifyTag(key.replace(TRAILING_INDEX, ''), policy);
+
+    if (decision === 'deny') {
+      bag[key] = policy.censor;
+      denied.push(key);
+
+      continue;
+    }
+
+    const value = bag[key];
+
+    if (decision === 'url' && typeof value === 'string') {
+      const rewritten = scrubUrl(value, policy.denyKeys, policy.censor);
+
+      if (rewritten !== null) {
+        bag[key] = rewritten.value;
+        denied.push(...rewritten.replaced);
+      }
+    }
+  }
+}
+
+/** The `.0`, `.1` suffixes the agent appends when it flattens an array. */
+const TRAILING_INDEX = /(?:\.\d+)+$/;
 
 /**
  * Empty a span through the public API alone, for the path where everything
@@ -292,20 +418,24 @@ export function censorSpan(span: DatadogSpan): void {
  *
  * Two passes and one report. The walk handles stage 1 and everything nested
  * inside a tag value; `applyTagRules` handles the flat top level, where the
- * key name is the tag key's last segment. On any failure the bag comes back
+ * key name is the tag key's last segment. `extra` is what `scrubBeyondTags`
+ * already censored outside the bag, folded into the same report. On any failure the bag comes back
  * censored rather than as `null`, because nothing consumes a hook's return
  * value and `null` here would mean the original tags ship unscrubbed.
  */
-function guardedTagScrub(policy: ResolvedScrubPolicy): (bag: Record<string, unknown>) => {
+function guardedTagScrub(policy: ResolvedScrubPolicy): (
+  bag: Record<string, unknown>,
+  extra: readonly string[]
+) => {
   payload: Record<string, unknown> | null;
   report: ScrubReport;
 } {
-  return (bag) => {
+  return (bag, extra) => {
     try {
       const { payload, report } = scrubPayload(bag, policy, 'span');
       const copy = payload as Record<string, unknown>;
       const denied = applyTagRules(copy, bag, policy);
-      const merged = withDeniedKeys(report, denied);
+      const merged = withDeniedKeys(report, [...denied, ...extra]);
 
       reportScrub(policy, merged);
 

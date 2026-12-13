@@ -110,6 +110,7 @@ place.
 | Replaces a `SensitiveString` on a span tag with its marker, so neither the class tag nor the label is transmitted | The same hooks, plus a wrapper on manually created spans |
 | Replaces a `serialize()` result before the agent's flattening can reach its `value` key | The same |
 | Rewrites the denied query parameters of a URL tag, keeping the route | The same. Composes with the agent's obfuscator, which runs first |
+| Censors a denied key in a span event's or span link's attributes, and in a baggage trace tag | The same hooks and wrapper, on the span's event and link lists and the trace's tag bag |
 | Widens the agent's query obfuscator with the denied key names it does not already match | Generated configuration |
 | Repairs the instrumentation an early `require('http')` silently disabled | See below |
 
@@ -218,6 +219,10 @@ Two behaviours this package depends on are internal to `dd-trace` and part of no
   and why the walk has to run before it.
 - `span.context().getTags()`, which appears in no shipped type declaration. Writing a tag is public;
   reading one is not.
+- `span._events`, `span._links` and `span.context()._trace.tags`, where `addEvent`,
+  `recordException`, `addLink` and inbound baggage (under `baggageTagKeys`) keep keyed data the tag
+  bag never holds. Measured on 6.24.0, a raw `password` in each reached the payload while the same
+  key on a tag was censored. Every read is guarded, so a rename loses that coverage and nothing else.
 
 The second is checked once at install time against a throwaway span. If it stops working, the
 package logs through `onDegraded` once and keeps censoring the header tags it knows can exist through
@@ -253,6 +258,13 @@ scrubbed span. One that throws costs your addition, not the span.
 No test contacts Datadog. The suite runs the real agent in its own process per case, posts to a local
 HTTP server standing in for the trace agent, and decodes the msgpack. Every measurement quoted above
 was taken that way.
+
+`leak-matrix.test.ts` puts six shapes of value (a `SensitiveString`, a sealed one, a derived one,
+a `createSensitive()` class value, a cleared one, and a raw string under a denied key) through every
+capture path: an error thrown in an express route, its `cause`, span tags, span events, span links,
+request headers, the query string, the body, `tracer.setUser`, baggage, the tracer's own debug log,
+and telemetry with runtime metrics. A control row, the raw string with nothing installed, proves
+which columns capture at all; the cause, the body and telemetry do not.
 
 The canary sweep runs each position twice, once with scrubbing and once without, and the unscrubbed
 run is required to leak. A sweep that only asserts absence keeps passing when a fixture stops
