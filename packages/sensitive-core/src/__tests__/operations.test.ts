@@ -355,6 +355,24 @@ describe('each function answers and audits as its member does', () => {
     expect(value.revealCount).toBe(0);
   });
 
+  it('refuses the match, split and replace functions for a credential, reading nothing', () => {
+    const Bound = createSensitive();
+    const value = new Bound(CANARY, 'credential', 'key');
+    const calls: [string, () => unknown][] = [
+      ['matchPattern', () => regex.matchPattern(value, /L/, undefined)],
+      ['matchGroups', () => regex.matchGroups(value, /(?<a>L)/, undefined)],
+      ['matchAll', () => regex.matchAll(value, /L/g, undefined)],
+      ['split', () => strings.split(value, 'L', undefined, undefined)],
+      ['replace', () => strings.replace(value, 'L', '', undefined)],
+      ['replaceAll', () => strings.replaceAll(value, /L/g, '', undefined)],
+    ];
+
+    for (const [name, call] of calls) {
+      expect(call, name).toThrow(/Partial queries are not allowed/);
+    }
+    expect(value.revealCount).toBe(0);
+  });
+
   it('refuses something that is not a value with a TypeError, reading nothing', () => {
     const notAValue = { klass: 'sensitive', label: 'fake' } as unknown as Value;
 

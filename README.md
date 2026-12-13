@@ -500,9 +500,6 @@ class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   padStart(length: number, pad?: string, ctx?: RevealContext): SensitiveString<C>;
   padEnd(length: number, pad?: string, ctx?: RevealContext): SensitiveString<C>;
   slice(start?: number, end?: number, ctx?: RevealContext): SensitiveString<C>;
-  split(separator: string | RegExp, limit?: number, ctx?: RevealContext): SensitiveString<C>[];
-  replace(search: string | RegExp, replacement: string, ctx?: RevealContext): SensitiveString<C>;
-  replaceAll(search: string | RegExp, replacement: string, ctx?: RevealContext): SensitiveString<C>;
   charAt(index: number, ctx?: RevealContext): SensitiveString<C>;
   at(index: number, ctx?: RevealContext): SensitiveString<C> | undefined;
 
@@ -512,8 +509,11 @@ class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   includes(search: string, position?: number, ctx?: RevealContext): boolean;
   indexOf(search: string, position?: number, ctx?: RevealContext): number;
   lastIndexOf(search: string, position?: number, ctx?: RevealContext): number;
+  split(separator: string | RegExp, limit?: number, ctx?: RevealContext): SensitiveString<C>[];
+  replace(search: string | RegExp, replacement: string, ctx?: RevealContext): SensitiveString<C>;
+  replaceAll(search: string | RegExp, replacement: string, ctx?: RevealContext): SensitiveString<C>;
   
-  // Regular expressions
+  // Regular expressions (partial queries too)
   test(pattern: RegExp, ctx?: RevealContext): boolean;
   search(pattern: RegExp, ctx?: RevealContext): number;
   match(pattern: RegExp, ctx?: RevealContext): SensitiveString<C>[] | null;
@@ -554,10 +554,10 @@ Regular-expression `test()` and `search()` are partial queries under the same po
 `null` or empty answers whether the pattern matched, and the number of parts, or the length of a
 value with a guess replaced by nothing, answers whether the guess occurs, whatever the separator or
 search value. A caller-controlled pattern is a powerful content oracle, so these methods should not
-be enabled for credentials without a specific reason. `substring()` and `equals()` together still
-confirm a guessed prefix of a credential one character at a time, because comparing a credential
-is what `equals()` is for: the `substring()` is audited, and the comparisons are neither audited nor
-charged to a budget. When a policy allows the queries, the matches come back as protected
+be enabled for credentials without a specific reason. `substring()`, `slice()`, `charAt()` or
+`at()` followed by `equals()` still confirms a guessed prefix, or any one position, of a credential,
+because comparing a credential is what `equals()` is for: the derivation is audited, and the
+comparisons are neither audited nor charged to a budget. When a policy allows the queries, the matches come back as protected
 derivatives, authorized and audited like a transformation. Match arrays intentionally
 omit native metadata such as `input`, which contains the complete raw value, and omit optional
 captures that did not participate. Named groups receive labels such as `email:domain`; an unlabeled
