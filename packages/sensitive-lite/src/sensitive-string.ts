@@ -62,8 +62,8 @@ import { ownedField } from './own-property.js';
 registerLibraryFile();
 
 /**
- * This evaluation's copy brand, claimed at load: a second copy of the package
- * at another path throws here, before its class exists (`copy-brand.ts`).
+ * This evaluation's copy brand, claimed at load: a copy of the package of
+ * another version throws here, before its class exists (`copy-brand.ts`).
  */
 const COPY = claimCopy();
 

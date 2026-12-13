@@ -7,6 +7,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -390,21 +391,68 @@ describe('a duplicate install of core, which rule R6 requires be tested', () => 
     }
   });
 
-  it('refuses a second copy of lite at load, naming both', () => {
+  it('loads a second copy of lite of the same version, and refuses its values at use', () => {
     if (!built()) {
       expect(true).toBe(true);
       return;
     }
 
-    // Two copies of lite, the layout npm makes when two cores ask for lite
-    // ranges no one version satisfies. Between two copies of the class no
-    // brand check passes, so the second refuses to load rather than let a
-    // comparison across them answer wrong.
+    // Two copies of one version, the layout npm makes when a nested core does
+    // not dedupe, and what a bundler makes of one install it emits into two
+    // files. Process-global state is shared and its shape is the version's, so
+    // both load; a value crossing between them fails every brand check, so it
+    // is refused where it is used rather than taken for a plain object.
     const copy = mkdtempSync(join(tmpdir(), 'sensitive-core-copy-'));
 
     try {
       install(copy, packages[0]!, 'sensitive-string-core');
       install(copy, packages[1]!, 'sensitive-string-lite');
+
+      const load = createRequire(`${copy}/`);
+      const second = load(
+        '@platform-sec/sensitive-string-core'
+      ) as typeof import('@platform-sec/sensitive-string-core');
+      const theirs = new second.SensitiveString(CANARY, 'credential', 'other_copy');
+      let thrown: unknown;
+      try {
+        new SensitiveString(CANARY, 'credential').equals(theirs);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect((thrown as { code?: unknown }).code).toBe('foreign-copy');
+      expect((thrown as Error).message).toContain(copy);
+      expect((thrown as Error).message).not.toContain(CANARY);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a second copy of lite of another version at load, naming both', () => {
+    if (!built()) {
+      expect(true).toBe(true);
+      return;
+    }
+
+    // Two versions, the layout npm makes when two cores ask for lite ranges no
+    // one version satisfies. They share process-global state whose shape is
+    // each version's own, so the second refuses to load.
+    const copy = mkdtempSync(join(tmpdir(), 'sensitive-core-copy-'));
+
+    try {
+      install(copy, packages[0]!, 'sensitive-string-core');
+      install(copy, packages[1]!, 'sensitive-string-lite');
+      const brandFile = join(
+        copy,
+        'node_modules',
+        '@platform-sec',
+        'sensitive-string-lite',
+        'dist',
+        'copy-brand.js'
+      );
+      const source = readFileSync(brandFile, 'utf8');
+      expect(source).toMatch(/LITE_VERSION = '[^']+'/);
+      writeFileSync(brandFile, source.replace(/LITE_VERSION = '[^']+'/, "LITE_VERSION = '99.0.0'"));
 
       const load = createRequire(`${copy}/`);
       let thrown: unknown;
@@ -415,6 +463,7 @@ describe('a duplicate install of core, which rule R6 requires be tested', () => 
       }
 
       expect((thrown as { code?: unknown }).code).toBe('duplicate-copy');
+      expect((thrown as Error).message).toContain('99.0.0');
       expect((thrown as Error).message).toContain(copy);
       expect((thrown as Error).message).toContain(join(packages[1]!, 'dist'));
     } finally {

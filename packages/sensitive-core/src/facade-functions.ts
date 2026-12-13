@@ -595,7 +595,7 @@ export class NotSensitiveStringError extends SensitiveStringError {
  * @param operation - What to name in the refusal, such as the caller's function.
  * @throws NotSensitiveStringError If `value` is a value of another bound class.
  * @throws ForeignCopyError If `value` comes from another copy of the library,
- * or from an earlier evaluation of this one.
+ * or from another evaluation of this one.
  *
  * @example
  * ```ts

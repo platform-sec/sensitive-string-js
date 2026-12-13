@@ -44,7 +44,7 @@ changes new versions forever.
 release can need a lite feature of the same release, and a version number that always matches is
 how a user tells that the two they installed belong together. Core declares lite as a peer
 dependency, so a package manager normally installs one copy of the base class and a value from
-either passes the other's checks. A second copy at another path refuses to load, with
+either passes the other's checks. A copy of another version refuses to load, with
 `DuplicateCopyError`. Releasing one of the pair releases both, the price of that guarantee. The
 peer range starts at the shared version (`^0.7.1` for 0.7.1), so a core release cannot be paired
 with an older lite: changesets moves the range only when the new version falls outside it, so

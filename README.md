@@ -844,8 +844,8 @@ Only strings, numbers, booleans, and `SensitiveString` values may be interpolate
 throws a `TypeError` naming the index and the runtime type, never the value, and the check runs
 before any value is revealed. Coercing an arbitrary object would embed `[object Object]` in a
 credential or hand the template an attacker-controlled `toString()`. A value from another copy of
-the package is refused with `ForeignCopyError`, and a second copy at another path refuses to load
-at all, with `DuplicateCopyError`.
+the package is refused with `ForeignCopyError`, and a copy of another version refuses to load at
+all, with `DuplicateCopyError`.
 
 The whole result is one protected value, plain parts included, so it redacts as a unit. That makes
 it the wrong tool for a log line:
@@ -2670,9 +2670,11 @@ that returns a value, a Promise included.
 
 The policy registry is process-global and shared across duplicate installed
 copies of core using `Symbol.for()`. Two copies of core share one copy of the lite package; a
-second copy of lite throws `DuplicateCopyError` at load, since the two classes could not recognise
-each other's values, and a value from another copy, or from before a `resetModules()` or hot
-reload, is refused with `ForeignCopyError` where it is used. This mutable configuration prevents
+copy of lite of another version throws `DuplicateCopyError` at load, since the state it would share
+has another version's shape. A second copy of the same version loads, and a value from another copy,
+from before a `resetModules()` or hot reload, or from another file of a bundle that split the
+package (Next.js does by default: see `serverExternalPackages` in core's README), is refused with
+`ForeignCopyError` where it is used. This mutable configuration prevents
 accidental misuse; it is not a security boundary against code already running
 inside the process, which can replace a registered policy.
 

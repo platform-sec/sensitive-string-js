@@ -23,10 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   state. A chain of `substring()` calls, `concat()` and `deserialize()` take between a quarter and a
   half longer. `pnpm bench:release` repeats the comparison against a published version and fails over a ceiling
   per operation.
-- A second copy of the lite package at another path throws `DuplicateCopyError` when it loads,
-  naming the path and version of both copies. Two copies of core keep working, sharing their state
-  as before, as long as they share one lite, which a package manager installs when both cores ask
-  for a range one lite version satisfies. Between two copies of the class no brand check passes, so
+- A copy of the lite package of another version throws `DuplicateCopyError` when it loads, naming
+  the path and version of both copies, since every copy shares its process-global state and two
+  versions may not agree on its shape. A second copy of the same version loads: a module reset, a
+  hot reload, a nested install and a bundler that emits the package into two files (Next.js does,
+  by default) all make one. Two copies of core keep working, sharing their state as before, as long
+  as they share one lite, which a package manager installs when both cores ask for a range one lite
+  version satisfies; an integration takes only its own core's `SensitiveString`. Between two copies of the class no brand check passes, so
   a value from the other copy used to be taken for a plain object: `concat()` appended its
   redaction marker as text, `equals()` called it the wrong type, the wrap helpers cloned its two
   public fields, and the walkers copied them. Each function now refuses such a value with

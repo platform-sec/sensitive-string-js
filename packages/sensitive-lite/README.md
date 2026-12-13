@@ -19,9 +19,11 @@ pnpm add @platform-sec/sensitive-string-lite
 
 Node.js 22.12 or newer. The package is CommonJS and loads through `require` and `import` alike.
 
-Install one copy. Two copies of the class cannot recognise each other's values, so a second copy at
-another path throws `DuplicateCopyError` when it loads, naming both, and a value from another copy
-is refused with `ForeignCopyError` where it is handed in. Code of your own that would take a value
+Install one version, and keep the package out of a bundle that splits it across files. A copy of
+another version throws `DuplicateCopyError` when it loads, naming both, since every copy shares its
+process-global state. A second copy of the same version loads, as a module reset, a hot reload or a
+bundler's second output file makes one, but two copies of the class cannot recognise each other's
+values, so a value from another copy is refused with `ForeignCopyError` where it is handed in. Code of your own that would take a value
 for plain data when it is not sensitive should check with `isSensitiveValue(value, operation)`,
 which refuses another copy's value the same way, rather than with `instanceof`.
 

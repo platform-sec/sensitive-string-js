@@ -227,14 +227,36 @@ leaves under one such 248-character key, a 1.26 MB body took about 1 s, against
 
 ## Process-global state
 
-Two copies of core in one process share one copy of the lite package, which
-core declares as a peer: that is what a package manager installs when both ask
-for a lite range one version satisfies. Two copies of lite cannot recognise
-each other's values, so the second to load throws `DuplicateCopyError`, naming
-both paths and versions; install one copy. A value made before
-`vi.resetModules()`, `jest.resetModules()` or a hot reload is refused with
-`ForeignCopyError` when it reaches the reloaded code, rather than taken for a
-plain object, and the redaction walkers render it as `[Unreadable]`.
+Load one copy of the lite package per process. Core declares it as a peer, so
+a package manager installs one when every core and integration asks for a lite
+range one version satisfies, and two copies of core then share it: their values
+pass `isSensitiveValue()`, `equals()` and the redaction walkers across them. An
+integration still takes only its own core's `SensitiveString`, and `concat()`
+and the template tags refuse a value from the other core.
+
+Every copy of lite shares its process-global state (the policy registry, the
+revocation lists, the observers) through `Symbol.for()`, so a copy of another
+version throws `DuplicateCopyError` when it loads, naming both paths and
+versions: install one version. A second copy of the same version loads. Its
+class still cannot recognise the first copy's values, so a value that crosses
+between them is refused with `ForeignCopyError` where it is used, rather than
+taken for a plain object, and the redaction walkers render it as
+`[Unreadable]`. These make such a copy:
+
+- `vi.resetModules()`, `jest.resetModules()`, `jest.isolateModules()` or a hot
+  reload that evaluates the package again. Build the value again after it.
+- A bundler that emits one install into more than one output file. Next.js does
+  this by default for a page and a route handler, and for `instrumentation.ts`;
+  so do two bundles loaded into one process, and a bundled Lambda function that
+  also loads a layer's copy. A value made in one file and used in another is
+  refused. Keep both packages out of the bundle:
+  `serverExternalPackages: ['@platform-sec/sensitive-string-core',
+  '@platform-sec/sensitive-string-lite']` in Next.js, `--external` in esbuild,
+  `externals` in webpack.
+- A nested install of the same version, which npm makes when it cannot dedupe.
+
+Match these errors on `error.code` (`duplicate-copy`, `foreign-copy`) rather
+than with `instanceof`: the error is the class of the copy that raised it.
 
 Code of your own that treats a value which is not sensitive as plain data should
 not test it with `instanceof`, which answers `false` for a value of another copy.

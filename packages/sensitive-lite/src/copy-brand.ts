@@ -10,13 +10,18 @@
  * failure loud instead:
  *
  * - At load, the module that defines the class claims a `Symbol.for()` key on
- *   `globalThis` with its path and version. A copy at another path throws,
- *   naming both, so two installations are reported at startup rather than at
- *   the first comparison that answers wrong. The same file evaluated again, as
- *   `vi.resetModules()`, `jest.resetModules()` or a hot reload do, loads.
+ *   `globalThis` with its path and version. A copy of another version throws,
+ *   naming both, because the process-global state every copy shares through
+ *   `Symbol.for()` is shaped by the version that wrote it. A copy of the same
+ *   version loads, wherever it is: the same file evaluated again, as
+ *   `vi.resetModules()`, `jest.resetModules()` or a hot reload do, and the
+ *   same install emitted into two files by a bundler, which Next.js does by
+ *   default for a page and a route handler. The path is the file the stack
+ *   names, which a bundle or a source map decides, so it identifies nothing a
+ *   check could rest on, and two versions bundled into one file share one.
  * - At use, a value that fails the brand check is asked for the brand on its
- *   prototype. A value from another copy, or from an earlier evaluation of this
- *   one, is refused with both copies named.
+ *   prototype. A value from another copy or another evaluation is refused with
+ *   both named.
  *
  * The brand carries no authority. Anything in the process can write the key or
  * forge a prototype, and nothing here trusts either: it only detects an
@@ -44,8 +49,9 @@ export interface CopyBrand {
   /** The package version of that copy. */
   readonly version: string;
   /**
-   * How many times a file at this path has been evaluated in this process,
-   * counting from 1, so two evaluations of one file can be told apart.
+   * Which evaluation of this version's class this is in the process, counting
+   * from 1 across every file that defines it, so two copies at one path can be
+   * told apart.
    */
   readonly evaluation: number;
 }
@@ -58,8 +64,8 @@ interface CopyRecord {
 }
 
 /**
- * Raised at load when a second copy of the package, at another path, loads
- * into a process that has one already.
+ * Raised at load when a copy of the package of another version loads into a
+ * process that has one already.
  */
 export class DuplicateCopyError extends SensitiveStringError {
   override readonly name = 'DuplicateCopyError';
@@ -72,18 +78,18 @@ export class DuplicateCopyError extends SensitiveStringError {
     readonly loading: Omit<CopyBrand, 'evaluation'>
   ) {
     super(
-      `@platform-sec/sensitive-string-lite is loaded twice: ${loading.version} at ` +
+      `@platform-sec/sensitive-string-lite is loaded in two versions: ${loading.version} at ` +
         `${loading.path}, while ${loaded.version} at ${loaded.path} is loaded already. ` +
-        "Two copies of the class cannot recognise each other's values, so a comparison or a " +
-        'concatenation across them answers wrong rather than failing. Install one copy: ' +
-        'align the versions that depend on it, then dedupe the install.'
+        'Every copy shares its process-global state, and two versions may not agree on its ' +
+        'shape. Install one version: align the ranges that depend on it, then dedupe the ' +
+        'install.'
     );
   }
 }
 
 /**
- * Raised at use when a value from another copy of the package, or from an
- * earlier evaluation of this one, reaches a function of this copy.
+ * Raised at use when a value from another copy of the package, or from another
+ * evaluation of this one, reaches a function of this copy.
  */
 export class ForeignCopyError extends SensitiveStringError {
   override readonly name = 'ForeignCopyError';
@@ -104,14 +110,30 @@ export class ForeignCopyError extends SensitiveStringError {
 function foreignMessage(operation: string | undefined, theirs: CopyBrand, ours: CopyBrand): string {
   const where = operation === undefined ? 'The value' : `${operation}: the value`;
 
+  if (theirs.version !== ours.version) {
+    return (
+      `${where} was made by another copy of @platform-sec/sensitive-string-lite, ` +
+      `${theirs.version} at ${theirs.path}, and this is ${ours.version} at ${ours.path}. ` +
+      'Install one version.'
+    );
+  }
+
+  const order = theirs.evaluation < ours.evaluation ? 'an earlier' : 'another';
+  const remedy =
+    'A value does not cross between copies. If a test reset the module registry or a hot ' +
+    'reload ran, build the value again after it. If a bundler emitted the package into more ' +
+    'than one file, keep @platform-sec/sensitive-string-core and ' +
+    '@platform-sec/sensitive-string-lite out of the bundle (serverExternalPackages in ' +
+    'Next.js, external in esbuild and webpack), so the process loads one copy.';
+
   return theirs.path === ours.path
-    ? `${where} was made by an earlier evaluation of ${ours.path} ` +
+    ? `${where} was made by ${order} evaluation of ${ours.path} ` +
         `(evaluation ${theirs.evaluation}; this is ${ours.evaluation}), as ` +
-        'vi.resetModules(), jest.resetModules() or a hot reload make. A value does not ' +
-        'survive the module that made it; build it again after the reset.'
-    : `${where} was made by another copy of ` +
-        `@platform-sec/sensitive-string-lite, ${theirs.version} at ${theirs.path}, and this ` +
-        `is ${ours.version} at ${ours.path}. Install one copy.`;
+        'vi.resetModules(), jest.resetModules(), a hot reload or a bundle loaded twice ' +
+        `make. ${remedy}`
+    : `${where} was made by another copy of @platform-sec/sensitive-string-lite ` +
+        `${ours.version}, at ${theirs.path} (evaluation ${theirs.evaluation}), and this is ` +
+        `${ours.path} (evaluation ${ours.evaluation}). ${remedy}`;
 }
 
 /**
@@ -120,11 +142,15 @@ function foreignMessage(operation: string | undefined, theirs: CopyBrand, ours: 
  * Returns this evaluation's brand, a fresh object every time, which is what
  * tells two evaluations of one file apart at use.
  *
- * @throws DuplicateCopyError If a copy at another path loaded first.
+ * @throws DuplicateCopyError If a copy of another version loaded first.
  */
 export function claimCopy(): CopyBrand {
-  // Line 1 is this function's own frame and line 2 is its caller's.
-  const path = frameFile(new Error().stack?.split('\n')[2]) ?? '<unknown>';
+  // Line 1 is this function's own frame and line 2 is its caller's. A process
+  // whose `Error.prepareStackTrace` returns something other than a string has
+  // no frame to name.
+  const stack: unknown = new Error().stack;
+  const path =
+    (typeof stack === 'string' ? frameFile(stack.split('\n')[2]) : undefined) ?? '<unknown>';
   const globals = globalThis as typeof globalThis & { [COPY_KEY]?: CopyRecord };
   const loaded = globals[COPY_KEY];
 
@@ -134,7 +160,7 @@ export function claimCopy(): CopyBrand {
     return Object.freeze({ path, version: LITE_VERSION, evaluation: 1 });
   }
 
-  if (loaded.path !== path) {
+  if (loaded.version !== LITE_VERSION) {
     throw new DuplicateCopyError(
       { path: loaded.path, version: loaded.version },
       { path, version: LITE_VERSION }

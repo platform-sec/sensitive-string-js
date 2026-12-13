@@ -1,11 +1,11 @@
 /**
- * The copy brand: a second copy of lite is refused at load, and a value of
- * another copy, or of an earlier evaluation of this one, is refused at use
- * rather than taken for a plain object.
+ * The copy brand: a copy of lite of another version is refused at load, and a
+ * value of another copy, or of another evaluation of this one, is refused at
+ * use rather than taken for a plain object.
  *
  * A second evaluation of lite's sources stands in for a second copy: the
  * classes it defines fail each other's brand checks exactly as two
- * installations' do. The second-installation case at load runs against the
+ * installations' do. The second-installation cases at load run against the
  * built packages in `sensitive-metrics`' duplicate-install tests.
  */
 
@@ -70,7 +70,33 @@ describe('at load', () => {
     expect(brand(after).evaluation).toBeGreaterThan(brand(before).evaluation);
   });
 
-  it('refuses a copy at another path, naming both, and leaves the first in place', async () => {
+  it('loads a copy of the same version at another path, as a bundler emits one', async () => {
+    const globals = globalThis as unknown as Record<symbol, unknown>;
+    const first = globals[COPY_KEY];
+
+    Object.defineProperty(globals, COPY_KEY, {
+      value: { path: '/chunks/route.js', version: LITE_VERSION, evaluations: 4 },
+      configurable: true,
+    });
+
+    try {
+      vi.resetModules();
+      const other = await import('@platform-sec/sensitive-string-lite');
+      const value = new other.Sensitive(CANARY, 'credential', 'route');
+      const brand = (value as unknown as { [COPY_KEY]: { evaluation: number } })[COPY_KEY];
+
+      expect(brand.evaluation).toBe(5);
+      expect(() =>
+        new lite.Sensitive(CANARY, 'credential').equals(value, { name: 'copy' })
+      ).toThrow(
+        /^equals: the value was made by another evaluation of .*\(evaluation 5; this is \d\)/
+      );
+    } finally {
+      Object.defineProperty(globals, COPY_KEY, { value: first, configurable: true });
+    }
+  });
+
+  it('refuses a copy of another version, naming both, and leaves the first in place', async () => {
     const globals = globalThis as unknown as Record<symbol, unknown>;
     const first = globals[COPY_KEY];
 
@@ -169,7 +195,7 @@ describe('at use, a value of another evaluation is refused, naming it', () => {
     }
 
     expect(thrown).toMatchObject({ name: 'ForeignCopyError', code: 'foreign-copy' });
-    expect((thrown as Error).message).toMatch(/earlier evaluation of .*sensitive-string\.ts/);
+    expect((thrown as Error).message).toMatch(/another evaluation of .*sensitive-string\.ts/);
     expect((thrown as Error).message).not.toContain(CANARY);
     if (operation !== 'substring') {
       expect((thrown as { operation?: string }).operation).toBe(operation);
@@ -209,6 +235,34 @@ describe('at use, a value of another evaluation is refused, naming it', () => {
     expect(() => mine().equals(elsewhere, ctx)).toThrow(
       /^equals: the value was made by another copy of @platform-sec\/sensitive-string-lite, 9\.9\.9 at \/elsewhere\/sensitive-string\.js/
     );
+  });
+
+  it('says earlier only for a value of an earlier evaluation', () => {
+    const ours = (mine() as unknown as { [COPY_KEY]: { path: string; evaluation: number } })[
+      COPY_KEY
+    ];
+    const earlier = Object.create({
+      [COPY_KEY]: { path: ours.path, version: LITE_VERSION, evaluation: ours.evaluation - 1 },
+    }) as lite.Sensitive<'credential'>;
+
+    expect(() => mine().equals(earlier, ctx)).toThrow(
+      /^equals: the value was made by an earlier evaluation/
+    );
+  });
+
+  it('names a copy of the same version at another path, and how to load one', () => {
+    const chunk = Object.create({
+      [COPY_KEY]: {
+        path: '/app/.next/server/chunks/route.js',
+        version: LITE_VERSION,
+        evaluation: 2,
+      },
+    }) as lite.Sensitive<'credential'>;
+
+    expect(() => mine().equals(chunk, ctx)).toThrow(
+      /^equals: the value was made by another copy of @platform-sec\/sensitive-string-lite \S+, at \/app\/\.next\/server\/chunks\/route\.js \(evaluation 2\)/
+    );
+    expect(() => mine().equals(chunk, ctx)).toThrow(/serverExternalPackages/);
   });
 
   it('still refuses a plain object as before, with no brand to name', () => {
