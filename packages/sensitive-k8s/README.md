@@ -189,6 +189,21 @@ is the case where the annotation holds plaintext.
 `src/__tests__/live.test.ts` runs the suite against a real API server and skips itself unless
 `K8S_KUBECONFIG` is set. The unit suite runs against typed fixtures and needs no cluster.
 
+## Errors from the API server
+
+A failed read throws `K8sApiError`, never the client's own error. `@kubernetes/client-node` answers
+every status but 200 and 401 with an `ApiException` whose message is the response body and whose
+`body` property holds it, so a 500 or a proxy's reply that carried the Secret put its base64 data and
+its `last-applied-configuration` plaintext into the error (measured on client-node 2.0.2). A 200
+with malformed JSON throws a `SyntaxError` that quotes ten characters on either side of the fault.
+`K8sApiError` keeps the HTTP status on `code` and `statusCode`, the `reason` of a Kubernetes
+`Status` body such as `Forbidden`, and for a failure with no status the original error's class and
+system code. The RBAC message in a 403 is dropped with the rest of the body: `kubectl auth can-i get
+secrets -n <namespace> --as <service account>` answers the same question.
+
+With `NODE_DEBUG=http,https,net,tls,undici,fetch` the client logs connections, methods, URLs and
+statuses, and no header or body; a read of a Secret logged nothing of its value.
+
 ## What this does not protect against
 
 - **The API server's response copy.** `V1Secret` holds the base64 secret, and its annotations may

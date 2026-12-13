@@ -208,7 +208,10 @@ describe('K8sSecretSource.getOptional', () => {
   });
 
   it('keeps throwing for a forbidden read', async () => {
-    await expect(source(api()).getOptional('denied-secret')).rejects.toThrow(/forbidden/);
+    await expect(source(api()).getOptional('denied-secret')).rejects.toMatchObject({
+      name: 'K8sApiError',
+      code: 403,
+    });
   });
 
   it('reports absence through SecretNotFoundError on getAll', async () => {

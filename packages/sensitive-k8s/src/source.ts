@@ -15,6 +15,7 @@ import type {
 } from '@platform-sec/sensitive-string-secrets';
 import type { V1Secret } from '@kubernetes/client-node';
 
+import { scrubbedApiError } from './errors.js';
 import { k8sMetadata } from './metadata.js';
 import { jwtExpiry } from './token.js';
 
@@ -157,7 +158,10 @@ export class K8sSecretSource extends BaseSecretSource {
         return null;
       }
 
-      throw error;
+      // Not the client's error: `ApiException` quotes the response body in its
+      // message and keeps it on `body`, and a 500 or a proxy's reply can be the
+      // Secret itself. See `K8sApiError` for what is kept.
+      throw scrubbedApiError(error, `${namespace}/${name}`);
     }
 
     const resolved: ResolvedSecretRef = {

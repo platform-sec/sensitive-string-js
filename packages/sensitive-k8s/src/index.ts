@@ -31,6 +31,7 @@
  */
 
 export { K8sSecretSource, expandDockerConfig } from './source.js';
+export { K8sApiError } from './errors.js';
 export type { K8sCoreApi, K8sSecretSourceOptions } from './source.js';
 
 export { K8sMountedSource, SERVICE_ACCOUNT_PATH } from './mounted.js';
