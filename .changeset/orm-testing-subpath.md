@@ -14,4 +14,7 @@ import. Change a test's import:
 import { resetClassifiedColumnNames } from '@platform-sec/sensitive-string-drizzle/testing';
 ```
 
+`classifiedColumnNames()`, still on drizzle's root, returns a copy of the names: it returned the live
+set the logger censors by, which a cast could clear to the same effect.
+
 Nothing gates the functions: code that imports the subpath can still call them.

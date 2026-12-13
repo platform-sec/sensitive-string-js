@@ -52,11 +52,19 @@ describe('the public surface', () => {
     );
   });
 
-  it('exports the resets from /testing alone', () => {
+  it('exports the resets from /testing alone, on no other entry point', async () => {
     // resetClassifiedColumnNames() turns the logger's parameter censor off for
     // every column built before it, so a call has to be an import a review sees.
-    expect(index).not.toHaveProperty('resetClassifiedColumnNames');
-    expect(index).not.toHaveProperty('resetPlainWriteReports');
+    for (const entry of [
+      index,
+      await import('./pg.js'),
+      await import('./mysql.js'),
+      await import('./sqlite.js'),
+    ]) {
+      expect(entry).not.toHaveProperty('resetClassifiedColumnNames');
+      expect(entry).not.toHaveProperty('resetPlainWriteReports');
+      expect(entry).not.toHaveProperty('liveClassifiedNames');
+    }
     expect(Object.keys(testing).sort()).toEqual([
       'resetClassifiedColumnNames',
       'resetPlainWriteReports',

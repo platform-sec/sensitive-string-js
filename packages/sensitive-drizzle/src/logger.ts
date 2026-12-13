@@ -5,7 +5,7 @@ import {
   truncateStatement,
 } from '@platform-sec/sensitive-string-data';
 import { ownOptions } from '@platform-sec/sensitive-string-core';
-import { classifiedColumnNames } from './column.js';
+import { liveClassifiedNames } from './column.js';
 import { DrizzleParameterRefusedError } from './errors.js';
 import type { LoggerLike, SensitiveLoggerOptions } from './types.js';
 
@@ -39,7 +39,7 @@ export function touchesClassifiedColumn(
   statement: string,
   extra: ReadonlySet<string> = new Set()
 ): boolean {
-  const classified = classifiedColumnNames();
+  const classified = liveClassifiedNames();
   if (classified.size === 0 && extra.size === 0) return false;
 
   for (const identifier of identifiersIn(statement)) {

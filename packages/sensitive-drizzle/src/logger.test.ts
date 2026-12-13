@@ -1,6 +1,6 @@
 import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetClassifiedColumnNames, sensitiveMapping } from './column.js';
+import { classifiedColumnNames, resetClassifiedColumnNames, sensitiveMapping } from './column.js';
 import { DrizzleParameterRefusedError } from './errors.js';
 import {
   PARAMETER_CENSOR,
@@ -24,6 +24,15 @@ function recorder(): LoggerLike & { lines: [string, unknown[]][] } {
 beforeEach(() => {
   resetClassifiedColumnNames();
   resetRedactionMarkerCache();
+});
+
+describe('the classified names the logger censors by', () => {
+  it('cannot be cleared through what classifiedColumnNames() returns', () => {
+    sensitiveMapping('sensitive', 'text', 'email');
+    (classifiedColumnNames() as Set<string>).clear();
+
+    expect(touchesClassifiedColumn('insert into "users" ("email") values ($1)')).toBe(true);
+  });
 });
 
 describe('assertParametersSafe', () => {

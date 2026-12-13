@@ -51,8 +51,18 @@ export interface SensitiveMapping<C extends SensitivityClass> {
  */
 const classifiedNames = new Set<string>();
 
-/** The lowercased database names of every column this package has built. */
+/**
+ * The lowercased database names of every column this package has built, as a
+ * copy: the live set is what `sensitiveLogger` censors by, and handed out it
+ * could be cleared through a cast, which turned the censor off from the root
+ * that no longer exports `resetClassifiedColumnNames()`.
+ */
 export function classifiedColumnNames(): ReadonlySet<string> {
+  return new Set(classifiedNames);
+}
+
+/** The live set, for the logger alone; not exported from any entry point. */
+export function liveClassifiedNames(): ReadonlySet<string> {
   return classifiedNames;
 }
 
