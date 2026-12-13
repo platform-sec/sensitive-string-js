@@ -328,15 +328,21 @@ Merge the Version Packages pull request, then manually dispatch the Release work
 3. Builds and packs the exact tarballs in dependency order, and has npm dry-run the upload of each
    one, which must report that tarball's own integrity.
 4. Signs those tarballs with keyless Cosign and verifies the signatures.
-5. In a real run, verifies the signatures again against `release.yml` on `main`, then publishes
-   those same signed bytes with npm provenance (`scripts/publish-release-bundle.mjs`), then reads
-   each version back from the registry and fails unless its integrity is the signed tarball's. The
-   script publishes only `packages/<file>` under the pack step's name, so no file outside the set
-   whose signatures were verified can be uploaded. A re-run skips a version npm already holds with
+5. Generates a CycloneDX and an SPDX SBOM per tarball from the package's directory, in a job with
+   read access only, and fails unless each describes the name and version the plan gives it. A dry
+   run stops after this.
+6. In a real run, attests each tarball's SLSA build provenance and its SBOM through GitHub
+   attestations, before the `npm-publish` approval (a run rejected there leaves them, as it leaves
+   its Cosign signatures). Then, once approved, it verifies the signatures again against
+   `release.yml` on `main`, publishes those same signed bytes with npm provenance
+   (`scripts/publish-release-bundle.mjs`), and reads each version back from the registry, failing
+   unless its integrity is the signed tarball's. The script publishes only `packages/<file>` under
+   the pack step's name, so no file outside the set whose signatures were verified can be uploaded. A re-run skips a version npm already holds with
    matching bytes and fails on one whose bytes differ. The publish job installs no dependencies and
    runs no pnpm: its scripts import only Node builtins, and its runner may reach only the hosts its
    Harden-Runner step lists.
-6. Creates package-specific git tags and one GitHub release for the publication batch.
+7. Creates package-specific git tags and one GitHub release for the publication batch, carrying
+   the attestation bundles and the SBOMs beside the tarballs.
 
 The workflow never calculates or writes a version. If a version, range, changelog, or lockfile is
 wrong, repair it through the Version Packages pull request before publishing. A release also refuses
@@ -394,20 +400,17 @@ The single batch release is deliberate. Package tags still use the standard `nam
 and one GitHub release, `release-<run-id>`, carries the signed tarballs, their signatures and
 certificates, and `SHA256SUMS` for the whole batch.
 
-The SBOM and SLSA workflows do not run for it on their own. The release job creates the batch
-release with `GITHUB_TOKEN`, and GitHub starts no workflow for an event that token causes, so their
-`release` trigger never fires. After a real release, dispatch both on the batch release's tag:
+It also carries, per tarball, the Sigstore bundles of its two GitHub attestations
+(`<tarball>.provenance.sigstore.json` and `<tarball>.sbom.sigstore.json`) and two SBOMs named after
+it (`sbom-platform-sec-sensitive-string-core-<version>.cdx.json` and the same with `.spdx.json`),
+with `sbom-SHA256SUMS`. The release job attaches them itself: it creates the release with
+`GITHUB_TOKEN`, and GitHub starts no workflow for an event that token causes, so a workflow
+listening for `release: published` would never run for it. `sbom.yml` and `slsa-provenance.yml` run
+on every push to `main` as checks, and attach nothing. No batch release made before December 2026
+has provenance or SBOMs attached.
 
-```bash
-gh workflow run sbom.yml --ref release-<run-id>
-gh workflow run slsa-provenance.yml --ref release-<run-id>
-```
-
-A dispatch on a `release-*` tag runs their release jobs. `sbom.yml` attests the SBOMs and attaches
-the `sbom-*` files. `slsa-provenance.yml` rebuilds the workspace from that commit, attests the
-rebuild, and attaches it as `slsa-rebuild-<package>.tgz` with `slsa-rebuild-SHA256SUMS.txt`,
-`slsa-rebuild-SHA512SUMS.txt` and the generator's `multiple.intoto.jsonl`. A dispatch runs the
-workflow files as they are at the tag, so this works only for a batch release whose commit already
-has the dispatch condition. An older `release-*` tag runs the old files, whose release jobs skip. The rebuild is other
-bytes than the published ones, so it never takes a signed tarball's name, and its upload uses no
-`--clobber`: a name already taken fails the job rather than replacing an asset.
+The release's provenance is npm's (made by `npm publish`) and the GitHub attestations, both about
+the signed tarballs' own bytes, at SLSA Build Level 2. The SLSA generic generator is not used in
+`release.yml`: it must be referenced by a movable version tag, and `release.yml` is the file npm's
+trusted publisher names, so a moved tag would run other code with the publishing identity.
+[`.github/SUPPLY_CHAIN_SECURITY.md`](.github/SUPPLY_CHAIN_SECURITY.md) has the verification commands.

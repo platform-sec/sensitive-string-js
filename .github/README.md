@@ -47,11 +47,11 @@ This directory contains GitHub Actions workflows and security documentation for 
 
 **[`workflows/sbom.yml`](workflows/sbom.yml)**
 
-- Runs on main branch pushes and releases
+- Runs on main branch pushes and on manual dispatch
 - Generates Software Bill of Materials (CycloneDX, SPDX)
 - Creates dependency tree and checksums
-- Attaches SBOMs to a release; a batch release from `release.yml` needs a dispatch on its tag
-  ([RELEASING.md](../RELEASING.md))
+- Attaches nothing to a release: `release.yml` generates, attests and attaches a release's SBOMs
+  itself ([RELEASING.md](../RELEASING.md))
 
 ## Documentation
 

@@ -1,12 +1,13 @@
 name: SBOM Generation
 
+# A check that the SBOMs generate and validate, on every push to main. A
+# release's SBOMs are release.yml's: a CycloneDX and an SPDX document per
+# published tarball, the first attested about it, both attached to the batch
+# release.
+
 on:
   push:
     branches: [main]
-    tags:
-      - 'v*'
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +15,7 @@ permissions:
 
 jobs:
   # Runs on every push and installs the workspace, so it holds read access
-  # only. Attesting and attaching to a release is `release-sbom`, below.
+  # only.
   generate-sbom:
     name: Generate Software Bill of Materials
     runs-on: ubuntu-latest
@@ -148,50 +149,6 @@ jobs:
             sbom-checksums.txt
             dependency-tree.txt
           retention-days: 90
-
-  # For a release, the steps that need the OIDC token, attestations and write
-  # access, with no install and no checkout: they work on the SBOM artifact
-  # the job above uploaded. A release made with GITHUB_TOKEN, such as the
-  # batch release `release.yml` creates, starts no workflow, so this also runs
-  # when the workflow is dispatched on a `release-*` tag, which is how
-  # RELEASING.md has a batch release get its SBOMs.
-  release-sbom:
-    name: Attest and attach SBOM to the release
-    needs: generate-sbom
-    runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/release-'))
-    permissions:
-      attestations: write
-      contents: write
-      id-token: write
-    steps:
-      - name: Download SBOM
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: sbom-${{ github.sha }}
-
-      - name: Attest SBOM for releases
-        uses: actions/attest-sbom@5026d3663739160db546203eeaffa6aa1c51a4d6 # v1.4.1
-        with:
-          subject-path: 'sbom-*.json'
-          sbom-path: 'sbom-full.json'
-
-      # Every name here starts with `sbom-`, so this can replace an SBOM from an
-      # earlier attempt and never one of the release's signed tarballs.
-      - name: Upload to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          gh release upload "$RELEASE_TAG" \
-            sbom-*.json \
-            sbom-*.xml \
-            sbom-checksums.txt \
-            --clobber \
-            --repo "$REPOSITORY"
 
   verify-sbom:
     name: Verify SBOM Quality

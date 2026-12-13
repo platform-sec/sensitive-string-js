@@ -2,14 +2,16 @@ name: SLSA Provenance
 
 # Note: SLSA provenance generation requires GitHub's infrastructure and won't work in act
 # The build job can run locally, but provenance generation uses reusable workflows
+#
+# A check that a rebuild from source yields provenance slsa-verifier accepts.
+# It attaches nothing to a release. A release's provenance is npm's and the
+# GitHub attestation release.yml makes of each published tarball; the
+# generator is not used there, because it needs a movable tag reference and
+# release.yml is the file npm's trusted publisher names.
 
 on:
   push:
     branches: [main]
-    tags:
-      - 'v*'
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -97,14 +99,17 @@ jobs:
     permissions:
       actions: read      # To read workflow path
       id-token: write    # To sign the provenance
-      contents: write    # To upload provenance to release
+      # The generator's upload job asks for this, and a called workflow cannot
+      # hold more than its caller grants. upload-assets is false, so that job
+      # is skipped and nothing in the generator writes.
+      contents: write
     # A full version tag, not a SHA, on purpose. The generator's README says it
     # must be referenced as @vX.Y.Z for slsa-verifier to verify the ref of the
     # trusted builder, and that a build referencing anything shorter fails.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0 # zizmor: ignore[unpinned-uses]
     with:
       base64-subjects: "${{ needs.build.outputs.hashes }}"
-      upload-assets: true  # Upload to release if this is a release event
+      upload-assets: false
       # Provenance will be uploaded as an artifact with name: <artifact-name>.intoto.jsonl
 
   # Verify the generated provenance
@@ -136,8 +141,8 @@ jobs:
       - name: Install slsa-verifier
         uses: slsa-framework/slsa-verifier/actions/installer@3714a2a4684014deb874a0e737dffa0ee02dd647 # v2.6.0
 
-      # A run on a tag (a release, or a dispatch on a batch release's tag) is
-      # verified against the tag, and a run on a branch against the branch.
+      # A run dispatched on a tag is verified against the tag, and a run on a
+      # branch against the branch.
       - name: Verify provenance
         env:
           SOURCE_REF: ${{ github.ref_name }}
@@ -184,100 +189,4 @@ jobs:
             echo ""
             echo "### Verification"
             echo "All artifacts verified against SLSA provenance ✓"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Attest build artifacts using GitHub's native attestation
-  # A release made with GITHUB_TOKEN, such as the batch release `release.yml`
-  # creates, starts no workflow, so the release jobs also run when this
-  # workflow is dispatched on a `release-*` tag (RELEASING.md).
-  attest:
-    name: Attest Build Artifacts
-    needs: [build, provenance]
-    runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/release-'))
-    permissions:
-      id-token: write    # Required for attestation
-      contents: read
-      attestations: write
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: npm-packages-slsa
-          path: dist-tarballs
-
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v1.4.4
-        with:
-          subject-path: 'dist-tarballs/*.tgz'
-
-      - name: Generate attestation summary
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          {
-            echo "## GitHub Attestation Summary"
-            echo ""
-            echo "Build provenance attestations generated for all packages."
-            echo ""
-            echo "**Attestations can be verified with:**"
-            echo '```bash'
-            printf 'gh attestation verify <artifact> --repo %s --signer-workflow %s/.github/workflows/slsa-provenance.yml\n' "$REPOSITORY" "$REPOSITORY"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Attach the rebuild to the release, beside the signed tarballs and never in
-  # their place. The batch release already carries `<package>.tgz`, the exact
-  # bytes `release.yml` signed and published; a rebuild is other bytes, so it
-  # goes up as `slsa-rebuild-<package>.tgz`, with its own checksum files, and
-  # without --clobber, so a name that is taken fails the upload instead of
-  # replacing an asset. The generator attaches multiple.intoto.jsonl itself.
-  release-upload:
-    name: Upload to Release
-    needs: [build, provenance, verify]
-    runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/release-'))
-    permissions:
-      contents: write
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: npm-packages-slsa
-          path: dist-tarballs
-
-      - name: Name the rebuilt tarballs and record checksums
-        run: |
-          cd dist-tarballs
-          for tarball in *.tgz; do
-            mv -- "$tarball" "slsa-rebuild-$tarball"
-          done
-          sha256sum -- slsa-rebuild-*.tgz > slsa-rebuild-SHA256SUMS.txt
-          sha512sum -- slsa-rebuild-*.tgz > slsa-rebuild-SHA512SUMS.txt
-
-      - name: Upload to release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          gh release upload "$RELEASE_TAG" \
-            dist-tarballs/slsa-rebuild-*.tgz \
-            dist-tarballs/slsa-rebuild-SHA256SUMS.txt \
-            dist-tarballs/slsa-rebuild-SHA512SUMS.txt \
-            --repo "$REPOSITORY"
-
-          {
-            echo "## Release Assets Uploaded"
-            echo ""
-            echo "The following files have been attached to the release:"
-            echo "- rebuilt npm package tarballs (slsa-rebuild-*.tgz)"
-            echo "- slsa-rebuild-SHA256SUMS.txt"
-            echo "- slsa-rebuild-SHA512SUMS.txt"
-            echo ""
-            echo "The generator attached the SLSA provenance (multiple.intoto.jsonl)."
           } >> "$GITHUB_STEP_SUMMARY"

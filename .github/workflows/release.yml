@@ -184,11 +184,15 @@ jobs:
           cd release-bundle/packages
           shopt -s nullglob
           tarballs=(*.tgz)
-          if (( ${#tarballs[@]} > 0 )); then
-            sha256sum -- "${tarballs[@]}" > SHA256SUMS
-          else
-            : > SHA256SUMS
+          # Changesets makes a tag-only entry for a private package, and
+          # `privatePackages.tag` is off, so a plan holds a tarball for every
+          # entry. A run with none would have nothing to attest and no SBOM to
+          # make, and `attest` no matrix leg, so it stops here.
+          if (( ${#tarballs[@]} == 0 )); then
+            echo "::error::the release bundle holds no tarball"
+            exit 1
           fi
+          sha256sum -- "${tarballs[@]}" > SHA256SUMS
 
       - name: Summarize plan
         run: |
@@ -223,6 +227,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # The tarballs `attest` makes a leg for, listed here, in a job that
+    # installs nothing, from the bundle as downloaded, rather than taken from
+    # `prepare`, where dependency code runs and could write any output it
+    # liked, such as a list that leaves a tarball unattested.
+    outputs:
+      tarballs: ${{ steps.tarballs.outputs.tarballs }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
@@ -272,6 +282,26 @@ jobs:
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
               "$tarball"
           done
+
+      - name: List the tarballs
+        id: tarballs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-bundle/packages
+          shopt -s nullglob
+          tarballs=(*.tgz)
+          if (( ${#tarballs[@]} == 0 )); then
+            echo "::error::the release bundle holds no tarball"
+            exit 1
+          fi
+          sums=$(sha256sum -- "${tarballs[@]}")
+          if [[ "$sums" != "$(cat SHA256SUMS)" ]]; then
+            echo "::error::SHA256SUMS does not match the tarballs"
+            exit 1
+          fi
+          names=$(printf '%s\n' "${tarballs[@]}" | jq -R . | jq -cs .)
+          echo "tarballs=$names" >> "$GITHUB_OUTPUT"
 
       - name: Upload signed release bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -332,6 +362,247 @@ jobs:
             --require-releases \
             --require-tarballs
 
+  # An SBOM for each tarball in the bundle, CycloneDX and SPDX, generated from
+  # the package's directory at this commit. Generating them installs the
+  # workspace, so this job holds read access only: `attest` signs them and
+  # `create-release` attaches them, and neither installs anything.
+  sbom:
+    name: Generate release SBOMs
+    runs-on: ubuntu-latest
+    needs: prepare
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3.0.0
+        with:
+          version: 9.0.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      # The generator reads the lockfile and the installed manifests, and
+      # builds nothing, so no dependency's install script has a reason to run.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-bundle-${{ github.sha }}
+          path: release-bundle
+
+      - name: Install CycloneDX CLI
+        env:
+          CYCLONEDX_CLI_SHA256: bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746
+          CYCLONEDX_CLI_VERSION: 0.33.1
+        run: |
+          curl --fail --location --silent --show-error \
+            --output "$RUNNER_TEMP/cyclonedx" \
+            "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v${CYCLONEDX_CLI_VERSION}/cyclonedx-linux-x64"
+          echo "${CYCLONEDX_CLI_SHA256}  $RUNNER_TEMP/cyclonedx" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/cyclonedx"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # Each SBOM is named after its tarball, and must describe the name and
+      # version the plan gives it, so an SBOM of the wrong directory or of a
+      # version that was not committed fails here rather than being attested.
+      # pnpm 11 has the generator; it runs through pnpm 9 as sbom.yml does.
+      - name: Generate an SBOM per tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release-sbom
+          # jq uses its own $name, $version and $purl in literal programs.
+          # shellcheck disable=SC2016
+          while IFS=$'\t' read -r name version tarball; do
+            manifest=$(
+              find packages -mindepth 2 -maxdepth 2 -name package.json -print0 |
+                xargs -0 jq -r --arg name "$name" \
+                  'select(.name == $name) | input_filename'
+            )
+            if [[ -z "$manifest" ]]; then
+              echo "::error::no package directory for $name"
+              exit 1
+            fi
+            base=$(basename "$tarball" .tgz)
+            cdx="release-sbom/sbom-$base.cdx.json"
+            spdx="release-sbom/sbom-$base.spdx.json"
+            echo "Generating SBOMs for $name@$version from ${manifest%/package.json}"
+
+            pnpm dlx pnpm@11.25.0 --pm-on-fail=ignore sbom \
+              --filter "./${manifest%/package.json}" \
+              --fail-if-no-match \
+              --prod \
+              --sbom-format cyclonedx \
+              --sbom-spec-version 1.6 \
+              --out "$cdx" < /dev/null
+            pnpm dlx pnpm@11.25.0 --pm-on-fail=ignore sbom \
+              --filter "./${manifest%/package.json}" \
+              --fail-if-no-match \
+              --prod \
+              --sbom-format spdx \
+              --out "$spdx" < /dev/null
+
+            purl="pkg:npm/${name/#@/%40}@$version"
+            # attest-sbom takes a document as CycloneDX only when it has all
+            # three of these, so a generator that dropped one fails a dry run
+            # here rather than the attest job of a real one.
+            if ! jq -e '.bomFormat == "CycloneDX"
+              and (.serialNumber | type == "string")
+              and (.specVersion | type == "string")' "$cdx" >/dev/null; then
+              echo "::error::$cdx is not a CycloneDX document attest-sbom accepts"
+              exit 1
+            fi
+            if ! jq -e --arg purl "$purl" \
+              '.metadata.component.purl == $purl' "$cdx" >/dev/null; then
+              echo "::error::$cdx does not describe $purl"
+              exit 1
+            fi
+            if ! jq -e --arg name "$name" --arg version "$version" \
+              'any(.packages[]; .SPDXID == "SPDXRef-RootPackage"
+                and .name == $name and .versionInfo == $version)' \
+              "$spdx" >/dev/null; then
+              echo "::error::$spdx does not describe $name@$version"
+              exit 1
+            fi
+            cyclonedx validate --input-file "$cdx" --fail-on-errors
+          done < <(
+            jq -r '
+              .plan
+              | flatten
+              | .[]
+              | select(.kind == "publish")
+              | [.name, .version, .tarball.path]
+              | @tsv
+            ' release-bundle/publish-plan.json
+          )
+
+          shopt -s nullglob
+          tarballs=(release-bundle/packages/*.tgz)
+          sboms=(release-sbom/sbom-*.cdx.json)
+          if (( ${#sboms[@]} != ${#tarballs[@]} )); then
+            echo "::error::${#sboms[@]} SBOMs for ${#tarballs[@]} tarballs"
+            exit 1
+          fi
+          cd release-sbom
+          sha256sum -- sbom-*.json > sbom-SHA256SUMS
+
+      - name: Upload release SBOMs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-sbom-${{ github.sha }}
+          path: release-sbom
+          retention-days: 90
+          if-no-files-found: error
+
+  # GitHub's attestations for each signed tarball: its SLSA build provenance,
+  # and its SBOM as a statement about it. Only for a run set to publish,
+  # before the publish approval, so a package reaches npm only once both
+  # exist; a run that is then rejected leaves attestations of tarballs npm
+  # never got, as its Cosign signatures are. No install and no checkout: the
+  # bundle and the SBOMs are this run's artifacts.
+  #
+  # Every action here is pinned by SHA. The SLSA generic generator, which
+  # must be referenced by a movable version tag, is not used in this file:
+  # it is the file npm's trusted publisher names, and code a moved tag
+  # pointed at would run here with an OIDC token.
+  attest:
+    name: Attest ${{ matrix.tarball }}
+    runs-on: ubuntu-latest
+    needs: [sign, check-bundle, sbom]
+    if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run == false }}
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        tarball: ${{ fromJSON(needs.sign.outputs.tarballs) }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2.21.1
+        with:
+          disable-sudo: true
+          egress-policy: audit
+
+      - name: Download signed release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed-release-bundle-${{ github.sha }}
+          path: signed-release-bundle
+
+      - name: Download release SBOMs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-sbom-${{ github.sha }}
+          path: release-sbom
+
+      - name: Find the tarball and its SBOM
+        id: files
+        shell: bash
+        env:
+          TARBALL: ${{ matrix.tarball }}
+        run: |
+          set -euo pipefail
+          subject="signed-release-bundle/packages/$TARBALL"
+          sbom="release-sbom/sbom-${TARBALL%.tgz}.cdx.json"
+          test -f "$subject"
+          test -f "$sbom"
+          {
+            echo "subject=$subject"
+            echo "sbom=$sbom"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v1.4.4
+        with:
+          subject-path: ${{ steps.files.outputs.subject }}
+
+      - name: Attest SBOM
+        id: sbom
+        uses: actions/attest-sbom@5026d3663739160db546203eeaffa6aa1c51a4d6 # v1.4.1
+        with:
+          subject-path: ${{ steps.files.outputs.subject }}
+          sbom-path: ${{ steps.files.outputs.sbom }}
+
+      # Each action writes its Sigstore bundle to a file of its own, one line
+      # for the one subject. The release carries them, so a consumer can
+      # verify offline (`gh attestation verify --bundle`).
+      - name: Name the attestation bundles
+        shell: bash
+        env:
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+          TARBALL: ${{ matrix.tarball }}
+        run: |
+          set -euo pipefail
+          mkdir attestations
+          cp -- "$PROVENANCE_BUNDLE" "attestations/$TARBALL.provenance.sigstore.json"
+          cp -- "$SBOM_BUNDLE" "attestations/$TARBALL.sbom.sigstore.json"
+
+      - name: Upload the attestation bundles
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: attestations-${{ matrix.tarball }}-${{ github.sha }}
+          path: attestations
+          retention-days: 90
+          if-no-files-found: error
+
   # No `pnpm install` here, and no pnpm. Every step runs code this repository
   # pins: the actions by SHA, npm at NPM_VERSION, and
   # `publish-release-bundle.mjs`, which imports only Node builtins. An install
@@ -340,7 +611,9 @@ jobs:
   publish:
     name: Publish signed tarballs
     runs-on: ubuntu-latest
-    needs: [prepare, sign, check-bundle]
+    # `attest` needs the SBOMs, so nothing is published without its
+    # provenance and SBOM attestations.
+    needs: [prepare, sign, check-bundle, attest]
     if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run == false }}
     environment: npm-publish
     permissions:
@@ -525,6 +798,22 @@ jobs:
           name: signed-release-bundle-${{ github.sha }}
           path: signed-release-bundle
 
+      - name: Download attestation bundles
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: attestations-*-${{ github.sha }}
+          path: attestations
+          merge-multiple: true
+
+      - name: Download release SBOMs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-sbom-${{ github.sha }}
+          path: release-sbom
+
+      # A release made with GITHUB_TOKEN starts no workflow, so the
+      # attestation bundles and the SBOMs are attached here, by the run that
+      # made them, rather than by a workflow listening for `release: published`.
       - name: Create or repair GitHub release
         shell: bash
         env:
@@ -594,6 +883,8 @@ jobs:
             signed-release-bundle/packages/*.tgz.sig
             signed-release-bundle/packages/*.tgz.pem
             signed-release-bundle/packages/SHA256SUMS
+            attestations/*.sigstore.json
+            release-sbom/sbom-*
           )
 
           if gh release view "$release_tag" >/dev/null 2>&1; then
@@ -612,7 +903,7 @@ jobs:
   dry-run-summary:
     name: Dry-run summary
     runs-on: ubuntu-latest
-    needs: [prepare, sign, check-bundle]
+    needs: [prepare, sign, check-bundle, sbom]
     if: ${{ inputs.dry_run == true }}
     permissions:
       contents: read
@@ -634,5 +925,6 @@ jobs:
               '.plan | flatten | .[] | "- **\(.name)** \(.version) (kind \(.kind))"' \
               signed-release-bundle/publish-plan.json
             echo
-            echo 'The exact signed bundle is available as a workflow artifact.'
+            echo 'The exact signed bundle and its SBOMs are available as workflow'
+            echo 'artifacts. No GitHub attestation was made.'
           } >> "$GITHUB_STEP_SUMMARY"

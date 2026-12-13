@@ -3599,7 +3599,8 @@ This project implements comprehensive supply chain security measures:
 - **Dependency Review**: Automated scanning for vulnerable and malicious dependencies
 - **CodeQL Analysis**: Automated scanning for code vulnerabilities
 - **SBOM Generation**: Software Bill of Materials for transparency
-- **SLSA Provenance**: Build attestations at SLSA Level 3
+- **SLSA Provenance**: npm provenance and GitHub build attestations (SLSA Build Level 2) for the
+  exact published tarballs
 - **Cosign Signatures**: Exact package tarballs selected for publication are signed and verifiable
   via Sigstore
 - **License Compliance**: Enforced permissive licensing (MIT, Apache-2.0, BSD, ISC)

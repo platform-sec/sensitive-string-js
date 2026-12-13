@@ -159,7 +159,7 @@ Additional security workflows run automatically:
 
 1. **Dependency Review** (PRs only) - Scans new dependencies for vulnerabilities and license issues
 2. **CodeQL** - Static security analysis (push, PR, weekly schedule)
-3. **SBOM Generation** - Creates Software Bill of Materials (main branch, releases)
+3. **SBOM Generation** - Creates Software Bill of Materials (main branch; a release's are `release.yml`'s)
 
 See [SUPPLY_CHAIN_SECURITY.md](./SUPPLY_CHAIN_SECURITY.md) for detailed documentation.
 
