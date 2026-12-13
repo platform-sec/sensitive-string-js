@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SensitiveString, resetPolicies } from '@platform-sec/sensitive-string-core';
-import { collectFragments, findRawValue, joinFragments } from './leak-scan.js';
+import {
+  collectFragments,
+  findRawValue,
+  joinFragments,
+  LeakScanIncompleteError,
+} from './leak-scan.js';
 
 const CANARY = 'LEAK_SCAN_CANARY_4c1f';
 
@@ -287,6 +292,23 @@ describe('leak scanning', () => {
       expect(location?.context.startsWith('...')).toBe(true);
       expect(location?.context.endsWith('...')).toBe(true);
       expect(location?.context.length).toBeLessThan(200);
+    });
+  });
+
+  describe('a target too large to walk', () => {
+    const filler = (): number[] => Array.from({ length: 250_000 }, (_, i) => i);
+
+    it('refuses rather than reports clean when the leak is past where the walk stopped', () => {
+      const target = { filler: filler(), token: CANARY };
+
+      expect(() => findRawValue(target, CANARY)).toThrow(LeakScanIncompleteError);
+      expect(() => findRawValue(target, CANARY)).not.toThrow(new RegExp(CANARY));
+    });
+
+    it('still reports a leak it reached before it stopped', () => {
+      const target = { token: CANARY, filler: filler() };
+
+      expect(findRawValue(target, CANARY)?.path).toBe('.token');
     });
   });
 });

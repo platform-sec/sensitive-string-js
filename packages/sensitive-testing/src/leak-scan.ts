@@ -28,6 +28,28 @@ export function isSensitiveString(value: unknown): value is SensitiveString<Sens
  */
 const MAX_NODES = 200_000;
 
+/**
+ * Raised when a walk reaches {@link MAX_NODES} with values left to visit.
+ *
+ * The cap exists so a pathological target stops rather than hangs, but a walk
+ * that stopped has not seen the rest, and answering "no leak" for it is the
+ * answer the missing depth limit is there to avoid. So it refuses instead:
+ * split the target, or check the part that matters.
+ */
+export class LeakScanIncompleteError extends Error {
+  override readonly name = 'LeakScanIncompleteError';
+
+  constructor(
+    /** What the walk had collected when it stopped, searched before this is thrown. */
+    readonly fragments: readonly Fragment[]
+  ) {
+    super(
+      `The leak scan visited ${MAX_NODES} values and stopped with more left, so it cannot ` +
+        'report the target clean. Pass a smaller target, or the part of it that is sent.'
+    );
+  }
+}
+
 /** Characters of surrounding text kept on each side of a reported match. */
 const CONTEXT_RADIUS = 60;
 
@@ -100,9 +122,12 @@ export interface LeakLocation {
  * holds the whole subject string, is reached. Accessors are invoked, so a value
  * behind a getter is found; a getter that throws is skipped.
  *
- * Not covered: closure variables, `WeakMap` and `WeakSet` contents, unsettled
- * promises, and function bodies. A value reachable only from one of those is
- * beyond what a synchronous walk can see.
+ * Not covered: closure variables, `WeakMap` and `WeakSet` contents, a promise's
+ * result, settled or not, `#private` fields, and function bodies. A value
+ * reachable only from one of those is beyond what a synchronous walk can see.
+ *
+ * @throws LeakScanIncompleteError If the walk visits 200,000 values and has more
+ *         left: a walk that stopped cannot say the rest is clean.
  *
  * The traversal is depth first and pre-order, so the first match a search finds
  * is the one nearest the front of the structure as it reads.
@@ -129,6 +154,10 @@ export function collectFragments(root: unknown): Fragment[] {
     expand(item.value, item.path, fragments, seen, stack);
   }
 
+  if (stack.length > 0) {
+    throw new LeakScanIncompleteError(fragments);
+  }
+
   return fragments;
 }
 
@@ -139,7 +168,19 @@ export function collectFragments(root: unknown): Fragment[] {
  * it carries no information to leak.
  */
 export function findRawValue(target: unknown, raw: string): LeakLocation | undefined {
-  return findRawValueIn(collectFragments(target), raw);
+  try {
+    return findRawValueIn(collectFragments(target), raw);
+  } catch (error) {
+    // A leak found before the walk stopped is still a leak, and the answer.
+    const found =
+      error instanceof LeakScanIncompleteError ? findRawValueIn(error.fragments, raw) : undefined;
+
+    if (found !== undefined) {
+      return found;
+    }
+
+    throw error;
+  }
 }
 
 /**

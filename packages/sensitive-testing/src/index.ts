@@ -69,7 +69,13 @@ export type {
 } from './mocks.js';
 
 // Leak scanning, for a check this package does not already provide
-export { collectFragments, findRawValue, findRawValueIn, joinFragments } from './leak-scan.js';
+export {
+  collectFragments,
+  findRawValue,
+  findRawValueIn,
+  joinFragments,
+  LeakScanIncompleteError,
+} from './leak-scan.js';
 export type { Fragment, LeakLocation } from './leak-scan.js';
 
 // Reveal context names, so a strict policy can allow them

@@ -84,10 +84,15 @@ to them, `Map` and `Set` contents, typed arrays and `Buffer` contents, `RegExp`
 sources, object keys, values behind getters, and own properties whether or not
 they are enumerable, which is how an `Error`'s `message` and `stack` and a
 `match()` result's `input` are covered. It does not reach closure variables,
-`WeakMap` contents, unsettled promises, or function bodies.
+`WeakMap` or `WeakSet` contents, a promise's result (settled or not), `#private`
+fields, or function bodies.
 
 There is no depth limit. The walk uses an explicit stack, so a leak thousands of
-levels down is still found; a limit would report it as no leak at all. Getters
+levels down is still found; a limit would report it as no leak at all. For the
+same reason the one cap it has, 200,000 values so that a pathological target
+stops rather than hangs, refuses instead of passing: a walk that stops with
+values left throws `LeakScanIncompleteError`, unless it already found the value,
+which is then reported. Pass a smaller target, or the part that is sent. Getters
 are invoked, which is worth knowing if a getter in your fixture has side
 effects.
 
@@ -136,8 +141,8 @@ fails. Pass `customPattern` when the output transforms the rendering.
 
 Both assertions search for the complete value, so a policy that discloses only
 part of one reads as a successful redaction. Partial disclosure is what `mask()`
-and its `minMasked` floor govern in core, and `registerPolicy` already rejects a
-redaction that embeds the value.
+and its `minMasked` floor govern in core, and `registerPolicy` rejects a `redact`
+function that returns or embeds its input for a fixed set of probe values.
 
 ## Matchers
 
@@ -340,9 +345,9 @@ option, which is a reason to keep real secrets out of that option.
 
 ## Not included yet
 
-- `createSingleUseSecret`, which needs the reveal counters from roadmap item
-  1.4. There is nothing to exhaust until those exist.
-- Streaming leak monitors, deferred by the design document.
+- `createSingleUseSecret`. Pass `{ maxReveals: 1 }` to `createTestSecret`
+  instead: the second reveal throws `RevealLimitExceededError`.
+- Streaming leak monitors.
 
 ## License
 
