@@ -20,9 +20,9 @@ pnpm add @platform-sec/sensitive-string-vault
 - `@platform-sec/sensitive-string-core` (peer dependency)
 - `@platform-sec/sensitive-string-secrets` (peer dependency)
 
-Both are peers rather than regular dependencies. Core is a peer because `redactInStructure`,
-`containsSensitive` and `wrapSensitiveByPath` all check `instanceof`, and two copies make every one
-of those checks miss. The shared layer is a peer for the same reason: it exports error classes, and
+Both are peers rather than regular dependencies, so one install serves the application and this
+package. Two copies of core over one lite share the class; two copies of lite refuse each other's
+values, as the core README's "Process-global state" section describes. The shared layer is a peer for the same reason: it exports error classes, and
 two copies break `instanceof SecretPayloadError`.
 
 There is no vendor SDK. The API surface this package needs is a handful of endpoints over `fetch`,

@@ -30,9 +30,11 @@ pnpm add @platform-sec/sensitive-string-envalid
 - `envalid` 8+ (peer dependency)
 - `@platform-sec/sensitive-string-core` and `@platform-sec/sensitive-string-env` (peer dependencies)
 
-Core is a peer dependency rather than a regular one. `redactInStructure`, `containsSensitive`,
-`wrapSensitiveByPath` and `deserialize` all check `instanceof`, and two copies of core in
-`node_modules` make every one of those checks miss.
+Core is a peer dependency rather than a regular one, so one install serves the application and
+this package. Two copies of core over one lite still share the class, so the walks find every value,
+but a value this package takes must come from the core it imports. Two copies of lite refuse each
+other's values with `ForeignCopyError`, and a copy of another version refuses to load with
+`DuplicateCopyError`. The core README's "Process-global state" section has the detail.
 
 ## Basic use
 

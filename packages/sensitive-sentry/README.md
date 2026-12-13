@@ -35,8 +35,11 @@ pnpm add @platform-sec/sensitive-string-sentry
 - `@platform-sec/sensitive-string-core` (peer dependency)
 - `@platform-sec/sensitive-string-scrub` (peer dependency)
 
-Core is a peer dependency rather than a regular one on purpose. Structural redaction is nothing but
-`instanceof` checks, and two copies of core in `node_modules` make every one of them miss.
+Core is a peer dependency rather than a regular one on purpose, so one install serves the
+application and this package. Two copies of core over one lite still share the class, and
+redaction finds the values of both. Two copies of lite do not: a value from the other copy is
+rendered as `[Unreadable]` rather than copied, and a copy of another version refuses to load with
+`DuplicateCopyError`. The core README's "Process-global state" section has the detail.
 
 ## Quick Start
 

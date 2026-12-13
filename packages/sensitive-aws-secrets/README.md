@@ -34,9 +34,11 @@ pnpm add @platform-sec/sensitive-string-aws-secrets
 - `@platform-sec/sensitive-string-secrets` (peer dependency)
 - `@aws-sdk/client-secrets-manager` (peer dependency)
 
-Core and the shared layer are peers rather than regular dependencies because both are identified by
-`instanceof`: `redactInStructure` and `containsSensitive` check for `SensitiveString`, and callers
-check for `SecretPayloadError`. Two copies in `node_modules` make every one of those checks miss.
+Core and the shared layer are peers rather than regular dependencies, so one install serves the
+application and this package. Callers identify the shared layer's errors with `instanceof
+SecretPayloadError`, which two copies of it make miss. Two copies of core over one lite share the
+class; two copies of lite refuse each other's values, as the core README's "Process-global state"
+section describes.
 
 This is the one package in the secrets manager row with a vendor import at run time. The others
 declare their SDK as a types-only peer, because the client is injected and their calls are ordinary

@@ -42,8 +42,11 @@ pnpm add @platform-sec/sensitive-string-llm
 - `@platform-sec/sensitive-string-core` and `@platform-sec/sensitive-string-scrub` (peer
   dependencies)
 
-Both are peers rather than regular dependencies. Structural redaction is `instanceof` checks, and
-two copies of core in `node_modules` make every one of them miss.
+Both are peers rather than regular dependencies, so one install serves the application and this
+package. Two copies of core over one lite still share the class, so redaction finds every value,
+but `sendToExternal()` and `entityHandle()` take only the `SensitiveString` of the core this
+package imports and refuse another with a `TypeError`. Two copies of lite refuse each other's
+values, and a copy of another version refuses to load with `DuplicateCopyError`.
 
 This package has no third-party runtime dependencies. It ships no provider SDK, does not wrap
 `fetch`, does not hold an API key, and never makes a request. It hands you a payload and a decision.

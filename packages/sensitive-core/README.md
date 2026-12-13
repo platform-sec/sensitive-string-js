@@ -269,8 +269,12 @@ operation)` is the check the integration packages use: it answers for a
 an integration reveals under the ambient context, which such a class never reads.
 
 The policy registry, the reveal-context storage, the development mode
-configuration, the revocation lists and the environment declaration are shared
-across duplicate installed copies of core through `Symbol.for()`. Policy
+configuration, the revocation lists, the environment declaration, the redaction
+observers, the memory hygiene registry and the sealing keys are shared across
+every loaded copy through `Symbol.for()`. The sealing keys are reachable from
+`globalThis` like the rest, which is one reason sealing is not encryption at
+rest: code running in the process can read them, and can call
+`destroySealingKey()`. Policy
 registration is mutable process-global configuration: it protects against
 accidental misuse and misconfiguration, but code already executing in the
 process can replace a policy and must be trusted. The same is true of

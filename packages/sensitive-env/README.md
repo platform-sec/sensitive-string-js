@@ -42,9 +42,11 @@ pnpm add @platform-sec/sensitive-string-env
 - Node.js 22.12+
 - `@platform-sec/sensitive-string-core` (peer dependency)
 
-Core is a peer dependency rather than a regular one. `redactInStructure`, `containsSensitive`,
-`wrapSensitiveByPath` and `deserialize` all check `instanceof`, and two copies of core in
-`node_modules` make every one of those checks miss.
+Core is a peer dependency rather than a regular one, so one install serves the application and
+this package. Two copies of core over one lite still share the class, so the walks find every value,
+but a value this package takes must come from the core it imports. Two copies of lite refuse each
+other's values with `ForeignCopyError`, and a copy of another version refuses to load with
+`DuplicateCopyError`. The core README's "Process-global state" section has the detail.
 
 This package has no third-party runtime dependencies. It reads `.env` files through `node:util`'s
 `parseEnv`.
@@ -233,7 +235,8 @@ spawn('pg_dump', args, { env: childEnv });
 ```
 
 `toChildEnv` reveals exactly the named variables under an explicit `RevealContext`, never an ambient
-one, and throws before returning anything if a produced value contains `[REDACTED:`. It returns only
+one, and throws before returning anything if a produced value contains a redaction marker: the
+`[REDACTED:` prefix, or the marker of any registered or bound class's policy. It returns only
 what was asked for: the default that spreads `process.env` is the default that re-exports every
 credential you just removed to every child the service starts.
 

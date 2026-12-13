@@ -19,8 +19,10 @@ pnpm add @platform-sec/sensitive-string-azure-keyvault
 - `@platform-sec/sensitive-string-secrets` (peer dependency)
 - `@azure/keyvault-secrets` (peer dependency, **types only**)
 
-Core and the shared layer are peers because both are identified by `instanceof`, and two copies in
-`node_modules` make every one of those checks miss.
+Core and the shared layer are peers, so one install serves the application and this package.
+Callers identify the shared layer's errors with `instanceof`, which two copies of it make miss. Two
+copies of core over one lite share the class; two copies of lite refuse each other's values, as the
+core README's "Process-global state" section describes.
 
 `@azure/keyvault-secrets` is a types-only peer. Nothing here imports a value from it: the client is
 injected and `getSecret` is an ordinary method, so the built output contains no vendor import at
