@@ -192,7 +192,7 @@ describe("SensitiveString's options", () => {
 
 describe('an option no class reads', () => {
   const EVERY_CLASS: [string, () => typeof Sensitive][] = [
-    ['SensitiveString', () => SensitiveString as unknown as typeof Sensitive],
+    ['SensitiveString', () => SensitiveString],
     ...GUARDS_ONLY,
   ];
 
@@ -205,9 +205,7 @@ describe('an option no class reads', () => {
       ['maxReveal', 1],
     ])('refuses %s, naming it and not the value', (option, value) => {
       const Cls = make();
-      const error = caught(
-        () => new Cls(CANARY, 'credential', 'o', { [option]: value } as unknown as ClassOptions)
-      );
+      const error = caught(() => new Cls(CANARY, 'credential', 'o', { [option]: value }));
 
       expect(error).toBeInstanceOf(TypeError);
       expect((error as Error).message).toContain(`'${option}'`);
@@ -229,7 +227,7 @@ describe('an option no class reads', () => {
       const options = [{ expiresIn: undefined }, inherited, { [Symbol('tag')]: true }];
 
       for (const each of options) {
-        const value = new Cls(CANARY, 'sensitive', 'o', each as unknown as ClassOptions);
+        const value = new Cls(CANARY, 'sensitive', 'o', each);
 
         expect(value.reveal(undefined)).toBe(CANARY);
       }
@@ -238,9 +236,7 @@ describe('an option no class reads', () => {
     it('quotes at most 64 characters of the name', () => {
       const Cls = make();
       const option = `x${'y'.repeat(200)}`;
-      const error = caught(
-        () => new Cls(CANARY, 'sensitive', 'o', { [option]: 1 } as unknown as ClassOptions)
-      );
+      const error = caught(() => new Cls(CANARY, 'sensitive', 'o', { [option]: 1 }));
 
       expect((error as Error).message).toContain(`'${option.slice(0, 64)}...'`);
       expect((error as Error).message).not.toContain(option.slice(0, 65));
