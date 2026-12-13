@@ -31,6 +31,7 @@
  */
 
 export { GcpSecretSource } from './source.js';
+export { GcpSecretError } from './errors.js';
 export type { GcpSecretsClient, GcpSecretSourceOptions } from './source.js';
 
 export {

@@ -156,11 +156,17 @@ describe('GcpSecretSource.getOptional', () => {
   });
 
   it('keeps throwing for an authorization failure', async () => {
-    await expect(source(client()).getOptional('denied-key')).rejects.toThrow(/permission denied/);
+    await expect(source(client()).getOptional('denied-key')).rejects.toMatchObject({
+      name: 'GcpSecretError',
+      code: 7,
+    });
   });
 
   it('keeps throwing for a destroyed version, which is not an absence', async () => {
-    await expect(source(client()).getOptional('destroyed-key')).rejects.toThrow(/DESTROYED/);
+    await expect(source(client()).getOptional('destroyed-key')).rejects.toMatchObject({
+      name: 'GcpSecretError',
+      code: 9,
+    });
   });
 
   it('reports absence through SecretNotFoundError on get', async () => {

@@ -96,6 +96,29 @@ account as effectively as an AWS account id does, so it goes on `ResolvedSecretR
 (7) and `FAILED_PRECONDITION` (9), which is what a `DISABLED` or `DESTROYED` version produces, both
 keep throwing, so a broken policy or a destroyed version never arrives as a missing secret.
 
+### Errors
+
+A failed call throws `GcpSecretError`, never the client's own error. Over the REST transport
+(`fallback: true`) gax pastes a failure body that is not JSON into the error message, keeps every
+failure body under a symbol, and reports a 200 with malformed JSON through V8's `SyntaxError` text,
+which quotes ten characters on either side of the fault; a proxy's reply that quoted the response put
+the payload into the error. Over gRPC the error carries the status details and trailing metadata as
+the server wrote them. `GcpSecretError` keeps the gRPC status on `code`, the HTTP status on
+`httpStatusCode` over REST, and `reason` and `domain` from an `ErrorInfo` detail, and drops the text
+and the cause. The server's message for a denial is in the gRPC trace (`GRPC_TRACE=all`,
+`GRPC_VERBOSITY=DEBUG`), which logs status details and no payload.
+
+### The client's own logging
+
+`GOOGLE_SDK_NODE_LOGGING=secret-manager` (or `all`, or `*`) makes `@google-cloud/secret-manager`
+log every response at INFO, and an `AccessSecretVersionResponse` is written with its payload bytes
+as a decimal list (`"data":{"type":"Buffer","data":[76,69,...]}`), which is the secret. The line is
+written inside the client before this package sees the response, on both transports, so this package
+cannot stop it: leave the variable unset, or exclude `secret-manager` from it, wherever a secret is
+read. `src/__tests__/sdk-logging.test.ts` pins the behaviour. With `GRPC_TRACE=all` and
+`GRPC_VERBOSITY=DEBUG`, or `NODE_DEBUG=http,https,net,tls,http2`, no payload was logged (measured on
+`@google-cloud/secret-manager` 7.2.0 and google-gax 6.16.0).
+
 ## Measured behaviour
 
 | Question | Answer | Verified on |
@@ -113,7 +136,6 @@ message.
   copy this package cannot clear, the same limitation AWS `SecretBinary` and OCI bundles have.
 - **The SDK's own response copy.** The gax response holds the bytes before this package sees them.
   What this package promises is that the object does not travel any further.
-- **A gax error's own text.** It propagates unchanged; its `code` is what callers switch on.
 - **Memory dumps and heap persistence before GC**, which is the library-wide limitation.
 
 ## License

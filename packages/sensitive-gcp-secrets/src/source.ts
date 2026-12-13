@@ -8,6 +8,7 @@ import type {
   SecretSourceOptions,
 } from '@platform-sec/sensitive-string-secrets';
 
+import { scrubbedClientError } from './errors.js';
 import {
   gcpLabel,
   gcpResolvedRef,
@@ -134,7 +135,10 @@ export class GcpSecretSource extends BaseSecretSource {
         return null;
       }
 
-      throw error;
+      // Not the client's error: over the REST transport it quotes the response
+      // body and keeps it on a symbol, and over gRPC it carries whatever the
+      // server wrote. See `GcpSecretError` for what is kept.
+      throw scrubbedClientError(error, gcpLabel(ref.path), ref.version);
     }
 
     const resolved = gcpResolvedRef(response, ref);
