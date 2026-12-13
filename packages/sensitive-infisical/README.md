@@ -89,8 +89,9 @@ revealed per request under this package's own reveal context, which is a child o
 ambient, so an application's `auditReveal` still sees it.
 
 With this package's own transport the reveal states where the token goes: `tags.sink: 'http'` and
-the endpoint's host, as the HTTP integrations write them. A token built with core's `destinations`
-therefore reaches the host it names and is refused toward any other before a request is built:
+the host of the URL it sends to, as the HTTP integrations write them. A token built with core's
+`destinations` is therefore checked against that host, and refused toward any other before a
+request is built:
 
 ```ts
 const token = new SensitiveString(raw, 'credential', 'token', {
@@ -101,6 +102,14 @@ const token = new SensitiveString(raw, 'credential', 'token', {
 A `transport` of your own states no destination, because where it sends the request is its own
 business, so a host-bound token refuses it. Tag the context yourself if you bind the token and bring
 a transport.
+
+An endpoint whose own host is not the host of the URL the request would go to, such as `https://`
+alone or a host with no scheme, is refused with a `TypeError` at construction, before the token is
+revealed. The check is made once, toward that host, and three things can carry the request past
+it. A `fetch` of your own is trusted to send to the URL it is handed. A proxy installed through
+Node's global dispatcher or `NODE_USE_ENV_PROXY` is not seen, so the token is revealed into it as
+though the request were direct, and for an `http://` endpoint the proxy reads it. Node's `fetch` follows a redirect and drops `Authorization`, the header the token travels in, at
+an origin boundary, so a cross-origin redirect does not carry the token.
 
 ## Measured behaviour
 

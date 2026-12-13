@@ -116,7 +116,63 @@ describe('the token reveal through the default transport', () => {
   });
 });
 
+describe('the host stated is the one the request goes to', () => {
+  it('with a port in the endpoint', async () => {
+    const fetch = recordingFetch();
+    const { tags } = await audited(() =>
+      load(
+        new DopplerSecretSource({
+          token: token(),
+          cache: { ttl: 0 },
+          project: 'app',
+          endpoint: 'https://doppler.example:8443/',
+          fetch,
+        })
+      )
+    );
+    const sent = fetch.mock.calls[0]?.[0];
+
+    expect(sent).toBeInstanceOf(URL);
+    const sentTo = (sent as URL).host;
+
+    expect(sentTo).toBe('doppler.example:8443');
+    expect(tags.map((each) => each['host'])).toEqual([sentTo]);
+  });
+
+  it.each(['https://', 'http:///', 'doppler.example:8443', ' https://doppler.example '])(
+    'refuses %j at construction, before the token is revealed',
+    async (endpoint) => {
+      const { error, tags } = await audited(() =>
+        Promise.resolve(new DopplerSecretSource({ token: token(), project: 'app', endpoint }))
+      );
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect(String(error)).toContain('endpoint');
+      expect(tags).toEqual([]);
+    }
+  );
+});
+
 describe("the token reveal through a caller's transport", () => {
+  it('states no destination even when an endpoint is given beside it', async () => {
+    const request = vi.fn(() => Promise.reject(new Error('not reached')));
+    const transport = { request } as unknown as DopplerTransport;
+    const { error } = await audited(() =>
+      load(
+        new DopplerSecretSource({
+          token: token(['doppler.example']),
+          cache: { ttl: 0 },
+          project: 'app',
+          endpoint: 'https://doppler.example',
+          transport,
+        })
+      )
+    );
+
+    expect(error).toBeInstanceOf(DestinationRestrictedError);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('states no destination, so a host-bound token refuses it', async () => {
     const request = vi.fn(() => Promise.reject(new Error('not reached')));
     const transport = { request } as unknown as DopplerTransport;

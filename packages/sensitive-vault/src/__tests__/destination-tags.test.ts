@@ -86,6 +86,33 @@ describe('the token reveal through the default transport', () => {
     );
   });
 
+  it('states the host the request is sent to', async () => {
+    const fetch = recordingFetch();
+    const { tags } = await audited(() => load(source(token(), fetch)));
+    const sent = fetch.mock.calls[0]?.[0];
+
+    expect(sent).toBeInstanceOf(URL);
+    const sentTo = (sent as URL).host;
+
+    expect(tags.map((each) => each['host'])).toEqual([sentTo]);
+  });
+
+  it('states it on the unwrap and the token renewal too', async () => {
+    const fetch = recordingFetch();
+    const bound = source(token(['vault.example:8200']), fetch);
+    const wrapping = new SensitiveString(`${CANARY}_wrapping`, 'credential', 'wrapping', {
+      destinations: { hosts: ['vault.example:8200'] },
+    });
+    const unwrapped = await audited(() => bound.unwrap(wrapping, { fallback: 'credential' }));
+    const renewed = await audited(() => bound.renewToken());
+
+    for (const { error, tags } of [unwrapped, renewed]) {
+      expect(error).not.toBeInstanceOf(DestinationRestrictedError);
+      expect(tags).toEqual([{ sink: 'http', host: 'vault.example:8200' }]);
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('reaches the host a bound token names', async () => {
     const fetch = recordingFetch();
     const { error } = await audited(() => load(source(token(['vault.example:8200']), fetch)));
@@ -104,7 +131,41 @@ describe('the token reveal through the default transport', () => {
   });
 });
 
+describe('an endpoint with no host to send the token to', () => {
+  it.each(['https://', 'http:///', 'vault.example:8200', ' https://vault.example '])(
+    'refuses %j at construction, before the token is revealed',
+    async (endpoint) => {
+      const { error, tags } = await audited(() =>
+        Promise.resolve(new VaultSecretSource({ token: token(), endpoint }))
+      );
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect(String(error)).toContain('endpoint');
+      expect(tags).toEqual([]);
+    }
+  );
+});
+
 describe("the token reveal through a caller's transport", () => {
+  it('states no destination even when an endpoint is given beside it', async () => {
+    const request = vi.fn(() => Promise.reject(new Error('not reached')));
+    const transport = { request } as unknown as VaultTransport;
+    const { error } = await audited(() =>
+      load(
+        new VaultSecretSource({
+          token: token(['vault.example:8200']),
+          cache: { ttl: 0 },
+          mounts: [{ path: 'kv', kv: 2 }],
+          endpoint: 'https://vault.example:8200',
+          transport,
+        })
+      )
+    );
+
+    expect(error).toBeInstanceOf(DestinationRestrictedError);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('states no destination, so a host-bound token refuses it', async () => {
     const request = vi.fn(() => Promise.reject(new Error('not reached')));
     const transport = { request } as unknown as VaultTransport;

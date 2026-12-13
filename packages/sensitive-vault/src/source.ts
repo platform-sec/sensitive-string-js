@@ -63,19 +63,37 @@ function tokenContext(tags: Readonly<Record<string, string>> | undefined): Revea
 
 /**
  * The destination a token reveal states, when this package's own transport
- * sends it: `tags.sink: 'http'` and the endpoint's host, as the HTTP
- * integrations write them, so a token built with `destinations` reaches the
- * host it names and no other. A caller's own transport states none, because
+ * sends it: `tags.sink: 'http'` and the host of the URL that transport builds,
+ * as the HTTP integrations write them, so a token built with `destinations`
+ * is checked against the host the request is sent to. The endpoint's host
+ * must be the one the transport's URL has once the path is joined on, so an
+ * endpoint such as `https://`, which parses with no host and sends the request
+ * to a host named by the path, is refused, as is one that does not parse.
+ * Both are refused here, at construction, rather than at the first request,
+ * after the token was revealed. A caller's own transport states none, because
  * where it sends the request is its own, and a host-bound token refuses it.
- * An endpoint that does not parse states the sink alone; the request fails on
- * the same URL.
  */
 function endpointTags(endpoint: string): Readonly<Record<string, string>> {
+  let host = '';
+
   try {
-    return { sink: 'http', host: new URL(endpoint).host };
+    const sent = new URL(`${endpoint.replace(/\/+$/, '')}/v1/`).host;
+
+    if (new URL(endpoint).host === sent) {
+      host = sent;
+    }
   } catch {
-    return { sink: 'http' };
+    // Left empty, and refused below.
   }
+
+  if (host === '') {
+    throw new TypeError(
+      'VaultSecretSource: the endpoint does not parse as a URL with a host, so there is ' +
+        'nowhere to send the token.'
+    );
+  }
+
+  return Object.freeze({ sink: 'http', host });
 }
 
 export interface VaultSecretSourceOptions extends SecretSourceOptions {
