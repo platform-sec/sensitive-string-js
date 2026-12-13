@@ -1496,6 +1496,32 @@ describe('a sealed value across the handoff', () => {
     }
   });
 
+  it('keeps the payload on that refusal when asked to', () => {
+    const Plain = createSensitive();
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const received = crossed(toWorkerPayload({ sealed }, { context: { name: 'send' } }));
+
+    expect(() => workerFor(Plain).fromWorkerPayload(received, { keepPayload: true })).toThrow(
+      UnshareableConstraintError
+    );
+    expect(received.consumed).not.toBe(true);
+  });
+
+  it('refuses a payload marked 2 whose sealed list was taken out, rebuilding nothing', () => {
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const received = crossed(toWorkerPayload({ sealed }, { context: { name: 'send' } }));
+    delete (received as unknown as Record<string, unknown>)['sealed'];
+
+    expect(() => fromWorkerPayload(received)).toThrow(/sealed lists none/);
+  });
+
+  it('refuses a well-formed payload of a format it does not know, naming the marker', () => {
+    const received = crossed(toWorkerPayload({ a: token() }, { context: { name: 'send' } }));
+    (received as unknown as Record<string, unknown>)['__sensitiveWorkerPayload'] = 3;
+
+    expect(() => fromWorkerPayload(received)).toThrow(/__sensitiveWorkerPayload marker/);
+  });
+
   it('is rebuilt sealed by a class given the sealing storage', () => {
     const Sealing = createSensitive({ storage: sealedStorage });
     const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });

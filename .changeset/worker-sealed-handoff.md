@@ -15,4 +15,6 @@ the payload's keys is refused as malformed. **Breaking across versions:** a payl
 sealed value is marked `__sensitiveWorkerPayload: 2`, which a receiver of 0.6 refuses as malformed
 rather than ignoring the field and rebuilding the value as a string, so a `fork` whose child runs
 an older install fails closed; a payload with nothing sealed is still marked 1 and crosses as
-before. This version reads both.
+before. 0.6 reports it as a payload carrying no marker, and does not consume a payload it refuses,
+so the plaintext stays in `workerData` or the message while that object lives: drop it. This
+version reads both, and refuses a payload marked 2 whose `sealed` list was taken out.

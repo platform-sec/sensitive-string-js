@@ -1171,6 +1171,15 @@ function receive<T extends SensitiveValues<T>>(
   const carried = requireContext(ownedField(container, 'context'));
   const sealed = requireSealedKeys(ownedField(container, 'sealed'), values);
 
+  // Format 2 exists to say a value is sealed. One that lists none had the list
+  // taken out on the way, and rebuilding it would unseal what the sender sealed.
+  if (container[PAYLOAD_MARKER] === 2 && sealed.size === 0) {
+    throw new MalformedWorkerPayloadError(
+      `${PAYLOAD_MARKER} is 2, which a payload is marked only when sealed lists a value, and ` +
+        'sealed lists none'
+    );
+  }
+
   // Refused before anything is rebuilt, and the payload consumed as for an
   // expired value: the sender decided the value is not to live as a string,
   // so a payload this side cannot honour that for stops holding one.
