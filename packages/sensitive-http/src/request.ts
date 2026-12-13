@@ -251,10 +251,7 @@ export function prepareRequest(
   // Step 2, before step 1's reveal and before anything else touches a value.
   assertTransport(url, carriesCredential(request), options.allowInsecureTransport === true);
 
-  const redirects = resolveRedirectPolicy(
-    options.allowedHosts,
-    hasUnstrippedCredential(request, options.client)
-  );
+  const unstrippedCredential = hasUnstrippedCredential(request, options.client);
 
   // Step 3. `redactCopy` holds no revealed value and replaces a `serialize()`
   // result with the marker of the class it names, so a wire-format payload the
@@ -332,6 +329,15 @@ export function prepareRequest(
   assertNoMarker(url.search, 'query string', scanOptions);
 
   const plan = builder.build();
+  const bodyCarriesCredential = plan.bodyPaths.length > 0 || formCarriesCredential;
+
+  // Resolved once the body is known: a wrapped value in it decides how the
+  // hops are followed, as a credential header does.
+  const redirects = resolveRedirectPolicy(
+    options.allowedHosts,
+    unstrippedCredential,
+    bodyCarriesCredential
+  );
 
   return {
     method,
@@ -341,7 +347,7 @@ export function prepareRequest(
     bodyText,
     formText,
     plan,
-    bodyCarriesCredential: plan.bodyPaths.length > 0 || formCarriesCredential,
+    bodyCarriesCredential,
     context,
     redirects,
     descriptor,

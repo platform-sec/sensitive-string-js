@@ -110,17 +110,35 @@ export function assertTransport(
  */
 export function resolveRedirectPolicy(
   configured: RedirectPolicy | undefined,
-  hasUnstrippedCredential: boolean
+  hasUnstrippedCredential: boolean,
+  bodyCarriesCredential = false
 ): ResolvedRedirectPolicy {
   if (configured !== undefined) {
     return configured;
+  }
+
+  if (hasUnstrippedCredential) {
+    return false;
+  }
+
+  // Every credential header is one this client strips, but the body carries a
+  // wrapped value. A client re-sends the body on a cross-origin 307 or 308, and
+  // a body is not something it strips, so the second origin received the value
+  // with no gate check: measured through fetch, axios and ky. The wrapper
+  // follows the hops itself instead, and refuses that hop (`assertBodyMayFollow`)
+  // unless the caller names the host. This is `'strip'` in mechanism only: the
+  // headers it drops at the origin boundary are the ones the client would have
+  // dropped there anyway, so no credential is removed that was not removed
+  // before, and a 301, 302 or 303, which drops the body, still follows.
+  if (bodyCarriesCredential) {
+    return 'strip';
   }
 
   // No configuration and every credential is in a header this client strips:
   // leave the client's own redirect handling alone. Re-implementing stripping
   // would be worse than trusting five independent implementations that agree,
   // and a client outside those five never reaches here with `false`.
-  return hasUnstrippedCredential ? false : 'client';
+  return 'client';
 }
 
 /**

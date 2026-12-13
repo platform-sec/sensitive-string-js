@@ -100,7 +100,11 @@ re-applying the query to it once carried a wrapped query credential to a second 
 mode had just removed it from the headers of. And a cross-origin 307 or 308 that would re-send a
 body carrying a wrapped value is refused with `RedirectWouldResendCredentialError` rather than
 followed, because a body with one field removed is a different request; a host that is trusted with
-the body can be named in `allowedHosts` instead.
+the body can be named in `allowedHosts` instead. That refusal holds with no policy configured too.
+A request whose only credential headers are ones the client strips would otherwise be left to the
+client, and all five clients re-send the body on a 307 or 308. So a wrapped value in the body makes
+the wrapper follow the hops itself. The headers it drops at the origin boundary are the ones the
+client would have dropped, and a 301, 302 or 303, which drops the body, still follows.
 
 The exemption those three names earn is recorded per client rather than once for every client,
 because agreeing with the specification is not a property of the header. It is a property of the

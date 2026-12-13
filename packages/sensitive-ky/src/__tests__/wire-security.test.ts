@@ -297,6 +297,19 @@ describe('allowedHosts: strip', () => {
     expect(second.transcript).not.toContain(CANARY);
   });
 
+  it('refuses a cross-origin 307 re-sending a wrapped body with no policy configured', async () => {
+    // No credential header, so ky's own redirect handling used to apply, and
+    // fetch underneath keeps the body across a 307.
+    server.reply({ status: 307, headers: { location: `${second.origin}/landing` } });
+
+    const error = await api({})
+      .post('/redirect', { secret: token() })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(RedirectWouldResendCredentialError);
+    expect(second.requests).toHaveLength(0);
+  });
+
   it('refuses a cross-origin 307 that would re-send a body carrying a credential', async () => {
     server.reply({ status: 307, headers: { location: `${second.origin}/landing` } });
 

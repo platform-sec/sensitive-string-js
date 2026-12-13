@@ -5,7 +5,11 @@ import {
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
-import { apiKey, bearer } from '@platform-sec/sensitive-string-http';
+import {
+  apiKey,
+  bearer,
+  RedirectWouldResendCredentialError,
+} from '@platform-sec/sensitive-string-http';
 
 import { createSensitiveGot } from '../client.js';
 import { CANARY, instance, startRecordingServer } from './fixtures.js';
@@ -86,19 +90,35 @@ describe('a redirect hop reveals again under its own host', () => {
     expect(reveals.map((tags) => tags['host'])).toEqual([origin.host]);
   });
 
-  it('refuses a 307 that would re-send a bound body to another host, with no policy configured', async () => {
-    // No custom header, so the policy is got's own redirect handling, which
-    // keeps the body across a 307. Before the per-hop reveal the body reached
-    // the second host without any check of where it was going.
+  it('refuses a 307 that would re-send a wrapped body to another host, with no policy configured', async () => {
+    // No custom header, so before the body counted toward the policy this was
+    // got's own redirect handling, which keeps the body across a 307 and sent
+    // it to the second host without any check of where it was going.
     origin.reply({ status: 307, headers: { location: `${second.origin}/landing` } });
 
     const api = createSensitiveGot(instance(origin), { allowInsecureTransport: true });
+
+    const { error, reveals } = await audited(() =>
+      api.post('/redirect', { secret: boundTo(origin.host) })
+    );
+
+    expect(error).toBeInstanceOf(RedirectWouldResendCredentialError);
+    expect(second.requests).toHaveLength(0);
+    expect(reveals.map((tags) => tags['host'])).toEqual([origin.host]);
+  });
+
+  it('reveals a body again under a host the caller named, and refuses a value bound elsewhere', async () => {
+    origin.reply({ status: 307, headers: { location: `${second.origin}/landing` } });
+
+    const api = createSensitiveGot(instance(origin), {
+      allowInsecureTransport: true,
+      allowedHosts: [second.host],
+    });
 
     const { error } = await audited(() => api.post('/redirect', { secret: boundTo(origin.host) }));
 
     expect(error).toBeInstanceOf(DestinationRestrictedError);
     expect(second.requests).toHaveLength(0);
-    expect(second.transcript).not.toContain(CANARY);
   });
 
   it('follows a hop the binding allows, and audits it under the hop and its host', async () => {

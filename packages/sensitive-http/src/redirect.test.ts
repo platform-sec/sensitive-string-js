@@ -60,6 +60,9 @@ describe('resolveRedirectPolicy', () => {
 
   it('refuses redirects by default once a credential sits outside that set', () => {
     expect(resolveRedirectPolicy(undefined, true)).toBe(false);
+    expect(resolveRedirectPolicy(undefined, true, true)).toBe(false);
+    expect(resolveRedirectPolicy(undefined, false, true)).toBe('strip');
+    expect(resolveRedirectPolicy(['a.example.com'], false, true)).toEqual(['a.example.com']);
   });
 
   it('lets an explicit list win either way', () => {

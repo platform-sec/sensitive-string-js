@@ -289,6 +289,33 @@ describe('allowedHosts: strip', () => {
     expect(second.transcript).not.toContain(CANARY);
   });
 
+  it('refuses a cross-origin 307 re-sending a wrapped body with no policy configured', async () => {
+    // No credential header, so fetch's own redirect handling used to apply, and
+    // fetch keeps the body across a 307: the second origin received it.
+    server.reply({ status: 307, headers: { location: `${second.origin}/landing` } });
+
+    const error = await sensitiveFetch(`${server.origin}/redirect`, {
+      method: 'POST',
+      sensitiveJson: { secret: token() },
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(RedirectWouldResendCredentialError);
+    expect(second.requests).toHaveLength(0);
+  });
+
+  it('follows a cross-origin 302 from a POST with a wrapped body and no policy', async () => {
+    server.reply({ status: 302, headers: { location: `${second.origin}/landing` } });
+
+    await sensitiveFetch(`${server.origin}/redirect`, {
+      method: 'POST',
+      sensitiveJson: { secret: token() },
+    });
+
+    expect(second.requests).toHaveLength(1);
+    expect(second.requests[0]?.method).toBe('GET');
+    expect(second.transcript.includes(CANARY)).toBe(false);
+  });
+
   it('refuses a cross-origin 307 that would re-send a body carrying a credential', async () => {
     server.reply({ status: 307, headers: { location: `${second.origin}/landing` } });
 
