@@ -3151,7 +3151,8 @@ would be wrong about, all measured:
   handler. The library's own errors put a label and a deadline in the message and never a value; the
   exposure is in application errors, and it is the same exposure those errors have in-process.
 - **A handoff leaves the parent's revocation reach entirely**, by every mechanism it has. Measured
-  against a real worker: an instance `revoke()` in the parent does not reach the copy, because
+  against a real worker for instance `revoke()` and `revokeByLabel()`, and following from the same
+  causes for the other two: an instance `revoke()` in the parent does not reach the copy, because
   consumption and revocation are both per copy; `revokeByLabel()` and `revokeByPattern()` in the
   parent do not reach it either, because those lists are module state and module state is per
   isolate, the same reason a registered class does not exist in the worker; and a

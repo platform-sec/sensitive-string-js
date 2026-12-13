@@ -294,7 +294,8 @@ do not run it here.
   hook in `.githooks` runs it. For a failure only CI shows, rerun the suite locally with `CI=true`
   before suspecting runners or caches: typescript-eslint switches to single-run programs under it.
   Push CI pins Node through `.nvmrc` and `NODE_24`, while the nightly run floats, so a Node release
-  breaks the nightly first (22.16.0 rewrote `util.parseEnv` that way).
+  breaks the nightly first. Push CI floated before the pin, which is how 22.16.0's rewrite of
+  `util.parseEnv` turned it red with no commit.
 - The `http-client-compat` job installs `axios@latest`, `got@latest`, `ky@latest` and
   `undici@latest` over the lockfile and reruns the six HTTP client suites. It is informational, like
   the two live tiers, and it writes the resolved versions into the run summary so the measurement
