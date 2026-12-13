@@ -9,23 +9,13 @@
  * ```ts
  * // app.module.ts
  * @Module({
+ *   imports: [
+ *     // Validates every DTO, then wraps its @Sensitive fields. Takes the
+ *     // place of the application's own ValidationPipe, whose options go under
+ *     // `validation`; app.init() fails if another one is still registered.
+ *     SensitiveModule.forRoot({ validation: { whitelist: true } }),
+ *   ],
  *   providers: [
- *     // Validate plain strings first, then wrap. Both through APP_PIPE, so
- *     // the order is the registration order.
- *     {
- *       provide: APP_PIPE,
- *       useFactory: () =>
- *         new ValidationPipe({
- *           transform: true,
- *           whitelist: true,
- *           // class-validator attaches the raw value and the whole object to
- *           // every ValidationError by default. Turn that off so exception
- *           // factories and filters cannot echo a secret.
- *           validationError: { target: false, value: false },
- *         }),
- *     },
- *     { provide: APP_PIPE, useClass: SensitiveTransformPipe },
- *
  *     { provide: SENSITIVE_CONTEXT_FACTORY, useValue: contextFactory },
  *     { provide: APP_INTERCEPTOR, useClass: SensitiveContextInterceptor },
  *     { provide: APP_INTERCEPTOR, useClass: SensitiveResponseInterceptor },
@@ -68,8 +58,17 @@ export { SensitiveHeader } from './decorators/sensitive-header.decorator.js';
 export { SensitiveParam } from './decorators/sensitive-param.decorator.js';
 export { SensitiveQuery } from './decorators/sensitive-query.decorator.js';
 
-// Pipe
+// Module
+export { SensitiveModule } from './sensitive.module.js';
+export type { SensitiveModuleOptions } from './sensitive.module.js';
+
+// Pipes
+export { SensitiveValidationPipe } from './pipes/sensitive-validation.pipe.js';
+export type { SensitiveValidationPipeOptions } from './pipes/sensitive-validation.pipe.js';
 export { SensitiveTransformPipe } from './pipes/sensitive-transform.pipe.js';
+
+// Errors
+export { SensitivePipeSetupError } from './errors.js';
 
 // Interceptors
 export { SensitiveContextInterceptor } from './interceptors/sensitive-context.interceptor.js';

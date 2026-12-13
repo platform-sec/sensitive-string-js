@@ -24,13 +24,13 @@ package resolve different copies of core.
 
 ```typescript
 // app.module.ts
-import { Module, ValidationPipe } from '@nestjs/common';
-import { APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import {
   SENSITIVE_CONTEXT_FACTORY,
   SensitiveContextInterceptor,
+  SensitiveModule,
   SensitiveResponseInterceptor,
-  SensitiveTransformPipe,
   type RevealContextFactory,
 } from '@platform-sec/sensitive-string-nestjs';
 
@@ -44,25 +44,26 @@ const contextFactory: RevealContextFactory = (ctx) => {
 };
 
 @Module({
+  imports: [
+    // Validates every DTO, then wraps its @Sensitive fields. Takes the place
+    // of your own ValidationPipe: its options go under `validation`.
+    SensitiveModule.forRoot({ validation: { whitelist: true } }),
+  ],
   providers: [
-    // Validate plain strings first, then wrap.
-    {
-      provide: APP_PIPE,
-      useFactory: () =>
-        new ValidationPipe({
-          transform: true,
-          whitelist: true,
-          validationError: { target: false, value: false },
-        }),
-    },
-    { provide: APP_PIPE, useClass: SensitiveTransformPipe },
-
     { provide: SENSITIVE_CONTEXT_FACTORY, useValue: contextFactory },
     { provide: APP_INTERCEPTOR, useClass: SensitiveContextInterceptor },
     { provide: APP_INTERCEPTOR, useClass: SensitiveResponseInterceptor },
   ],
 })
 export class AppModule {}
+```
+
+```typescript
+// main.ts
+const app = await NestFactory.create(AppModule);
+// No app.useGlobalPipes(new ValidationPipe()) here: the module validates, and
+// app.init() fails if another ValidationPipe is registered beside it.
+await app.listen(3000);
 ```
 
 ```typescript
@@ -97,10 +98,119 @@ export class AuthController {
 }
 ```
 
+## What `SensitiveModule.forRoot()` Does
+
+`forRoot()` registers `SensitiveValidationPipe` as the `APP_PIPE`. The pipe is a `ValidationPipe`
+that takes the same options and does three more things in the same `transform()` call.
+
+It wraps after validating. class-validator sees plain strings, and the handler receives
+`SensitiveString` instances, exactly as `SensitiveTransformPipe` would wrap them (see
+[What Gets Wrapped](#what-gets-wrapped)). With one pipe doing both, there is no order between two
+pipes to get wrong.
+
+It keeps the value out of validation errors:
+
+- `validationError` is `{ target: false, value: false }`. An option that turns either back on is
+  refused with a `TypeError` when the pipe is constructed, which for `forRoot()` is the line that
+  calls it
+- Before any exception factory sees the errors, yours or the default one, it removes `value` and
+  `target` from every error, nested ones included, and replaces every occurrence of a `@Sensitive`
+  field's value in every constraint message with `[REDACTED:<class>]`. That covers `$value` in a
+  message, which class-validator fills whatever `validationError` says, and a message function on
+  another field that renders the whole object. A message that holds no sensitive value is left as
+  it is, so `$value` on a field that is not `@Sensitive` still shows that field's value
+
+The replacement works on the finished message, so it cannot tell a value from the same characters
+in the message's own text. A one-character password `a` turns
+`password must be longer than or equal to 8 characters` into a garbled line with markers where
+each `a` was. It never leaves a value in place.
+
+It sets `transform: true`, and refuses an explicit `transform: false`. The wrap finds a nested DTO by
+the class class-transformer builds, so without `transform` a nested secret would reach the handler
+as a plain string. Refusing is preferred to overriding the option quietly: an application that set
+`transform: false` had a reason, and should hear that the two do not combine. If your
+`ValidationPipe` ran without `transform`, the module changes two things beyond wrapping: handlers
+receive DTO class instances instead of plain objects, and a `@Param()` or `@Query()` typed `number`
+or `boolean` is converted from its string, as `ValidationPipe` does under `transform`.
+
+### What it refuses at startup
+
+When the application initializes (`app.init()`, which `app.listen()` calls), the module looks for
+any other pipe that would run in the wrong order around its own, and throws
+`SensitivePipeSetupError` naming each one:
+
+- A `ValidationPipe` (or a subclass, `SensitiveValidationPipe` included) passed to
+  `app.useGlobalPipes()` or registered under another `APP_PIPE`. In NestJS 12 every `APP_PIPE`
+  runs before every `useGlobalPipes()` pipe, so the one in `main.ts` would validate values the
+  module had already wrapped, which is a 500 on every request with a top-level secret. One that
+  ran first would hand its errors to an exception factory before anything scrubbed them
+- A `ValidationPipe` in `@UsePipes()` on a controller or handler, or passed to a parameter
+  decorator such as `@Body(new ValidationPipe())`. Route pipes run after global ones
+- A `SensitiveTransformPipe` registered globally. Before the module's pipe it wraps first; after
+  it, it has nothing left to do. A `SensitiveTransformPipe` on a route runs after the module's pipe,
+  finds everything wrapped, and is allowed
+
+The fix is the same in each case: remove the pipe, and move a removed `ValidationPipe`'s options into
+`SensitiveModule.forRoot({ validation: {...} })`. A route that needs different validation options
+than the rest of the application cannot have them through a second `ValidationPipe`.
+
+The check reads what NestJS's public API exposes, and some setups are out of its reach:
+
+- An `APP_PIPE` with `scope: Scope.REQUEST` registered through `useFactory` or `useExisting`,
+  whose class is not known until a request builds it. One registered with `useClass` is checked
+- `app.useGlobalPipes()` called after `app.init()`. NestJS has already built the routes by then and
+  the pipe applies to none of them, so there is nothing to refuse
+- Pipes configured on a microservice or a WebSocket gateway of their own
+
+### What it refuses per request
+
+A value that reaches `SensitiveValidationPipe` already holding a `SensitiveString` means a pipe that
+wraps ran before it. class-validator cannot check a wrapped value and class-transformer cannot
+rebuild one, so the pipe throws `SensitivePipeSetupError` naming the fix instead of letting
+class-transformer fail with a message about the `SensitiveString` constructor. The request is a 500.
+This is the check that covers `SensitiveValidationPipe` registered by hand, without `forRoot()`,
+where nothing runs at startup.
+
+A parameter whose whole value is already a `SensitiveString`, which is what `@SensitiveHeader()`,
+`@SensitiveQuery()` and `@SensitiveParam()` produce, is passed through without validation even under
+`validateCustomDecorators`.
+
+### Rule 3 still applies
+
+`@Sensitive` registers no class-validator metadata, so under `whitelist: true` a field carrying only
+`@Sensitive` is stripped before anything sees it. Give every sensitive field a validator; see
+[rule 3](#3-give-every-sensitive-field-a-class-validator-decorator) below.
+
+## Manual Setup With `SensitiveTransformPipe`
+
+An application that keeps its own `ValidationPipe` can register `SensitiveTransformPipe` after it
+instead of using the module. Nothing checks this setup at startup, so the three rules below are on
+the application:
+
+```typescript
+@Module({
+  providers: [
+    // Validate plain strings first, then wrap. Both under APP_PIPE, so the
+    // order is the registration order.
+    {
+      provide: APP_PIPE,
+      useFactory: () =>
+        new ValidationPipe({
+          transform: true,
+          whitelist: true,
+          validationError: { target: false, value: false },
+        }),
+    },
+    { provide: APP_PIPE, useClass: SensitiveTransformPipe },
+  ],
+})
+export class AppModule {}
+```
+
 ## Three Rules That Are Not Optional
 
-Each of these is a way to get a working-looking application that leaks or breaks, so they come first
-rather than in a footnotes section.
+Each of these is a way to get a working-looking application that leaks or breaks.
+`SensitiveModule.forRoot()` enforces the first two. The third applies to every setup.
 
 ### 1. ValidationPipe runs before SensitiveTransformPipe
 
@@ -132,7 +242,8 @@ client:
 new ValidationPipe({ validationError: { target: false, value: false } })
 ```
 
-Nothing in this package can override that default from the outside, so it is part of the setup.
+`SensitiveTransformPipe` runs after `ValidationPipe` has built and thrown the errors, so it cannot
+change them, and the setting is part of the manual setup.
 NestJS 12's `ValidationPipe` defaults `target` to `false`, but `value` stays on, and a default is
 not something to rely on across NestJS majors. The default exception factory sends only the constraint messages, so the
 leak needs a factory or filter that sends the `ValidationError` objects themselves, such as
@@ -140,6 +251,7 @@ leak needs a factory or filter that sends the `ValidationError` objects themselv
 
 Avoid `$value` in a custom constraint message. class-validator fills it from the value whatever
 `validationError` says, and the default factory sends it, so it leaks under the settings above.
+`SensitiveModule.forRoot()` replaces it; the manual setup cannot.
 
 ### 3. Give every sensitive field a class-validator decorator
 
@@ -322,7 +434,6 @@ call; here it is metadata the interceptor reads.
 - Reveal context in middleware, guards, and exception filters
 - WebSocket gateways and microservice transports (`@MessagePattern`, `@EventPattern`)
 - A `SensitiveZodPipe` for `sensitive-zod` users
-- A `SensitiveModule.forRoot()` that encodes the ordering rules
 
 ## License
 

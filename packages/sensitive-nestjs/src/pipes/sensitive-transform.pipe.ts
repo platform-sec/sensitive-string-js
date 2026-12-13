@@ -14,6 +14,10 @@ import { getSensitiveFields, type SensitiveFieldMap } from '../decorators/sensit
 /**
  * Wrap the `@Sensitive` properties of a DTO in `SensitiveString` instances.
  *
+ * For an application that keeps its own `ValidationPipe`.
+ * `SensitiveModule.forRoot()` validates and wraps in one pipe instead, and
+ * checks the rest of the pipe setup at startup.
+ *
  * Register it after `ValidationPipe`, through the same mechanism, so the order
  * is deterministic:
  *
@@ -40,18 +44,29 @@ import { getSensitiveFields, type SensitiveFieldMap } from '../decorators/sensit
 @Injectable()
 export class SensitiveTransformPipe implements PipeTransform {
   transform(value: unknown, metadata: ArgumentMetadata): unknown {
-    if (!isCandidate(metadata.metatype)) {
-      return value;
-    }
+    return wrapParameter(value, metadata.metatype);
+  }
+}
 
-    // The declared class is passed in as the fallback for the root, because
-    // the root is not always an instance of it: with `transform: false`, or
-    // with no `ValidationPipe` at all, the parameter is the parsed body, a
-    // plain object whose constructor carries no metadata.
-    wrapTree(value, new WeakSet(), getSensitiveFields(metadata.metatype));
-
+/**
+ * Wrap the `@Sensitive` properties of one parameter in place and return it.
+ * The whole of `SensitiveTransformPipe`, shared with `SensitiveValidationPipe`,
+ * which calls it after validating. Not exported from the package root.
+ *
+ * @internal
+ */
+export function wrapParameter(value: unknown, metatype: unknown): unknown {
+  if (!isCandidate(metatype)) {
     return value;
   }
+
+  // The declared class is passed in as the fallback for the root, because
+  // the root is not always an instance of it: with `transform: false`, or
+  // with no `ValidationPipe` at all, the parameter is the parsed body, a
+  // plain object whose constructor carries no metadata.
+  wrapTree(value, new WeakSet(), getSensitiveFields(metatype));
+
+  return value;
 }
 
 const BUILT_IN_METATYPES: readonly unknown[] = [String, Boolean, Number, Array, Object];

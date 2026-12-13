@@ -3,6 +3,7 @@ import type { ArgumentMetadata } from '@nestjs/common';
 import { NotSensitiveStringError, Sensitive } from '@platform-sec/sensitive-string-core';
 import { describe, expect, test } from 'vitest';
 import { SensitiveTransformPipe } from '../pipes/sensitive-transform.pipe.js';
+import { SensitiveValidationPipe } from '../pipes/sensitive-validation.pipe.js';
 import { LoginDto } from './fixtures.js';
 
 const CANARY = 'LEAKED_SECRET_other_class_5r4e3w';
@@ -27,6 +28,19 @@ describe('a sensitive value of another class', () => {
     });
 
     expect(() => new SensitiveTransformPipe().transform(dto, meta(LoginDto))).toThrow(
+      NotSensitiveStringError
+    );
+  });
+
+  test('is refused by name by SensitiveValidationPipe before it validates', async () => {
+    const body = {
+      email: 'user@example.com',
+      password: 'a-long-password',
+      clientId: 'web',
+      extra: { nested: other() },
+    };
+
+    await expect(new SensitiveValidationPipe().transform(body, meta(LoginDto))).rejects.toThrow(
       NotSensitiveStringError
     );
   });

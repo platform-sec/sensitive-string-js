@@ -8,17 +8,20 @@
  * `tags` and asserts a value bound to a principal is still refused.
  */
 import 'reflect-metadata';
-import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { BadRequestException, type CallHandler, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import {
   DestinationRestrictedError,
   SensitiveString,
   type RevealContext,
 } from '@platform-sec/sensitive-string-core';
+import { IsString, MinLength } from 'class-validator';
 import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, test } from 'vitest';
 import { REVEAL_CONTEXT_KEY } from '../constants.js';
+import { Sensitive } from '../decorators/sensitive.decorator.js';
 import { SensitiveContextInterceptor } from '../interceptors/sensitive-context.interceptor.js';
+import { SensitiveValidationPipe } from '../pipes/sensitive-validation.pipe.js';
 
 const CANARY = 'LEAKED_SECRET_nest_pollution_6t5r4e';
 
@@ -98,5 +101,59 @@ describe('SensitiveContextInterceptor', () => {
         await revealUnder({ name: 'base' }, { name: 'declared', tags: { tenant: 't1' } })
       ).toBe('refused');
     });
+  });
+});
+
+class PasswordDto {
+  @Sensitive('credential', 'password')
+  @IsString()
+  @MinLength(100)
+  password!: SensitiveString<'credential'>;
+}
+
+/** The messages a too-short password is refused with. */
+async function messagesFrom(pipe: SensitiveValidationPipe): Promise<unknown> {
+  const refusal: unknown = await pipe
+    .transform({ password: CANARY }, { type: 'body', metatype: PasswordDto, data: undefined })
+    .then(
+      () => undefined,
+      (error: unknown) => error
+    );
+
+  expect(refusal).toBeInstanceOf(BadRequestException);
+
+  return ((refusal as BadRequestException).getResponse() as { message?: unknown }).message;
+}
+
+describe('SensitiveValidationPipe', () => {
+  test('an inherited transform or validationError is neither refused nor applied', async () => {
+    const pipe = await polluted('transform', false, () =>
+      polluted(
+        'validationError',
+        { target: true, value: true },
+        () => new SensitiveValidationPipe()
+      )
+    );
+    const internals = pipe as unknown as {
+      validatorOptions: { validationError?: unknown };
+      isTransformEnabled: boolean;
+    };
+
+    expect(internals.validatorOptions.validationError).toEqual({ target: false, value: false });
+    expect(internals.isTransformEnabled).toBe(true);
+  });
+
+  test('an inherited option is not read by ValidationPipe', async () => {
+    // ValidationPipe destructures its options, which reads Object.prototype
+    // for every field the caller left out.
+    expect(await messagesFrom(new SensitiveValidationPipe())).toEqual([
+      'password must be longer than or equal to 100 characters',
+    ]);
+
+    const pipe = await polluted('disableErrorMessages', true, () => new SensitiveValidationPipe());
+
+    expect(await messagesFrom(pipe)).toEqual([
+      'password must be longer than or equal to 100 characters',
+    ]);
   });
 });
