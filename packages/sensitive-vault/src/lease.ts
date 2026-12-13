@@ -47,6 +47,8 @@ export interface LeaseContext {
   readonly flavor: VaultFlavor;
   /** Produces the request headers, revealing the client token under this package's context. */
   headers(): Record<string, string>;
+  /** The request's redirect-hop check, revealing the token under each new host. */
+  hop?(): { authorizeHop?: (host: string) => void };
   /** Drops any cached entry for the lease's ref. */
   invalidate(): void;
 }
@@ -127,6 +129,7 @@ export class VaultLease {
       method: 'PUT',
       path: 'sys/leases/renew',
       headers: this.#context.headers(),
+      ...this.#context.hop?.(),
       body,
     });
 
@@ -184,6 +187,7 @@ export class VaultLease {
       method: 'PUT',
       path: 'sys/leases/revoke',
       headers: this.#context.headers(),
+      ...this.#context.hop?.(),
       body: { lease_id: this.leaseId },
     });
   }

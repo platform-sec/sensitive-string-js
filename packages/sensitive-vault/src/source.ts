@@ -346,6 +346,7 @@ export class VaultSecretSource extends BaseSecretSource {
       transport: this.#transport,
       flavor: this.flavor,
       headers: () => this.#headers(),
+      hop: () => this.#hop(this.#token),
       invalidate: () => {
         this.refresh(ref);
       },
@@ -377,6 +378,7 @@ export class VaultSecretSource extends BaseSecretSource {
       path: kvReadPath(ref.path, kv),
       ...(ref.version === undefined ? {} : { query: { version: ref.version } }),
       headers: { ...this.#headers(), 'X-Vault-Wrap-TTL': String(wrapTtlSeconds) },
+      ...this.#hop(this.#token),
     });
 
     // Own fields at both levels. A response that came back unwrapped has no
@@ -430,6 +432,7 @@ export class VaultSecretSource extends BaseSecretSource {
         ...this.#baseHeaders(),
         [tokenHeader(this.flavor)]: token.reveal(tokenContext(this.#tokenTags)),
       },
+      ...this.#hop(token),
     });
 
     const ref: ResolvedSecretRef = {
@@ -482,6 +485,7 @@ export class VaultSecretSource extends BaseSecretSource {
       method: 'POST',
       path: kvWritePath(ref.path, kv),
       headers: this.#headers(),
+      ...this.#hop(this.#token),
       body: kvWriteBody(payload.value, kv),
     });
 
@@ -522,6 +526,7 @@ export class VaultSecretSource extends BaseSecretSource {
       method: 'POST',
       path: 'auth/token/renew-self',
       headers: this.#headers(),
+      ...this.#hop(this.#token),
       ...(incrementMs === undefined
         ? {}
         : { body: { increment: Math.round(incrementMs / 1_000) } }),
@@ -545,6 +550,7 @@ export class VaultSecretSource extends BaseSecretSource {
         method: 'GET',
         path,
         headers: this.#headers(),
+        ...this.#hop(this.#token),
         ...(version === undefined ? {} : { query: { version } }),
       });
 
@@ -566,6 +572,26 @@ export class VaultSecretSource extends BaseSecretSource {
 
   #baseHeaders(): Record<string, string> {
     return this.#namespace === undefined ? {} : { 'X-Vault-Namespace': this.#namespace };
+  }
+
+  /**
+   * The check a cross-origin redirect hop makes, for a request this package's
+   * own transport sends: the token revealed again under the hop's host, so its
+   * destinations are checked there and the reveal is audited there. A
+   * caller's transport gets none, as it gets no tags.
+   */
+  #hop(token: SensitiveString<'credential'>): { authorizeHop?: (host: string) => void } {
+    const tags = this.#tokenTags;
+
+    if (tags === undefined) {
+      return {};
+    }
+
+    return {
+      authorizeHop: (host: string) => {
+        token.reveal(tokenContext({ ...tags, host }));
+      },
+    };
   }
 
   #headers(): Record<string, string> {

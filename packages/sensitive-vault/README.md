@@ -147,19 +147,23 @@ a transport.
 
 An endpoint whose own host is not the host of the URL the request would go to, such as `https://`
 alone or a host with no scheme, is refused with a `TypeError` at construction, before the token is
-revealed. The check is made once, toward that host, and three things can carry the request past
-it. A `fetch` of your own is trusted to send to the URL it is handed. A proxy installed through
-Node's global dispatcher or `NODE_USE_ENV_PROXY` is not seen, so the token is revealed into it as
-though the request were direct, and for an `http://` endpoint the proxy reads it. And a redirect to
-a host in `allowedRedirectHosts` takes the token there unchecked, so list those hosts in the token's
-`destinations` too.
+revealed. The check is made toward that host, and again toward each host a redirect is followed
+to, and two things can carry the request past it. A `fetch` of your own is trusted to send to the
+URL it is handed, and one that does not honour `redirect: 'manual'` follows redirects past every
+check below. A proxy installed through Node's global dispatcher or `NODE_USE_ENV_PROXY` is not
+seen, so the token is revealed into it as though the request were direct, and for an `http://`
+endpoint the proxy reads it.
 
 The default transport follows redirects itself rather than leaving them to `fetch`, which follows
 one to another origin and sends `X-Vault-Token` along: the Fetch specification strips only
 `Authorization` at an origin boundary. A redirect within the endpoint's origin is followed, keeping
-the method and body on a 307 or 308 and dropping both on a 303, as `fetch` does, up to five hops. A
-redirect to another origin, the same host under another scheme or port included, is refused with
-`VaultRedirectError` before anything is sent there, unless its host is listed:
+the method and body on a 307 or 308 and dropping both on a 303 (and on a 301 or 302 after a POST),
+as `fetch` does, up to five hops. A redirect to another origin, the same host under another scheme
+or port included, is refused with `VaultRedirectError` before anything is sent there, unless its
+host is listed, and even then over the endpoint's scheme only, so an `https://` endpoint never sends
+the token over `http://`. A followed hop to another host reveals the token again under that host,
+so a token bound with core's `destinations` must name it too, and the audit shows each host the
+token went to. A location carrying credentials is refused, whatever its origin:
 
 ```ts
 new VaultSecretSource({

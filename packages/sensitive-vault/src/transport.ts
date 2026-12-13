@@ -23,6 +23,14 @@ export interface VaultRequest {
   readonly query?: Readonly<Record<string, string>>;
   readonly body?: unknown;
   readonly headers: Readonly<Record<string, string>>;
+  /**
+   * Called by the default transport before it follows a redirect to another
+   * origin, with the new host, and expected to throw to refuse it. The source
+   * reveals the token again here under that host, so a token bound with
+   * core's `destinations` is checked against every host it reaches and each
+   * hop is audited where it went. A transport of your own may ignore it.
+   */
+  readonly authorizeHop?: (host: string) => void;
 }
 
 export interface VaultResponse {
@@ -66,7 +74,9 @@ export class VaultRequestError extends Error {
  * along, since the Fetch specification strips only `Authorization` there, so a
  * Vault server or anything in front of it could send the token to a host
  * nobody named. The transport follows a redirect itself: a same-origin one,
- * and one to a host in `allowedRedirectHosts`. Anything else stops here,
+ * and one to a host in `allowedRedirectHosts` over the endpoint's scheme. A
+ * location carrying credentials is refused too, since `fetch` would refuse
+ * it with a TypeError quoting the whole URL. Anything else stops here,
  * before a request is sent toward the new host. The error names the host,
  * never the path or query the server sent, which can carry a value.
  */
@@ -89,11 +99,12 @@ export interface FetchTransportOptions {
   readonly fetch?: typeof globalThis.fetch;
   /**
    * Hosts (`host` or `host:port`, as `new URL(url).host` gives them) a
-   * redirect to another origin may go to, with the token. A redirect within
-   * the endpoint's origin is followed without one. Vault's HA standbys
-   * redirect to the active node when request forwarding is off: list the
-   * nodes here, and in the token's `destinations` if it has any, since the
-   * token's binding is checked once, toward the endpoint.
+   * redirect to another origin may go to, with the token, over the
+   * endpoint's scheme. A redirect within the endpoint's origin is followed
+   * without one. Vault's HA standbys redirect to the active node when request
+   * forwarding is off: list the nodes here, and in the token's `destinations`
+   * if it has any, since `VaultSecretSource` reveals the token again under
+   * each followed host through the request's `authorizeHop`.
    */
   readonly allowedRedirectHosts?: readonly string[];
   /** Request timeout in milliseconds. */
@@ -240,16 +251,41 @@ export function fetchTransport(input: FetchTransportOptions): VaultTransport {
             );
           }
 
-          if (next.origin !== target.origin && !allowedHosts.has(next.host)) {
+          // `fetch` refuses a URL with credentials in a TypeError that quotes
+          // it whole, path and query included.
+          if (next.username !== '' || next.password !== '') {
             throw new VaultRedirectError(
               response.status,
               request.path,
-              `refused to send the token to '${next.host}', another origin. ` +
-                'List it in allowedRedirectHosts to follow it'
+              'the location carries credentials'
             );
           }
 
-          if (hops + 1 >= MAX_REDIRECTS) {
+          if (next.origin !== target.origin) {
+            if (!allowedHosts.has(next.host)) {
+              throw new VaultRedirectError(
+                response.status,
+                request.path,
+                `refused to send the token to '${next.host}', another origin. ` +
+                  'List it in allowedRedirectHosts to follow it'
+              );
+            }
+
+            // A listed host names where the token may go, not how: an
+            // https endpoint redirected to http would send it in cleartext.
+            if (next.protocol !== url.protocol) {
+              throw new VaultRedirectError(
+                response.status,
+                request.path,
+                `refused to send the token to '${next.host}' over ${next.protocol.slice(0, -1)}, ` +
+                  `where the endpoint uses ${url.protocol.slice(0, -1)}`
+              );
+            }
+
+            request.authorizeHop?.(next.host);
+          }
+
+          if (hops >= MAX_REDIRECTS) {
             throw new VaultRedirectError(
               response.status,
               request.path,
