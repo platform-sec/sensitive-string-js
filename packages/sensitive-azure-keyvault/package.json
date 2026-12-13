@@ -3,7 +3,6 @@
   "version": "0.1.1",
   "description": "Azure Key Vault secret source - expiresOn bound as a deadline, notBefore refused, every value wrapped as a SensitiveString",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-azure-keyvault/",
     "test:watch": "vitest --root ../.. packages/sensitive-azure-keyvault/"
   },

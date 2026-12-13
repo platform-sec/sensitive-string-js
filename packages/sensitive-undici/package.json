@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "undici dispatcher integration for SensitiveString - reveal, guard and audit for the one client that already fails closed, plus a dispatcher interceptor that refuses a marker",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-undici/",
     "test:watch": "vitest --root ../.. packages/sensitive-undici/"
   },

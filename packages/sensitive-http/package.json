@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Shared layer under the HTTP client integrations - the reveal walker and its scrub plan, the marker guard, the auth header descriptors, the two-path scrub, the redirect and transport checks, and the response decoder",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -26,7 +25,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-http/",
     "test:watch": "vitest --root ../.. packages/sensitive-http/"
   },

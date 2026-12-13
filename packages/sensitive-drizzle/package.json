@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Drizzle ORM integration for SensitiveString - classified columns are declared in the schema and read back wrapped, writes unwrap through an audited reveal, and the parameter paths the column never sees are refused",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -40,7 +39,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-drizzle/",
     "test:watch": "vitest --root ../.. packages/sensitive-drizzle/"
   },

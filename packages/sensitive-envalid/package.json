@@ -3,7 +3,6 @@
   "version": "0.1.1",
   "description": "envalid integration for SensitiveString - sensitive validators, the construction-time refusals, and a cleanEnv whose report never prints a value",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-envalid/",
     "test:watch": "vitest --root ../.. packages/sensitive-envalid/"
   },

@@ -3,7 +3,6 @@
   "version": "0.1.1",
   "description": "HashiCorp Vault and OpenBao secret source - KV v1 and v2, dynamic secret leases, response wrapping, every value wrapped as a SensitiveString",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-vault/",
     "test:watch": "vitest --root ../.. packages/sensitive-vault/"
   },

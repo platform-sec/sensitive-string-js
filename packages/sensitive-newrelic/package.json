@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "New Relic integration for SensitiveString - generates the exact attribute exclusions the agent's rule engine cannot lift",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-newrelic/",
     "test:watch": "vitest --root ../.. packages/sensitive-newrelic/"
   },

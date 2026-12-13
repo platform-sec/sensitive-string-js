@@ -3,7 +3,6 @@
   "version": "0.2.1",
   "description": "Test secrets, leak assertions, matchers, and audit mocks for SensitiveString",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -33,7 +32,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-testing/",
     "test:watch": "vitest --root ../.. packages/sensitive-testing/"
   },

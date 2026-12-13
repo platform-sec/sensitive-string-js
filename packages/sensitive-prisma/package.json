@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Prisma integration for SensitiveString - configured columns read back wrapped, and every write unwraps through an audited reveal",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -17,7 +16,7 @@
   "scripts": {
     "generate": "prisma generate --schema prisma/schema.prisma",
     "prepare": "pnpm generate",
-    "build": "pnpm generate && tsc",
+    "build": "pnpm generate && rm -rf dist && tsc",
     "test": "pnpm generate && vitest run --root ../.. packages/sensitive-prisma/",
     "test:watch": "vitest --root ../.. packages/sensitive-prisma/"
   },

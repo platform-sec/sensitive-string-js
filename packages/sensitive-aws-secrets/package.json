@@ -3,7 +3,6 @@
   "version": "0.1.1",
   "description": "AWS Secrets Manager secret source - staging labels, resolved version ids, every value wrapped as a SensitiveString",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-aws-secrets/",
     "test:watch": "vitest --root ../.. packages/sensitive-aws-secrets/"
   },

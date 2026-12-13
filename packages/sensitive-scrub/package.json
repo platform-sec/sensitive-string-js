@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Shared payload scrubbing for error tracking and APM integrations - structural redaction, key denylist, and a never-throw contract",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -26,7 +25,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-scrub/",
     "test:watch": "vitest --root ../.. packages/sensitive-scrub/"
   },

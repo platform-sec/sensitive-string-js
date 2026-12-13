@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "TypeORM integration for SensitiveString - classified columns read back wrapped, writes unwrap through an audited reveal, and the query builder's parameter bypass is refused",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-typeorm/",
     "test:watch": "vitest --root ../.. packages/sensitive-typeorm/"
   },

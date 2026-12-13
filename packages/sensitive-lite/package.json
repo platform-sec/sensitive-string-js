@@ -214,7 +214,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-lite/",
     "test:watch": "vitest --root ../.. packages/sensitive-lite/"
   },

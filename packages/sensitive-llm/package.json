@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Prompt scrubbing, an audited external-sink gate, and keyed entity handles for sending data to a language model",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-llm/",
     "test:watch": "vitest --root ../.. packages/sensitive-llm/"
   },

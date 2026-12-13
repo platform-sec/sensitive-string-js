@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Shared layer under the secrets manager integrations - the SecretSource interface, classification, the decode guard, the instance cache, and the write guard",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -33,7 +32,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-secrets/",
     "test:watch": "vitest --root ../.. packages/sensitive-secrets/"
   },

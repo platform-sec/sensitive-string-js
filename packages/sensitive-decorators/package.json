@@ -3,7 +3,6 @@
   "version": "0.1.1",
   "description": "Framework-agnostic Stage 3 decorators for SensitiveString - declarative field wrapping and reveal context",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-decorators/",
     "test:watch": "vitest --root ../.. packages/sensitive-decorators/"
   },

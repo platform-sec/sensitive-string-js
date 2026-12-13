@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Shared layer under the data layer integrations - the bound-parameter guard and its log redactor, the statement identifier scan, the driver error sanitizer, and the write reveal context",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-data/",
     "test:watch": "vitest --root ../.. packages/sensitive-data/"
   },

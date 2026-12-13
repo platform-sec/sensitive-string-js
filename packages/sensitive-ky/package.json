@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "ky integration for SensitiveString - one reveal point at the wire, the marker guard, per-attempt audit on retries, and the error scrub ky's reject-on-non-2xx default makes a common path",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-ky/",
     "test:watch": "vitest --root ../.. packages/sensitive-ky/"
   },

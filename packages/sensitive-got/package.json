@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "got integration for SensitiveString - one reveal point at the wire, the marker guard, per-attempt audit on retries, and the scrub that keeps a revealed credential out of options on both settlement paths",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-got/",
     "test:watch": "vitest --root ../.. packages/sensitive-got/"
   },

@@ -3,7 +3,6 @@
   "version": "0.1.1",
   "description": "Kubernetes Secret source - the API read path, the built-in type specs, the annotation strip, and the mounted volume watcher",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-k8s/",
     "test:watch": "vitest --root ../.. packages/sensitive-k8s/"
   },

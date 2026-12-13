@@ -3,7 +3,6 @@
   "version": "0.2.0",
   "description": "Password hashing for SensitiveString values - Argon2, bcrypt and scrypt behind one audited API, with the stored hash wrapped as a credential",
   "main": "./dist/index.js",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -15,7 +14,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dist && tsc",
     "test": "vitest run --root ../.. packages/sensitive-kdf/",
     "test:watch": "vitest --root ../.. packages/sensitive-kdf/"
   },
