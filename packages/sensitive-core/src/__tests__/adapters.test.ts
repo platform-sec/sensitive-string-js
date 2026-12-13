@@ -6,6 +6,7 @@
  * base's module graph reaches neither adapter.
  */
 
+import { readdirSync, readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { serialize } from 'bson';
 import winston from 'winston';
@@ -85,6 +86,22 @@ describe.each(CLASSES)('%s', (_name, make, marker) => {
     expect((raised as Error).message).toContain('credential:token');
     expect((raised as Error).message).not.toContain(CANARY);
     expect((raised as Error).stack ?? '').not.toContain(CANARY);
+
+    // It once sent the reader to a mongoose package that was never written.
+    const packages = new URL('../../../', import.meta.url);
+    const published = new Set(
+      readdirSync(packages).map(
+        (dir) =>
+          (
+            JSON.parse(readFileSync(new URL(`${dir}/package.json`, packages), 'utf8')) as {
+              name: string;
+            }
+          ).name
+      )
+    );
+    for (const named of (raised as Error).message.match(/@platform-sec\/[\w-]+/g) ?? []) {
+      expect(published).toContain(named);
+    }
   });
 
   it("is redacted by sensitiveFormat() under its class's policy", () => {

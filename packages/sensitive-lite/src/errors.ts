@@ -96,7 +96,7 @@ export class SensitiveBsonError extends SensitiveStringError {
       `A SensitiveString<${label ? `${klass}:${label}` : klass}> reached BSON serialization ` +
         'without being revealed. Storing it would persist { klass, label } and lose the value, ' +
         'and matching on it would match every other value of the same class. Reveal it at the ' +
-        'write boundary, or use @platform-sec/sensitive-string-mongoose.'
+        'write boundary.'
     );
   }
 }
