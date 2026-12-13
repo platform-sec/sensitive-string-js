@@ -28,6 +28,9 @@ export const STAGES = ['CURRENT', 'PENDING', 'LATEST', 'PREVIOUS', 'DEPRECATED']
 
 export type Stage = (typeof STAGES)[number];
 
+/** What a `contentType` that may be named in an error looks like: an enum value. */
+const CONTENT_TYPE = /^[A-Z][A-Z0-9_]{0,31}$/;
+
 export function isStage(value: string): value is Stage {
   return (STAGES as readonly string[]).includes(value.toUpperCase());
 }
@@ -126,9 +129,17 @@ export function ociPayload(bundle: SecretBundle, ref: ResolvedSecretRef): string
   const contentType = responseField(content, 'contentType');
 
   if (contentType !== 'BASE64') {
+    // Named only when it looks like an enum value. A malformed bundle is one
+    // whose fields may hold anything, the content included, and the type is
+    // read before the content is.
+    const named =
+      typeof contentType === 'string' && CONTENT_TYPE.test(contentType)
+        ? `'${contentType}'`
+        : 'that is not a content type name';
+
     throw new SecretPayloadError(
       `Secret '${ref.path}' version '${ref.version}' arrived with content type ` +
-        `'${String(contentType)}', which this package does not decode. Decoding an ` +
+        `${named}, which this package does not decode. Decoding an ` +
         `unrecognized type as base64 would produce garbage that looks like a secret.`,
       ref.path,
       ref.version
@@ -158,8 +169,48 @@ export function ociPayload(bundle: SecretBundle, ref: ResolvedSecretRef): string
  * a live credential early, which is the same call this row makes for a rotation
  * schedule.
  */
-export function ociLifetime(bundle: SecretBundle): SecretLifetime | undefined {
-  return bundle.timeOfExpiry === undefined ? undefined : { expiresAt: bundle.timeOfExpiry };
+export function ociLifetime(
+  bundle: SecretBundle,
+  ref?: ResolvedSecretRef
+): SecretLifetime | undefined {
+  const given: unknown = bundle.timeOfExpiry;
+
+  if (given === undefined || given === null) {
+    return undefined;
+  }
+
+  const expiresAt = bundleDate(given);
+
+  // A deadline that does not parse is refused rather than dropped: dropping it
+  // would hand out a value with no expiry where the vault set one. The field is
+  // not echoed, since a malformed response is one whose fields may be anything.
+  if (expiresAt === undefined) {
+    throw new SecretPayloadError(
+      `Secret '${ref?.path ?? 'oci-secret'}' version '${ref?.version ?? 'unknown'}' carried a ` +
+        `timeOfExpiry that is not a date.`,
+      ref?.path ?? 'oci-secret',
+      ref?.version
+    );
+  }
+
+  return { expiresAt };
+}
+
+/**
+ * A date field of a bundle, as a `Date`.
+ *
+ * The SDK's types say `Date` and the client hands back the JSON string:
+ * measured on `oci-secrets` 2.145.0 against a local endpoint, `timeCreated`
+ * arrived as `'2026-09-01T00:00:00.000Z'`, and the `toISOString()` this file
+ * called on it failed every read that carried one. A `Date`, which is what a
+ * fixture typed from the SDK holds, is taken as it is. Anything that does not
+ * parse reads as absent.
+ */
+export function bundleDate(value: unknown): Date | undefined {
+  const date =
+    value instanceof Date ? value : typeof value === 'string' ? new Date(value) : undefined;
+
+  return date === undefined || Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 /**
@@ -170,14 +221,15 @@ export function ociLifetime(bundle: SecretBundle): SecretLifetime | undefined {
  * the realm, so it goes on `metadata` and never into `path` or a label.
  */
 export function ociResolvedRef(bundle: SecretBundle, label: string): ResolvedSecretRef {
+  const createdAt = bundleDate(bundle.timeCreated);
+  const expiresAt = bundleDate(bundle.timeOfExpiry);
+  const deletionAt = bundleDate(bundle.timeOfDeletion);
   const metadata: SecretMetadata = {
     secretId: bundle.secretId,
     ...(bundle.versionName === undefined ? {} : { versionName: bundle.versionName }),
-    ...(bundle.timeCreated === undefined ? {} : { createdAt: bundle.timeCreated.toISOString() }),
-    ...(bundle.timeOfExpiry === undefined ? {} : { expiresAt: bundle.timeOfExpiry.toISOString() }),
-    ...(bundle.timeOfDeletion === undefined
-      ? {}
-      : { deletionAt: bundle.timeOfDeletion.toISOString() }),
+    ...(createdAt === undefined ? {} : { createdAt: createdAt.toISOString() }),
+    ...(expiresAt === undefined ? {} : { expiresAt: expiresAt.toISOString() }),
+    ...(deletionAt === undefined ? {} : { deletionAt: deletionAt.toISOString() }),
     ...(bundle.stages === undefined ? {} : { stages: bundle.stages.join(',') }),
   };
 

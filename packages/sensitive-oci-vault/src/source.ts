@@ -11,6 +11,7 @@ import type {
   SecretSourceOptions,
 } from '@platform-sec/sensitive-string-secrets';
 
+import { withoutBody } from './errors.js';
 import {
   assertLogicalName,
   isOcid,
@@ -171,7 +172,9 @@ export class OciSecretSource extends BaseSecretSource {
         return null;
       }
 
-      throw error;
+      // Without the body prefix `JSON.parse` puts into a `SyntaxError`. See
+      // `withoutBody`.
+      throw withoutBody(error);
     }
 
     if (bundle === undefined) {
@@ -186,7 +189,7 @@ export class OciSecretSource extends BaseSecretSource {
     // resolved path is the secret's version identity in that case, which
     // discloses nothing on its own.
     const resolved = ociResolvedRef(bundle, byOcid ? 'oci-secret' : ref.path);
-    const lifetime = ociLifetime(bundle);
+    const lifetime = ociLifetime(bundle, resolved);
 
     // The bundle stops here.
     return {

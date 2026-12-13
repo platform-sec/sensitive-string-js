@@ -117,9 +117,14 @@ call this row makes for a rotation schedule.
 | Does OCI model any content type other than `BASE64`? | No. `SecretBundle.secretBundleContent` is `Base64SecretBundleContentDetails`, whose `contentType` is the constant `"BASE64"` | `oci-secrets` 2.140.1 |
 | Does the service ever send a different one? | **Not verified.** Needs a live tenancy, which is why the guard is a real check rather than dead code | not applicable |
 | What does an absent secret answer? | Assumed 404 from the REST contract; the check is on `statusCode` | not applicable |
+| What type are a bundle's dates at run time? | Strings, as they arrived in the JSON, although the model types say `Date`. This package parses them, and refuses a `timeOfExpiry` that does not parse rather than dropping the deadline | `oci-secrets` 2.145.0, Node 22.23.4, local endpoint |
+| What does a 200 whose body is not JSON raise? | A `SyntaxError` carrying the body's first ten characters. This package replaces the message | same |
 
 The wire shape is pinned by the SDK's own model interfaces: the fixtures are typed as
-`models.SecretBundle`, so a field this package reads has to exist on the real model.
+`models.SecretBundle`, so a field this package reads has to exist on the real model. The types are
+not the run time, though: until `src/__tests__/real-client.test.ts` drove the real client against a
+local endpoint, every read of a bundle carrying `timeCreated` failed on a `toISOString()` call on a
+string, and no fixture could show it.
 
 ## What this does not protect against
 
@@ -127,6 +132,15 @@ The wire shape is pinned by the SDK's own model interfaces: the fixtures are typ
   and neither can be cleared on demand. This is inherent to a base64 wire format in JavaScript.
 - **The SDK's own response copy.** The bundle holds the encoded secret before this package sees it.
   What this package promises is that the object does not travel any further.
+- **The SDK's own output.** When a request fails and the client's retrier gives up, `oci-common`
+  writes the error's message to `console.warn` (`All retry attempts have exhausted ... Last
+  exception occurred : Error: <message>`), with no logger configured and no level raised. The
+  message is the error document's, or the whole body when the error response is not JSON, so it is
+  the service's or a proxy's text about a refusal rather than a bundle. With `LOG.logger` set, the
+  client also logs at `info` any enum value it does not recognize (`Unknown value for: <value>`),
+  which for a malformed bundle can be a field that holds anything. Neither reaches this package
+  before it is written. Successful reads logged no bundle content, and `NODE_DEBUG=fetch,undici`
+  printed URLs and status lines only, measured on 2.145.0.
 - **A caller's own `label`.** Passing one is how an OCID read works at all, and nothing stops a
   caller passing the OCID as the label. `describeLabelDisclosure` reports it; nothing enforces it.
 - **Writing.** This package is read-only. The write path for OCI goes through `oci-vault`'s
