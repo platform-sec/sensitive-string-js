@@ -674,6 +674,48 @@ function refuseFacadeOptions(options: SensitiveStringOptions): void {
   }
 }
 
+/** The options every class reads itself. */
+const CLASS_OPTIONS: ReadonlySet<string> = new Set(['sealed', 'guards']);
+
+/** How much of an unknown option's name a refusal quotes. */
+const MAX_OPTION_NAME = 64;
+
+/**
+ * Refuse an option no class reads, naming it.
+ *
+ * A misspelled `ttl` or `destinations` from untyped code, or a spread that
+ * carried a field from elsewhere, was ignored, and an ignored option is a
+ * constraint the caller believes the value has. TypeScript rejects an unknown
+ * key only in an object literal written in place.
+ *
+ * The object's own string keys are what is checked: an inherited key is not
+ * an option anyone wrote, and a Proxy that lists no keys is not checked. An
+ * option set to `undefined` is absent, as it is to every reader. `SensitiveString`'s
+ * own options are known to every class, which refuses them in
+ * `refuseFacadeOptions` with the guard to use instead.
+ */
+function refuseUnknownOptions(options: object, readsFacadeOptions: boolean): void {
+  for (const name of Reflect.ownKeys(options)) {
+    if (typeof name !== 'string' || CLASS_OPTIONS.has(name) || FACADE_OPTIONS.has(name)) {
+      continue;
+    }
+
+    if ((options as Record<string, unknown>)[name] === undefined) {
+      continue;
+    }
+
+    const shown = name.length > MAX_OPTION_NAME ? `${name.slice(0, MAX_OPTION_NAME)}...` : name;
+    const known = readsFacadeOptions
+      ? [...CLASS_OPTIONS, ...FACADE_OPTIONS.keys()]
+      : [...CLASS_OPTIONS];
+
+    throw new TypeError(
+      `Sensitive: '${shown}' is not an option this class reads; it reads ` +
+        `${known.join(', ')}. An option nobody reads is a constraint the value would not have`
+    );
+  }
+}
+
 /** Whether any of these specs is of `kind`. */
 function hasSpecOfKind(specs: readonly GuardSpec[], kind: string): boolean {
   for (const spec of specs) {
@@ -982,6 +1024,8 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     if (options !== undefined) {
       const { fromOptions } = binding;
       let made = NO_SPECS;
+
+      refuseUnknownOptions(options, fromOptions !== undefined);
 
       if (fromOptions !== undefined) {
         ({ specs: made, registered } = fromOptions(options));

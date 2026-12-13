@@ -190,6 +190,82 @@ describe("SensitiveString's options", () => {
   });
 });
 
+describe('an option no class reads', () => {
+  const EVERY_CLASS: [string, () => typeof Sensitive][] = [
+    ['SensitiveString', () => SensitiveString as unknown as typeof Sensitive],
+    ...GUARDS_ONLY,
+  ];
+
+  describe.each(EVERY_CLASS)('%s', (_name, make) => {
+    // A misspelled deadline and a singular destination: each read nowhere, so
+    // each was a constraint the caller believed the value had.
+    it.each([
+      ['expiresIn', 1_000],
+      ['destination', { hosts: ['api.example.com'] }],
+      ['maxReveal', 1],
+    ])('refuses %s, naming it and not the value', (option, value) => {
+      const Cls = make();
+      const error = caught(
+        () => new Cls(CANARY, 'credential', 'o', { [option]: value } as unknown as ClassOptions)
+      );
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as Error).message).toContain(`'${option}'`);
+      expect((error as Error).message).toContain('sealed, guards');
+      expect((error as Error).message).not.toContain(CANARY);
+    });
+
+    it('refuses one through fromOptional() too', () => {
+      const Cls = make();
+
+      expect(() =>
+        Cls.fromOptional(CANARY, 'credential', 'o', { expiresIn: 1 } as unknown as ClassOptions)
+      ).toThrow(/'expiresIn'/);
+    });
+
+    it('takes an unknown option set to undefined, an inherited one and a symbol as absent', () => {
+      const Cls = make();
+      const inherited = Object.create({ expiresIn: 1_000 }) as object;
+      const options = [{ expiresIn: undefined }, inherited, { [Symbol('tag')]: true }];
+
+      for (const each of options) {
+        const value = new Cls(CANARY, 'sensitive', 'o', each as unknown as ClassOptions);
+
+        expect(value.reveal(undefined)).toBe(CANARY);
+      }
+    });
+
+    it('quotes at most 64 characters of the name', () => {
+      const Cls = make();
+      const option = `x${'y'.repeat(200)}`;
+      const error = caught(
+        () => new Cls(CANARY, 'sensitive', 'o', { [option]: 1 } as unknown as ClassOptions)
+      );
+
+      expect((error as Error).message).toContain(`'${option.slice(0, 64)}...'`);
+      expect((error as Error).message).not.toContain(option.slice(0, 65));
+    });
+  });
+
+  it('names the facade options for a class that reads them, and only for one', () => {
+    const facade = caught(
+      () =>
+        new SensitiveString(CANARY, 'sensitive', 'o', { expiresIn: 1 } as unknown as ClassOptions)
+    );
+
+    expect((facade as Error).message).toContain('sealed, guards, ttl, expiresAt');
+
+    const error = caught(
+      () =>
+        new (createSensitive())(CANARY, 'sensitive', 'o', {
+          expiresIn: 1,
+        } as unknown as ClassOptions)
+    );
+
+    expect((error as Error).message).not.toContain('ttl');
+  });
+});
+
 describe("SensitiveString's order", () => {
   // Before the options became guards the constructor checked the expiry ahead
   // of the budget, and a value with both wrong reports the expiry's fault.

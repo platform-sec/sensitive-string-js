@@ -425,7 +425,10 @@ class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   // A label longer than 256 characters throws a RangeError here, a label
   // that is not a string a TypeError, and deserialize() refuses either in a
   // payload. An operation composing a longer label (concat, hash, hmac,
-  // matchGroups, a template's label) refuses before it reads anything.
+  // matchGroups, a template's label) refuses before it reads anything. An
+  // option no class reads (a misspelled `ttl`, a `destination` for
+  // `destinations`) throws a TypeError naming it, since ignoring it would
+  // drop the constraint the caller asked for.
   constructor(
     value: string,
     klass: C,
