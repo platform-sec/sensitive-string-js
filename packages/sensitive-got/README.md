@@ -97,12 +97,12 @@ options object got was handed.
 | Option | What happens |
 |---|---|
 | `retry.limit` | set to 0; retries are driven by the wrapper, so a retried request reveals and audits once **per attempt** rather than once per call. The audit count then matches the number of times the value crossed a socket. The cost is got's retry-after handling |
-| `hooks.beforeRedirect` | carries the host check. got's own redirect handling is kept, because its semantics (method rewriting on 303, body dropping) are worth keeping |
+| `hooks.beforeRedirect` | carries the host check, and reveals again for every hop got follows, under that hop's `tags.host`: the headers got still carries and a body a 307 or 308 re-sends. A value bound with core's `destinations` refuses a hop to a host its binding does not name before got sends anything there, with no `allowedHosts` configured too. got's own redirect handling is kept, because its semantics (method rewriting on 303, body dropping) are worth keeping. Under a policy the wrapper's check replaces a per-call `beforeRedirect`; with none configured, it runs after the caller's |
 | `parseJson` | the decoder rewrite and the response field wrapping |
 | `responseType` | forced to `'json'` when `responseFields` is configured |
 
 Anything a hook throws is wrapped by got in a `RequestError` with the original on `cause`. The
-wrapper unwraps it, so a refusal from this package arrives as itself.
+wrapper unwraps it, so a refusal from this package, or from core's gate on a hop, arrives as itself.
 
 `hooks.beforeRequest` is left alone. got is the one client where a hook could have revealed the
 header correctly, but the reveal happens before the call anyway, so the guarantee is the same sentence

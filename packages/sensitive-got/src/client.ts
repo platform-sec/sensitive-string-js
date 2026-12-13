@@ -17,7 +17,7 @@ import type {
   SensitiveInstanceOptions,
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
-import { ownOptions } from '@platform-sec/sensitive-string-core';
+import { SensitiveStringError, ownOptions } from '@platform-sec/sensitive-string-core';
 import type { Got, Response, StrictOptions } from 'got';
 
 import { scrubError, scrubResponse } from './scrub.js';
@@ -155,6 +155,21 @@ function withDefaultHeaders(
   return { ...merged, ...(instance ?? {}), ...(headers ?? {}) };
 }
 
+/** The part of got's options for the next hop that `beforeRedirect` reads and edits. */
+interface RedirectOptions {
+  url: URL | undefined;
+  method?: string;
+  headers?: Record<string, unknown>;
+  json?: unknown;
+  body?: unknown;
+  form?: unknown;
+}
+
+/** A caller's `beforeRedirect`, which got accepts as an array of hooks. */
+function asHookList(hooks: unknown): unknown[] {
+  return Array.isArray(hooks) ? [...(hooks as unknown[])] : [];
+}
+
 /** Whether got will send a body again on this hop: true after a 307 or 308, never after a 303. */
 function resendsBody(redirectOptions: { json?: unknown; body?: unknown; form?: unknown }): boolean {
   return (
@@ -166,12 +181,32 @@ function resendsBody(redirectOptions: { json?: unknown; body?: unknown; form?: u
 
 /**
  * got wraps anything a hook throws in a `RequestError` and hangs the original
- * off `cause`. A refusal from this package has to arrive as itself.
+ * off `cause`. A refusal from this package has to arrive as itself, and so does
+ * a refusal from core's gate when a redirect hop reveals again: a value bound
+ * to one host refuses the hop to another with `DestinationRestrictedError`.
  */
 function unwrap(error: unknown): unknown {
   const cause = (error as { cause?: unknown } | null)?.cause;
 
-  return cause instanceof SensitiveHttpError ? cause : error;
+  return isRefusal(cause) ? cause : error;
+}
+
+/** A refusal no retry can change: this package's own, or core's gate's. */
+function isRefusal(error: unknown): boolean {
+  return error instanceof SensitiveHttpError || error instanceof SensitiveStringError;
+}
+
+/** The names of the headers got is about to send, lowercased. */
+function headerNames(headers: Record<string, unknown> | undefined): Set<string> {
+  const names = new Set<string>();
+
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (value !== undefined) {
+      names.add(name.toLowerCase());
+    }
+  }
+
+  return names;
 }
 
 export function createSensitiveGot(
@@ -210,7 +245,10 @@ export function createSensitiveGot(
 
     try {
       const call = client as unknown as (url: string, opts: unknown) => Promise<Response>;
-      const response = await call(prepared.url, outgoing(prepared, callerConfig, config, options));
+      const response = await call(
+        prepared.url,
+        outgoing(prepared, callerConfig, config, options, attemptNumber)
+      );
 
       return finish<T>(scrubResponse(response, prepared.plan), options);
     } catch (error) {
@@ -231,8 +269,10 @@ export function createSensitiveGot(
         return await attempt<T>(resolved, callerConfig, config, attemptNumber);
       } catch (error) {
         // A refusal from this package is not something a retry can fix, and
-        // retrying it would reveal again for no reason.
-        if (error instanceof SensitiveHttpError || attemptNumber > budget) {
+        // retrying it would reveal again for no reason. Nor is one from core's
+        // gate: a hop refused for its destination is refused on every attempt,
+        // after revealing toward the first host again each time.
+        if (isRefusal(error) || attemptNumber > budget) {
           throw error;
         }
       }
@@ -251,7 +291,8 @@ export function createSensitiveGot(
     prepared: PreparedRequest,
     config: SensitiveGotRequestConfig,
     settings: SensitiveGotRequestConfig,
-    opts: SensitiveGotOptions
+    opts: SensitiveGotOptions,
+    attemptNumber: number
   ): StrictOptions & Record<string, unknown> {
     const {
       headers: _headers,
@@ -296,73 +337,109 @@ export function createSensitiveGot(
       out['json'] = prepared.body;
     }
 
-    if (prepared.redirects !== 'client') {
-      const policy = prepared.redirects;
-      const revealed = prepared.plan.headers;
-      // The previous hop, advanced on every call, not the request's original
-      // URL. Same-origin is not transitive once `isCrossOrigin` allows the
-      // http-to-https upgrade: A `http://x` to B `https://x` is an upgrade, B
-      // to C `http://x` is a downgrade, and C is same-origin with A. Comparing
-      // every hop against A would call that last one same-origin and forward
-      // the credential into plaintext. got is the only wrapper that needs this
-      // tracked by hand, because the other four rebuild the request each hop
-      // and already hold the previous URL.
-      let from = new URL(prepared.url);
-      // Counted here because got's hook is not told which hop it is on. The
-      // first redirect is hop 1, as in the wrappers that drive the loop.
-      let hop = 0;
+    const policy = prepared.redirects;
+    const revealed = prepared.plan.headers;
+    // The previous hop, advanced on every call, not the request's original
+    // URL. Same-origin is not transitive once `isCrossOrigin` allows the
+    // http-to-https upgrade: A `http://x` to B `https://x` is an upgrade, B
+    // to C `http://x` is a downgrade, and C is same-origin with A. Comparing
+    // every hop against A would call that last one same-origin and forward
+    // the credential into plaintext. got is the only wrapper that needs this
+    // tracked by hand, because the other four rebuild the request each hop
+    // and already hold the previous URL.
+    let from = new URL(prepared.url);
+    // Counted here because got's hook is not told which hop it is on. The
+    // first redirect is hop 1, as in the wrappers that drive the loop.
+    let hop = 0;
 
-      out['hooks'] = {
-        // From the copy: `rest` is a fresh object literal, so a caller who
-        // set no hooks would have had an inherited `hooks` spread in here.
-        ...((settings as { hooks?: Record<string, unknown> }).hooks ?? {}),
-        beforeRedirect: [
-          (redirectOptions: {
-            url: URL | undefined;
-            headers?: Record<string, unknown>;
-            json?: unknown;
-            body?: unknown;
-            form?: unknown;
-          }) => {
-            const next = redirectOptions.url;
+    /**
+     * Reveal again for the hop got is about to send, under its host.
+     *
+     * The other four wrappers rebuild each hop through `prepareRequest`, so a
+     * value bound with core's `destinations` is checked against the host the
+     * server named before anything is sent there. got follows the hop itself
+     * and re-sends the strings revealed for the first host, which carried a
+     * value bound to that host to any host in `allowedHosts`, and in a 307's
+     * body to any host at all. So each hop prepares again from the wrapped
+     * sources, under `tags.host` of the hop: a refusal throws before got
+     * sends, and a success audits the hop as the other wrappers do. The
+     * plaintext does not change between hops, so what got sends is left as it
+     * is; only the headers got still carries and a body it still re-sends are
+     * revealed, so a header got or `'strip'` removed is not revealed for a
+     * host it never reaches.
+     */
+    const revealForHop = (redirectOptions: RedirectOptions, next: URL): void => {
+      const sending = headerNames(redirectOptions.headers);
+      const resend = resendsBody(redirectOptions);
 
-            if (next === undefined) {
-              return;
-            }
+      prepareRequest(
+        {
+          method: String(redirectOptions.method ?? prepared.method),
+          url: next.toString(),
+          headers: headersWithout(
+            withDefaultHeaders(client, opts.headers, settings.headers),
+            revealed.filter((name) => !sending.has(name))
+          ),
+          body: resend ? settings.json : undefined,
+          form: resend ? settings.form : undefined,
+        },
+        { ...opts, client: 'got', attempt: attemptNumber, hop: hop + 1 }
+      );
+    };
 
-            hop += 1;
+    const check = (redirectOptions: RedirectOptions): void => {
+      const next = redirectOptions.url;
 
-            // got is the one client that follows hops itself while still
-            // handing the next request's options over for editing, so `'strip'`
-            // is a deletion here rather than a rebuilt request. The other
-            // wrappers drive the loop and rebuild.
-            if (policy === 'strip') {
-              if (isCrossOrigin(from, next)) {
-                // got keeps the body across a 307 or 308 and hands it over
-                // here as `json`, `body` or `form`; after a 303 it has already
-                // dropped it. A body carrying a wrapped value cannot be
-                // stripped the way a header can, so the hop is refused. got
-                // wraps the throw in a RequestError and the wrapper unwraps it.
-                if (resendsBody(redirectOptions)) {
-                  assertBodyMayFollow(next, hop, prepared);
-                }
+      if (next === undefined) {
+        return;
+      }
 
-                const current = redirectOptions.headers;
-                if (current !== undefined) {
-                  redirectOptions.headers = { ...headersWithout(current, revealed) };
-                }
-              }
-              from = next;
-              return;
-            }
+      hop += 1;
 
-            if (policy === false || !hostAllowed(next, policy)) {
-              throw new RedirectHostNotAllowedError(next.host, policy, 1);
-            }
-          },
-        ],
-      };
-    }
+      // got is the one client that follows hops itself while still
+      // handing the next request's options over for editing, so `'strip'`
+      // is a deletion here rather than a rebuilt request. The other
+      // wrappers drive the loop and rebuild.
+      if (policy === 'strip') {
+        if (isCrossOrigin(from, next)) {
+          // got keeps the body across a 307 or 308 and hands it over
+          // here as `json`, `body` or `form`; after a 303 it has already
+          // dropped it. A body carrying a wrapped value cannot be
+          // stripped the way a header can, so the hop is refused. got
+          // wraps the throw in a RequestError and the wrapper unwraps it.
+          if (resendsBody(redirectOptions)) {
+            assertBodyMayFollow(next, hop, prepared);
+          }
+
+          const current = redirectOptions.headers;
+          if (current !== undefined) {
+            redirectOptions.headers = { ...headersWithout(current, revealed) };
+          }
+        }
+        from = next;
+      } else if (policy !== 'client' && (policy === false || !hostAllowed(next, policy))) {
+        throw new RedirectHostNotAllowedError(next.host, policy, 1);
+      }
+
+      revealForHop(redirectOptions, next);
+    };
+
+    // From the copy: `rest` is a fresh object literal, so a caller who set no
+    // hooks would have had an inherited `hooks` spread in here.
+    const callerHooks = (settings as { hooks?: Record<string, unknown> }).hooks ?? {};
+
+    // Written through the plain record, as `responseType` is above: got types
+    // `hooks` as its own `Hooks`, and a caller's list is carried as it was.
+    (out as Record<string, unknown>)['hooks'] =
+      policy === 'client'
+        ? {
+            // got's own redirect handling is kept, and so are the caller's
+            // hooks: the check runs last, so it sees the headers and the body
+            // got will actually send.
+            ...callerHooks,
+            beforeRedirect: [...asHookList(callerHooks['beforeRedirect']), check],
+          }
+        : { ...callerHooks, beforeRedirect: [check] };
 
     return out;
   }
