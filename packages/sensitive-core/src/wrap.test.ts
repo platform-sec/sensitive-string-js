@@ -776,6 +776,86 @@ describe('wrapSensitiveByPath construction options', () => {
   });
 });
 
+describe('a wrap config key nobody reads', () => {
+  const CANARY = 'LEAKED_WRAP_CANARY_k9x2';
+
+  it.each([
+    ['ttl', { klass: 'credential', ttl: 60_000 }],
+    ['option', { klass: 'credential', option: { ttl: 60_000 } }],
+    ['lable', { klass: 'credential', lable: 'db' }],
+  ])('refuses %s beside a path entry, naming it and not the value', (name, entry) => {
+    const config = { 'creds.password': entry } as unknown as SensitiveFieldConfig;
+    let thrown: unknown;
+
+    try {
+      wrapSensitiveByPath({ creds: { password: CANARY } }, config);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect(String(thrown)).toContain(`"${name}"`);
+    expect(String(thrown)).toContain('creds.password');
+    expect(String(thrown)).not.toContain(CANARY);
+  });
+
+  it('refuses an entry after a path written as a bare class', () => {
+    const config = {
+      first: 'credential',
+      second: { klass: 'credential', ttl: 1 },
+    } as unknown as SensitiveFieldConfig;
+
+    expect(() => wrapSensitiveByPath({ first: CANARY, second: CANARY }, config)).toThrow(/"ttl"/);
+  });
+
+  it('refuses an inherited key, and takes undefined and constructor as absent', () => {
+    const inherited = Object.assign(Object.create({ ttl: 1 }) as object, { klass: 'credential' });
+    class Entry {
+      klass = 'credential' as const;
+    }
+
+    expect(() =>
+      wrapSensitiveByPath({ a: CANARY }, { a: inherited } as unknown as SensitiveFieldConfig)
+    ).toThrow(/"ttl"/);
+
+    const result = wrapSensitiveByPath({ a: CANARY, b: CANARY }, {
+      a: { klass: 'credential', label: undefined },
+      b: new Entry(),
+    } as unknown as SensitiveFieldConfig);
+
+    expect(result.a).toBeInstanceOf(SensitiveString);
+    expect(result.b).toBeInstanceOf(SensitiveString);
+  });
+
+  it('refuses ttl handed to the classification wrap beside its options', () => {
+    let thrown: unknown;
+
+    try {
+      wrapSensitiveByClassification({ password: CANARY }, { fallback: 'credential' }, {
+        ttl: 60_000,
+      } as unknown as { options: object });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect(String(thrown)).toContain('"ttl"');
+    expect(String(thrown)).not.toContain(CANARY);
+  });
+
+  it('still wraps with every key it reads', () => {
+    const result = wrapSensitiveByClassification(
+      { password: CANARY },
+      { fallback: 'credential' },
+      { label: 'pw', options: { ttl: 60_000 } }
+    );
+    const wrapped = result.password as unknown as SensitiveString;
+
+    expect(wrapped.label).toBe('pw');
+    expect(wrapped.ttlRemaining()).toBeGreaterThan(0);
+  });
+});
+
 describe('wrapSensitiveByClassification', () => {
   const CANARY_A = 'CLASSIFIED_CANARY_a1f0';
   const CANARY_B = 'CLASSIFIED_CANARY_b2e1';

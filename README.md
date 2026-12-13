@@ -2159,6 +2159,9 @@ sensitiveClassesIn(obj: unknown): Set<SensitivityClass>;
 // string element of an array, the path form at a declared path and the
 // classification form wherever the spec reaches; an object or a number at a
 // declared path is left alone and reported by validateSensitiveFieldConfig.
+// A key neither reads, `{ klass, ttl }` for `{ klass, options: { ttl } }` in a
+// path's entry or `{ ttl }` for `{ options: { ttl } }` as the classification
+// options, throws a TypeError naming it before anything is wrapped.
 wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig): T;
 unwrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig, ctx?: RevealContext): T;
 validateSensitiveFieldConfig(sample: unknown, config: SensitiveFieldConfig):

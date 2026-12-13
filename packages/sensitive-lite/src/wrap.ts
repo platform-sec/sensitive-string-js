@@ -255,6 +255,54 @@ function refuseListConfig(config: unknown, where: string): void {
   }
 }
 
+/** How much of an unknown key's name a refusal quotes. */
+const MAX_KEY_NAME = 64;
+
+/** What a path's entry and the classification wrap's options are read for. */
+const FIELD_KEYS: readonly string[] = ['klass', 'label', 'options'];
+const CLASSIFIED_KEYS: readonly string[] = ['label', 'options'];
+
+/**
+ * Refuse a key the wrap does not read, naming it, as the constructors refuse an
+ * option no class reads. `{ klass, ttl }` for `{ klass, options: { ttl } }`, or
+ * `{ ttl }` handed to `wrapSensitiveByClassification` for `{ options: { ttl } }`,
+ * wrapped every value with no deadline. Every string key below
+ * `Object.prototype` is checked, as `ownOptions()` takes them, but
+ * `constructor` and a key set to `undefined`.
+ */
+function refuseUnknownKeys(given: unknown, known: readonly string[], where: string): void {
+  if (given === undefined) {
+    return;
+  }
+
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) {
+    throw new TypeError(`${where} is an object or undefined`);
+  }
+
+  for (
+    let level: object | null = given;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    for (const name of Reflect.ownKeys(level)) {
+      if (typeof name !== 'string' || name === 'constructor' || known.includes(name)) {
+        continue;
+      }
+
+      if (Reflect.get(given, name) === undefined) {
+        continue;
+      }
+
+      const shown = name.length > MAX_KEY_NAME ? `${name.slice(0, MAX_KEY_NAME)}...` : name;
+
+      throw new TypeError(
+        `${where}: ${JSON.stringify(shown)} is not a key it reads; it reads ${known.join(', ')}. ` +
+          'A key nobody reads is a constraint the wrapped values would not have'
+      );
+    }
+  }
+}
+
 /**
  * Deep clone an object, preserving most types.
  * Does not clone functions, symbols, or class instances (except Date).
@@ -300,6 +348,14 @@ function wrapByPath<T extends object>(
 ): T {
   refuseInstanceRoot(obj, 'wrapSensitiveByPath');
   refuseListConfig(config, 'wrapSensitiveByPath');
+
+  // Every entry before anything is wrapped, so a misspelled key refuses the
+  // call rather than leaving half the payload wrapped in a clone.
+  for (const [path, fieldConfig] of Object.entries(config)) {
+    if (typeof fieldConfig !== 'string') {
+      refuseUnknownKeys(fieldConfig, FIELD_KEYS, `wrapSensitiveByPath: the entry for '${path}'`);
+    }
+  }
 
   // Deep clone to avoid mutating the original
   const result = deepClone(obj, 'wrapSensitiveByPath') as Record<string, unknown>;
@@ -608,6 +664,7 @@ function wrapByClassification<T extends object>(
   }
 
   refuseInstanceRoot(obj, 'wrapSensitiveByClassification');
+  refuseUnknownKeys(options, CLASSIFIED_KEYS, 'wrapSensitiveByClassification: the options');
 
   const compiled = compileClassification(spec);
   // The clone is bounded too, so a payload nested thousands deep is refused
