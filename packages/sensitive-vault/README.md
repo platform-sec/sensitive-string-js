@@ -150,9 +150,25 @@ alone or a host with no scheme, is refused with a `TypeError` at construction, b
 revealed. The check is made once, toward that host, and three things can carry the request past
 it. A `fetch` of your own is trusted to send to the URL it is handed. A proxy installed through
 Node's global dispatcher or `NODE_USE_ENV_PROXY` is not seen, so the token is revealed into it as
-though the request were direct, and for an `http://` endpoint the proxy reads it. Node's `fetch` follows a redirect and forwards `X-Vault-Token` to another origin (it strips
-`Authorization` and nothing this package sends), so a Vault server, or anything on its path, that
-answers with a cross-origin redirect receives the token whatever host it is bound to.
+though the request were direct, and for an `http://` endpoint the proxy reads it. And a redirect to
+a host in `allowedRedirectHosts` takes the token there unchecked, so list those hosts in the token's
+`destinations` too.
+
+The default transport follows redirects itself rather than leaving them to `fetch`, which follows
+one to another origin and sends `X-Vault-Token` along: the Fetch specification strips only
+`Authorization` at an origin boundary. A redirect within the endpoint's origin is followed, keeping
+the method and body on a 307 or 308 and dropping both on a 303, as `fetch` does, up to five hops. A
+redirect to another origin, the same host under another scheme or port included, is refused with
+`VaultRedirectError` before anything is sent there, unless its host is listed:
+
+```ts
+new VaultSecretSource({
+  endpoint: 'https://vault-1.internal:8200',
+  token,
+  // HA standbys redirect to the active node when request forwarding is off.
+  allowedRedirectHosts: ['vault-2.internal:8200', 'vault-3.internal:8200'],
+});
+```
 
 A token from AppRole or Kubernetes auth has its own lease. `tokenRenewal` renews it on a timer, and a
 renewal failure is surfaced through `onAuthError` rather than retried silently until the token dies.

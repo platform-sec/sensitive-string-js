@@ -1,0 +1,230 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+
+import { VaultRedirectError, fetchTransport } from '../transport.js';
+import { VaultSecretSource } from '../source.js';
+
+/**
+ * Redirects through the default transport, against two local servers on two
+ * origins.
+ *
+ * Node's `fetch` follows a cross-origin redirect and sends `X-Vault-Token` to
+ * the new host, since only `Authorization` is stripped there. The transport
+ * follows redirects itself instead: within the origin, and to a host the
+ * caller listed. `other` stands for the host nobody named, and what it
+ * receives is the assertion.
+ */
+
+const TOKEN = 'LEAKED_TOKEN_vault_redirect';
+
+interface Seen {
+  readonly method: string | undefined;
+  readonly path: string;
+  readonly token: string | undefined;
+  readonly body: string;
+}
+
+function server(handle: (request: IncomingMessage, response: ServerResponse) => void): {
+  server: Server;
+  seen: Seen[];
+} {
+  const seen: Seen[] = [];
+  const made = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => {
+      body += chunk.toString();
+    });
+    request.on('end', () => {
+      const token = request.headers['x-vault-token'];
+      seen.push({
+        method: request.method,
+        path: request.url ?? '',
+        token: typeof token === 'string' ? token : undefined,
+        body,
+      });
+      handle(request, response);
+    });
+  });
+
+  return { server: made, seen };
+}
+
+function listen(made: Server): Promise<string> {
+  return new Promise((resolve) => {
+    made.listen(0, '127.0.0.1', () => {
+      const address = made.address();
+      resolve(typeof address === 'object' && address !== null ? `127.0.0.1:${address.port}` : '');
+    });
+  });
+}
+
+let redirectTo: (request: IncomingMessage) => { status: number; location?: string } = () => ({
+  status: 200,
+});
+
+const origin = server((request, response) => {
+  const path = request.url ?? '';
+
+  if (path.startsWith('/v1/landed')) {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end('{"data":{"ok":true}}');
+    return;
+  }
+
+  const { status, location } = redirectTo(request);
+  response.writeHead(status, location === undefined ? {} : { location });
+  response.end(status === 200 ? '{"data":{"ok":true}}' : '');
+});
+
+const other = server((_request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' });
+  response.end('{"data":{"ok":true}}');
+});
+
+let originHost = '';
+let otherHost = '';
+
+beforeAll(async () => {
+  originHost = await listen(origin.server);
+  otherHost = await listen(other.server);
+});
+
+afterAll(() => {
+  origin.server.close();
+  other.server.close();
+});
+
+afterEach(() => {
+  origin.seen.length = 0;
+  other.seen.length = 0;
+  redirectTo = () => ({ status: 200 });
+});
+
+function transport(allowedRedirectHosts?: string[]) {
+  return fetchTransport({
+    endpoint: `http://${originHost}`,
+    ...(allowedRedirectHosts === undefined ? {} : { allowedRedirectHosts }),
+  });
+}
+
+const GET = { method: 'GET', path: 'kv/data/x', headers: { 'X-Vault-Token': TOKEN } } as const;
+
+describe('a redirect to another origin', () => {
+  it('is refused before a request reaches it', async () => {
+    redirectTo = () => ({ status: 307, location: `http://${otherHost}/v1/stolen?q=1` });
+
+    const error = await transport()
+      .request(GET)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(VaultRedirectError);
+    expect((error as VaultRedirectError).status).toBe(307);
+    expect(String(error)).toContain(otherHost);
+    expect(String(error)).not.toContain(TOKEN);
+    expect(String(error)).not.toContain('stolen');
+    expect(other.seen).toEqual([]);
+  });
+
+  it.each([301, 302, 303, 308])('is refused for a %i too', async (status) => {
+    redirectTo = () => ({ status, location: `http://${otherHost}/v1/stolen` });
+
+    await expect(transport().request(GET)).rejects.toThrow(VaultRedirectError);
+    expect(other.seen).toEqual([]);
+  });
+
+  it('is refused for the same host under another scheme or port', async () => {
+    const [hostname] = originHost.split(':');
+    redirectTo = () => ({ status: 307, location: `http://${hostname ?? ''}:1/v1/landed` });
+
+    await expect(transport().request(GET)).rejects.toThrow(VaultRedirectError);
+  });
+
+  it('is followed to a host listed in allowedRedirectHosts, with the token', async () => {
+    redirectTo = () => ({ status: 307, location: `http://${otherHost}/v1/landed` });
+
+    const response = await transport([otherHost]).request(GET);
+
+    expect(response.status).toBe(200);
+    expect(other.seen).toEqual([expect.objectContaining({ path: '/v1/landed', token: TOKEN })]);
+  });
+
+  it('is followed through the source when it names the host', async () => {
+    redirectTo = () => ({ status: 307, location: `http://${otherHost}/v1/landed` });
+
+    const allowed = new VaultSecretSource({
+      endpoint: `http://${originHost}`,
+      token: new SensitiveString(TOKEN, 'credential', 'vault-token'),
+      allowedRedirectHosts: [otherHost],
+    });
+    const refused = new VaultSecretSource({
+      endpoint: `http://${originHost}`,
+      token: new SensitiveString(TOKEN, 'credential', 'vault-token'),
+    });
+
+    await expect(refused.renewToken()).rejects.toThrow(VaultRedirectError);
+    expect(other.seen).toEqual([]);
+
+    await allowed.renewToken();
+    expect(other.seen).toEqual([expect.objectContaining({ token: TOKEN })]);
+  });
+});
+
+describe('a redirect within the origin', () => {
+  it('is followed', async () => {
+    redirectTo = () => ({ status: 307, location: '/v1/landed' });
+
+    const response = await transport().request(GET);
+
+    expect(response.body).toEqual({ data: { ok: true } });
+    expect(origin.seen.map(({ path }) => path)).toEqual(['/v1/kv/data/x', '/v1/landed']);
+  });
+
+  it('keeps the method and body on a 307, and drops both on a 303', async () => {
+    const post = { ...GET, method: 'POST', body: { increment: 1 } } as const;
+
+    redirectTo = () => ({ status: 307, location: '/v1/landed' });
+    await transport().request(post);
+    redirectTo = () => ({ status: 303, location: '/v1/landed' });
+    await transport().request(post);
+
+    expect(origin.seen.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ['POST', '/v1/kv/data/x', '{"increment":1}'],
+      ['POST', '/v1/landed', '{"increment":1}'],
+      ['POST', '/v1/kv/data/x', '{"increment":1}'],
+      ['GET', '/v1/landed', ''],
+    ]);
+  });
+
+  it('is refused after five hops', async () => {
+    redirectTo = () => ({ status: 307, location: '/v1/again' });
+
+    await expect(transport().request(GET)).rejects.toThrow(/after 5 redirects/);
+    expect(origin.seen).toHaveLength(5);
+  });
+
+  it('is refused when it names no location', async () => {
+    redirectTo = () => ({ status: 302 });
+
+    await expect(transport().request(GET)).rejects.toThrow(/no location/);
+  });
+});
+
+describe('allowedRedirectHosts', () => {
+  it.each(['https://vault-2.internal', 'vault-2.internal/v1', 'user@vault-2.internal', ''])(
+    'refuses %j at construction',
+    (entry) => {
+      expect(() => transport([entry])).toThrow(TypeError);
+    }
+  );
+
+  it('refuses a list that is not an array', () => {
+    expect(() =>
+      fetchTransport({
+        endpoint: 'http://vault.internal',
+        allowedRedirectHosts: 'vault-2.internal' as unknown as string[],
+      })
+    ).toThrow(TypeError);
+  });
+});

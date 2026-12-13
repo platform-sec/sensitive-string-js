@@ -59,11 +59,43 @@ export class VaultRequestError extends Error {
   }
 }
 
+/**
+ * A redirect the default transport would not follow.
+ *
+ * Node's `fetch` follows a redirect to another origin and sends `X-Vault-Token`
+ * along, since the Fetch specification strips only `Authorization` there, so a
+ * Vault server or anything in front of it could send the token to a host
+ * nobody named. The transport follows a redirect itself: a same-origin one,
+ * and one to a host in `allowedRedirectHosts`. Anything else stops here,
+ * before a request is sent toward the new host. The error names the host,
+ * never the path or query the server sent, which can carry a value.
+ */
+export class VaultRedirectError extends Error {
+  override readonly name = 'VaultRedirectError';
+
+  constructor(
+    readonly status: number,
+    readonly path: string,
+    readonly reason: string
+  ) {
+    super(`Vault request to '${path}' was redirected (status ${String(status)}): ${reason}.`);
+  }
+}
+
 export interface FetchTransportOptions {
   /** The API base, such as `https://vault.internal:8200`. */
   readonly endpoint: string;
   /** Injected for tests and for a caller with their own agent. Defaults to global `fetch`. */
   readonly fetch?: typeof globalThis.fetch;
+  /**
+   * Hosts (`host` or `host:port`, as `new URL(url).host` gives them) a
+   * redirect to another origin may go to, with the token. A redirect within
+   * the endpoint's origin is followed without one. Vault's HA standbys
+   * redirect to the active node when request forwarding is off: list the
+   * nodes here, and in the token's `destinations` if it has any, since the
+   * token's binding is checked once, toward the endpoint.
+   */
+  readonly allowedRedirectHosts?: readonly string[];
   /** Request timeout in milliseconds. */
   readonly timeoutMs?: number;
   /** Whether a failure carries Vault's own `errors` array. Defaults to true. */
@@ -71,6 +103,47 @@ export interface FetchTransportOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Redirect hops followed for one request before it is refused. */
+const MAX_REDIRECTS = 5;
+
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * The allowed redirect hosts, lowercased, each refused at construction unless
+ * it is a bare host: a URL, a path or userinfo in the list would match
+ * nothing and only look like a constraint.
+ */
+function redirectHosts(given: readonly string[] | undefined): ReadonlySet<string> {
+  if (given === undefined) {
+    return new Set();
+  }
+
+  if (!Array.isArray(given)) {
+    throw new TypeError('fetchTransport: allowedRedirectHosts is a list of hosts.');
+  }
+
+  return new Set(
+    given.map((entry: unknown) => {
+      let host: string | undefined;
+
+      try {
+        host = typeof entry === 'string' ? new URL(`https://${entry}`).host : undefined;
+      } catch {
+        host = undefined;
+      }
+
+      if (host === undefined || host === '' || host !== String(entry).toLowerCase()) {
+        throw new TypeError(
+          'fetchTransport: each allowedRedirectHosts entry is a host such as ' +
+            "'vault-2.internal:8200', with no scheme, path or userinfo."
+        );
+      }
+
+      return host;
+    })
+  );
+}
 
 /** Vault's error shape, which is an array of strings under `errors`. */
 function serverErrors(body: unknown): string[] {
@@ -104,6 +177,7 @@ export function fetchTransport(input: FetchTransportOptions): VaultTransport {
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const includeServerErrors = options.includeServerErrors ?? true;
+  const allowedHosts = redirectHosts(options.allowedRedirectHosts);
 
   return {
     async request(given: VaultRequest): Promise<VaultResponse> {
@@ -125,15 +199,76 @@ export function fetchTransport(input: FetchTransportOptions): VaultTransport {
       }, timeoutMs);
 
       try {
-        const response = await doFetch(url, {
-          method: request.method,
-          headers: {
-            ...request.headers,
-            ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
-          },
-          ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-          signal: controller.signal,
-        });
+        let target = url;
+        let method: string = request.method;
+        let sent = request.body === undefined ? undefined : JSON.stringify(request.body);
+        let response: Response;
+
+        for (let hops = 0; ; hops += 1) {
+          response = await doFetch(target, {
+            method,
+            headers: {
+              ...request.headers,
+              ...(sent === undefined ? {} : { 'content-type': 'application/json' }),
+            },
+            ...(sent === undefined ? {} : { body: sent }),
+            redirect: 'manual',
+            signal: controller.signal,
+          });
+
+          if (!REDIRECT_STATUSES.has(response.status)) {
+            break;
+          }
+
+          // Drained, so the connection is released before the next hop.
+          await response.body?.cancel();
+
+          const location = response.headers.get('location');
+          let next: URL | undefined;
+
+          try {
+            next = location === null ? undefined : new URL(location, target);
+          } catch {
+            next = undefined;
+          }
+
+          if (next === undefined) {
+            throw new VaultRedirectError(
+              response.status,
+              request.path,
+              'the response named no location that parses'
+            );
+          }
+
+          if (next.origin !== target.origin && !allowedHosts.has(next.host)) {
+            throw new VaultRedirectError(
+              response.status,
+              request.path,
+              `refused to send the token to '${next.host}', another origin. ` +
+                'List it in allowedRedirectHosts to follow it'
+            );
+          }
+
+          if (hops + 1 >= MAX_REDIRECTS) {
+            throw new VaultRedirectError(
+              response.status,
+              request.path,
+              `stopped after ${String(MAX_REDIRECTS)} redirects`
+            );
+          }
+
+          // As `fetch` would: a 303, and a 301 or 302 answering a POST, is
+          // followed as a GET without the body; a 307 or 308 keeps both.
+          if (
+            response.status === 303 ||
+            ((response.status === 301 || response.status === 302) && method === 'POST')
+          ) {
+            method = 'GET';
+            sent = undefined;
+          }
+
+          target = next;
+        }
 
         const text = await response.text();
         let body: unknown;

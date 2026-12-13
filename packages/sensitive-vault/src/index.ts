@@ -59,7 +59,7 @@ export {
 } from './kv.js';
 export type { KvRead, KvVersion, VaultMount } from './kv.js';
 
-export { VaultRequestError, fetchTransport } from './transport.js';
+export { VaultRedirectError, VaultRequestError, fetchTransport } from './transport.js';
 export type {
   FetchTransportOptions,
   VaultRequest,

@@ -114,6 +114,12 @@ export interface VaultSecretSourceOptions extends SecretSourceOptions {
   /** Injected `fetch`, for the default transport. */
   readonly fetch?: typeof globalThis.fetch;
   /**
+   * Hosts a redirect to another origin may take the token to, for the default
+   * transport; any other cross-origin redirect is refused with
+   * `VaultRedirectError`. Ignored when `transport` is given.
+   */
+  readonly allowedRedirectHosts?: readonly string[];
+  /**
    * Called when a token renewal fails.
    *
    * A long-lived process holding a token from AppRole or Kubernetes auth has to
@@ -194,6 +200,9 @@ export class VaultSecretSource extends BaseSecretSource {
       fetchTransport({
         endpoint: options.endpoint ?? '',
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+        ...(options.allowedRedirectHosts === undefined
+          ? {}
+          : { allowedRedirectHosts: options.allowedRedirectHosts }),
       });
     this.#tokenTags =
       options.transport === undefined ? endpointTags(options.endpoint ?? '') : undefined;
