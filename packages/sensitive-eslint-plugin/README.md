@@ -58,7 +58,8 @@ Or set rules individually:
 }
 ```
 
-Those six are the untyped rules. `no-stringify-sensitive` and `prefer-safe-log`
+Those are five of the seven untyped rules; `no-password-fast-hash` and
+`no-allow-unaudited` are set the same way. `no-stringify-sensitive` and `prefer-safe-log`
 are set the same way, under a config that gives them a program: see
 [Type-aware linting](#type-aware-linting).
 
@@ -107,14 +108,14 @@ them to it.
 
 `recommended` errors on the three rules that catch a value escaping, and on
 `no-allow-unaudited`, which catches an audit control being switched off and is
-never wrong about it. It warns on the three that reason about something they
+rarely wrong about it. It warns on the three that reason about something they
 cannot see: a context installed in a caller, a class supplied through a spread,
 and a password recognised by what the variable holding it is called. A warning
 is the honest severity for a check that can be wrong.
 
 `strict` raises everything to error, requires a `reason` in every reveal
-context, and sets `allowWithContext: false` on `no-network-sensitive`, so the
-only way a value leaves the process is `serialize()`.
+context, and sets `allowWithContext: false` on `no-network-sensitive`, so an
+audited `reveal()` written into a recognised network call is reported too.
 
 ## Type-aware linting
 
@@ -178,8 +179,7 @@ satisfy a signature and decide nothing, so accepting them would make passing
 with it.
 
 Beyond that, every rule has a shape it cannot see and a shape it reports too
-eagerly. Each rule's documentation ends with a "Known limits" section saying
-which. Three general points:
+eagerly. Each rule's documentation says which, most under "Known limits". Three general points:
 
 - **A logger or HTTP client under an unfamiliar name is invisible.** Every rule
   that matches one takes an option naming the ones a project uses.
@@ -187,12 +187,13 @@ which. Three general points:
   the point of use, which is better practice anyway: it keeps the raw string's
   lifetime as short as the library can make it.
 - **The two type-aware rules match a type by its name**, so anything called
-  `SensitiveString` or `Sensitive` counts and a project's own wrapper does not
-  until `sensitiveTypes` names it. `Sensitive` is the base class of every
-  value, and the only name a value of a `createSensitive()` class has; a project
+  `SensitiveString` or `Sensitive` counts, and so does a class that extends
+  either, through its base types. A project's own wrapper that extends neither
+  does not until `sensitiveTypes` names it. `Sensitive` is the base class of every
+  value, so a `createSensitive()` class's values are matched through it; a project
   with an unrelated type of that name has it matched too. Resolving the declaration back to this library
-  would be more precise and would break under bundlers, path aliases and
-  re-exports.
+  would be more precise and harder to keep working under bundlers, path aliases
+  and re-exports.
 
 ## License
 
