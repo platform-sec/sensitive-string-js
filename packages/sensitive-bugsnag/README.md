@@ -168,6 +168,19 @@ Bugsnag.start(withSensitiveScrubbing(config, { denyPaths: [...BUGSNAG_BODY_PATHS
   in the encoder, so a denied key name added there is still censored; a key outside the denylist
   added that late is genuinely not covered. There is a test asserting this gap by executing it, so
   this paragraph and the behaviour cannot drift apart.
+- **What `client.addOnError()` or a `contextualize()` callback adds.** Both append after the config
+  callbacks, so they run after the scrubber too, and they have the same gap as a per-notify
+  callback: `redactedKeys` still censors a denied key in metadata, the breadcrumbs, `request` and
+  `response`, and nothing censors a raw value they write into the context or the user. Put a
+  callback that adds data in the config's `onError` instead. A framework plugin that adds its
+  request with `addOnError(fn, true)` goes to the front and is covered.
+- **A raw object logged to the console.** The SDK's console breadcrumbs turn an object argument into
+  a JSON string before any callback runs, so `console.log({ authorization })` arrives as one string
+  with no key left to match. A wrapped value in it renders as its marker.
+- **What the SDK prints for an uncaught exception or an unhandled rejection.** The default
+  `onUncaughtException` and `onUnhandledRejection` log the error's stack, or `util.inspect` of a
+  thrown non-Error, through the SDK's logger. The event they send is scrubbed; the printed line is
+  not, and it is what Node would have printed without Bugsnag.
 - **The value an application revealed and then logged.** By the time a breadcrumb exists it is an
   ordinary string, indistinguishable from data the application meant to record.
 - **Anything already in `req.headers`.** The raw header string existed before the SDK read it and

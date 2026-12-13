@@ -421,6 +421,25 @@ describe('the caller own state', () => {
     expect(second[0]?.metaData.refresh_token).toBe('[REDACTED]');
     expect(second[0]?.metaData.note).toBe('keep');
   });
+
+  // TEST-BUGSNAG-FEATURE-FLAGS
+  it('keeps the feature flags it scrubbed', async () => {
+    // `getFeatureFlags()` answers in the wire shape, `{ featureFlag, variant }`,
+    // and `addFeatureFlags()` takes `{ name, variant }`. Written back as read,
+    // every flag lacked a `name` and every event went out with none.
+    const client = createClient(endpoint, withSensitiveScrubbing({ apiKey: API_KEY }));
+
+    client.addFeatureFlag('checkout', 'blue');
+    client.addFeatureFlag('bare');
+    client.addFeatureFlag('rollout', String(new SensitiveString('raw-value', 'credential')));
+    await notify(client, new Error('boom'));
+
+    expect(endpoint.capture.lastEvent()['featureFlags']).toEqual([
+      { featureFlag: 'checkout', variant: 'blue' },
+      { featureFlag: 'bare' },
+      { featureFlag: 'rollout', variant: '[REDACTED:credential]' },
+    ]);
+  });
 });
 
 describe('opt-in policy pieces', () => {

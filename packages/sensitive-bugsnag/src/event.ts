@@ -399,8 +399,13 @@ function writeUser(event: Event, scrubbed: unknown): void {
  * Replace the feature flags with their scrubbed forms.
  *
  * A variant is a value the application chose and has no key name to match on,
- * so in practice this is stage 1's seam: a wrapped value used as a variant
- * becomes its marker here and nothing else changes.
+ * so in practice this is where an opt-in value shape censors one, and nothing
+ * else changes.
+ *
+ * The two shapes differ. `getFeatureFlags()`, which `readEvent` reads, answers
+ * in the wire shape `{ featureFlag, variant }` and leaves out a variant that is
+ * not a string; `addFeatureFlags()` takes `{ name, variant }`. Handed back as
+ * read, no flag has a `name` and every event goes out with none.
  */
 function writeFeatureFlags(event: Event, scrubbed: unknown): void {
   if (!Array.isArray(scrubbed)) {
@@ -410,12 +415,17 @@ function writeFeatureFlags(event: Event, scrubbed: unknown): void {
   safely(() => {
     event.clearFeatureFlags();
     event.addFeatureFlags(
-      scrubbed.filter(
-        (flag): flag is { name: string; variant?: string | null } =>
-          flag !== null &&
-          typeof flag === 'object' &&
-          typeof (flag as { name: unknown }).name === 'string'
-      )
+      scrubbed.flatMap((flag: unknown) => {
+        if (flag === null || typeof flag !== 'object') {
+          return [];
+        }
+
+        const { featureFlag, variant } = flag as { featureFlag?: unknown; variant?: unknown };
+
+        return typeof featureFlag === 'string'
+          ? [{ name: featureFlag, variant: typeof variant === 'string' ? variant : null }]
+          : [];
+      })
     );
   });
 }
