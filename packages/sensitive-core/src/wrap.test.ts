@@ -924,7 +924,58 @@ describe('a wrap config key nobody reads', () => {
   it('refuses a null entry as not an object', () => {
     expect(() =>
       wrapSensitiveByPath({ a: CANARY }, { a: null } as unknown as SensitiveFieldConfig)
-    ).toThrow(/the entry for 'a' must be an object or undefined/);
+    ).toThrow(/the entry for 'a' must be an object/);
+  });
+
+  it('refuses a key a classification rule is not read for', () => {
+    const spec = {
+      rules: [
+        { pattern: /^id$/, klass: 'plain' },
+        { pattern: /token/, klass: 'credential', options: { ttl: 60_000 } },
+      ],
+      fallback: 'plain',
+    } as unknown as { fallback: 'plain' };
+
+    expect(() => wrapSensitiveByClassification({ token: CANARY }, spec)).toThrow(
+      /classification rule at index 1: "options" is not a key it reads; it reads pattern, klass/
+    );
+  });
+
+  it('refuses a bad spec key for a payload that is not an object too', () => {
+    const spec = { fallback: 'credential', fileds: {} } as unknown as { fallback: 'credential' };
+
+    expect(() => checkClassifiedFieldsWrapped(CANARY, spec)).toThrow(/"fileds"/);
+    expect(() => checkClassifiedFieldsWrapped(null, spec)).toThrow(/"fileds"/);
+  });
+
+  it('quotes at most 64 characters of a key name', () => {
+    const name = `t${'x'.repeat(99)}`;
+    let thrown: unknown;
+
+    try {
+      wrapSensitiveByPath({ a: CANARY }, {
+        a: { klass: 'credential', [name]: 1 },
+      } as unknown as SensitiveFieldConfig);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(String(thrown)).toContain(`"${name.slice(0, 64)}..."`);
+    expect(String(thrown)).not.toContain(name.slice(0, 65));
+  });
+
+  it('refuses a missing entry, naming the path', () => {
+    expect(() =>
+      wrapSensitiveByPath({ a: CANARY }, { a: undefined } as unknown as SensitiveFieldConfig)
+    ).toThrow(/the entry for 'a' must be a class name or an object/);
+  });
+
+  it('is exported from the root for code that checks its own options', async () => {
+    const root = await import('./index.js');
+
+    expect(() =>
+      root.refuseUnreadKeys({ fields: {}, option: 1 }, ['fields'], 'myMiddleware')
+    ).toThrow(/myMiddleware: "option" is not a key it reads; it reads fields/);
   });
 
   it('still wraps with every key it reads', () => {

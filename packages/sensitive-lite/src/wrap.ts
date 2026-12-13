@@ -11,7 +11,7 @@ import type {
   RevealContext,
   SensitiveStringOptions,
 } from './types.js';
-import { assignOwn } from './own-property.js';
+import { assignOwn, refuseUnreadKeys } from './own-property.js';
 import { compileClassification } from './classification.js';
 import type { ClassificationSpec, CompiledClassification, FieldClass } from './classification.js';
 import { registerLibraryFile } from './library-files.js';
@@ -255,64 +255,30 @@ function refuseListConfig(config: unknown, where: string): void {
   }
 }
 
-/** How much of an unknown key's name a refusal quotes. */
-const MAX_KEY_NAME = 64;
-
 /** What a path's entry and the classification wrap's options are read for. */
 const FIELD_KEYS: readonly string[] = ['klass', 'label', 'options'];
 const CLASSIFIED_KEYS: readonly string[] = ['label', 'options'];
 const SPEC_KEYS: readonly string[] = ['fields', 'rules', 'fallback'];
 
 /**
- * Refuse a key the wrap does not read, naming it, as the constructors refuse an
- * option no class reads. `{ klass, ttl }` for `{ klass, options: { ttl } }`, or
- * `{ ttl }` handed to `wrapSensitiveByClassification` for `{ options: { ttl } }`,
- * wrapped every value with no deadline. Every string key below
- * `Object.prototype` is checked, as `ownOptions()` takes them, but
- * `constructor` and a key set to `undefined`.
+ * {@link refuseUnreadKeys} for each entry of a path config. A missing entry is
+ * refused here too: `{ a: undefined }` reached the wrap as a property read of
+ * `undefined`, a TypeError that named nothing.
  */
-function refuseUnknownKeys(given: unknown, known: readonly string[], where: string): void {
-  if (given === undefined) {
-    return;
-  }
-
-  if (given === null || typeof given !== 'object' || Array.isArray(given)) {
-    throw new TypeError(`${where} must be an object or undefined`);
-  }
-
-  for (
-    let level: object | null = given;
-    level !== null && level !== Object.prototype;
-    level = Object.getPrototypeOf(level) as object | null
-  ) {
-    for (const name of Reflect.ownKeys(level)) {
-      if (typeof name !== 'string' || name === 'constructor' || known.includes(name)) {
-        continue;
-      }
-
-      if (Reflect.get(given, name) === undefined) {
-        continue;
-      }
-
-      const shown = name.length > MAX_KEY_NAME ? `${name.slice(0, MAX_KEY_NAME)}...` : name;
-
-      throw new TypeError(
-        `${where}: ${JSON.stringify(shown)} is not a key it reads; it reads ${known.join(', ')}. ` +
-          'A key nobody reads is a constraint the wrapped values would not have'
-      );
-    }
-  }
-}
-
-/** {@link refuseUnknownKeys} for each object entry of a path config. */
 function refuseUnknownEntryKeys(
   entries: readonly [string, SensitiveFieldConfig<object>[string]][],
   where: string
 ): void {
   for (const [path, fieldConfig] of entries) {
-    if (typeof fieldConfig !== 'string') {
-      refuseUnknownKeys(fieldConfig, FIELD_KEYS, `${where}: the entry for '${path}'`);
+    if (typeof fieldConfig === 'string') {
+      continue;
     }
+
+    if ((fieldConfig as unknown) === undefined) {
+      throw new TypeError(`${where}: the entry for '${path}' must be a class name or an object`);
+    }
+
+    refuseUnreadKeys(fieldConfig, FIELD_KEYS, `${where}: the entry for '${path}'`);
   }
 }
 
@@ -674,13 +640,13 @@ function wrapByClassification<T extends object>(
   }
 
   refuseInstanceRoot(obj, 'wrapSensitiveByClassification');
-  refuseUnknownKeys(options, CLASSIFIED_KEYS, 'wrapSensitiveByClassification: the options');
+  refuseUnreadKeys(options, CLASSIFIED_KEYS, 'wrapSensitiveByClassification: the options');
 
   const compiled = compileClassification(spec);
   // The spec at the call site rather than in `compileClassification`, which
   // other packages compile their own specs through: `{ fallback, options }`
   // passed as the spec wrapped every value with no deadline and no label.
-  refuseUnknownKeys(spec, SPEC_KEYS, 'wrapSensitiveByClassification: the spec');
+  refuseUnreadKeys(spec, SPEC_KEYS, 'wrapSensitiveByClassification: the spec');
   // The clone is bounded too, so a payload nested thousands deep is refused
   // with the walk's TypeError rather than overflowing the stack first.
   const result = deepClone(obj, 'wrapSensitiveByClassification', MAX_CLASSIFIED_DEPTH) as
@@ -751,7 +717,7 @@ export function checkClassifiedFieldsWrapped(
 ): { allWrapped: boolean; unwrappedPaths: string[] } {
   const unwrappedPaths: string[] = [];
   const compiled = compileClassification(spec);
-  refuseUnknownKeys(spec, SPEC_KEYS, 'checkClassifiedFieldsWrapped: the spec');
+  refuseUnreadKeys(spec, SPEC_KEYS, 'checkClassifiedFieldsWrapped: the spec');
 
   if (isContainer(obj)) {
     walkLeaves(
@@ -829,6 +795,9 @@ export function unwrapSensitiveByPath<T extends object>(
  * @param sampleObj - A sample object to validate against
  * @param config - The sensitive field configuration to validate
  * @returns `valid`, plus `missingPaths` and `unwrappablePaths`
+ * @throws TypeError If an entry is missing, is not a class name or an object,
+ *   or holds a key other than `klass`, `label` and `options`, which
+ *   `wrapSensitiveByPath` would refuse; the message names this function
  *
  * @example
  * ```ts

@@ -12,8 +12,11 @@ constructor's options, every string key below `Object.prototype` is checked; a k
 `undefined` and `constructor` are taken as absent. The same holds for the pair `wrapFor()` makes
 for a class. A classification spec is checked for its own keys (`fields`, `rules`, `fallback`) by
 `wrapSensitiveByClassification()` and `checkClassifiedFieldsWrapped()`, so `{ fallback, options }`
-passed as the spec is refused rather than wrapping with no deadline; the packages that compile a
-spec of their own (secrets, env, sops, typeorm) are unchanged. `validateSensitiveFieldConfig()`
-throws on the key the wrap would refuse, with the same message, rather than reporting the config
-valid. An entry that is `null` or another non-object is refused as one; each entry is read once, so
-the entry checked is the entry wrapped.
+passed as the spec is refused rather than wrapping with no deadline; a package that compiles a
+spec of its own (secrets, env, sops, typeorm) checks that spec's keys itself, or not at all. A classification rule
+is read for `pattern` and `klass`, and one carrying another key is refused, in every package that
+compiles a spec, since they share the compiler. `validateSensitiveFieldConfig()` throws on the key
+the wrap would refuse, naming itself, rather than reporting the config valid. A missing entry, or
+one that is `null` or another non-object, is refused naming its path; each entry is read once, so
+the entry checked is the entry wrapped. `refuseUnreadKeys(given, known, where)`, the check itself,
+is exported from both roots for code that reads its own options or configs.

@@ -1,4 +1,7 @@
-import { ownOptions } from './own-property.js';
+import { ownOptions, refuseUnreadKeys } from './own-property.js';
+
+/** What a classification rule is read for. */
+const RULE_KEYS: readonly string[] = ['pattern', 'klass'];
 import type { SensitivityClass } from './types.js';
 
 /**
@@ -152,6 +155,9 @@ function compileSpec(given: ClassificationSpec): CompiledClassification {
       throw new Error(`Invalid classification rule at index ${index}: pattern must be a RegExp.`);
     }
     assertFieldClass(rule.klass, `rule at index ${index}`);
+    // `{ pattern, klass, options: { ttl } }` classed the key and dropped the
+    // deadline, which only the wrap's own options carry.
+    refuseUnreadKeys(rule, RULE_KEYS, `classification rule at index ${String(index)}`);
 
     return { pattern: stateless(rule.pattern), klass: rule.klass };
   });

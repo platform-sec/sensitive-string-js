@@ -88,7 +88,7 @@ export {
 export { isSensitiveStringValue, NotSensitiveStringError } from './facade-functions.js';
 // For code that reads an options object: a copy holding only what its caller
 // set, so a field on a polluted Object.prototype is not read as the caller's.
-export { ownOptions } from '@platform-sec/sensitive-string-lite';
+export { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-lite';
 
 // The base every refusal extends, so a caller can catch any of them at once
 export { SensitiveStringError, GuardRefusal } from '@platform-sec/sensitive-string-lite';

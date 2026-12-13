@@ -2162,8 +2162,9 @@ sensitiveClassesIn(obj: unknown): Set<SensitivityClass>;
 // A key neither reads, `{ klass, ttl }` for `{ klass, options: { ttl } }` in a
 // path's entry or `{ ttl }` for `{ options: { ttl } }` as the classification
 // options, throws a TypeError naming it before anything is wrapped. So does a
-// spec key other than fields, rules and fallback, and validateSensitiveFieldConfig
-// throws where the wrap would.
+// spec key other than fields, rules and fallback, a rule key other than pattern
+// and klass, and validateSensitiveFieldConfig throws where the wrap would.
+// refuseUnreadKeys(given, known, where) is the check, for your own options.
 wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig): T;
 unwrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig, ctx?: RevealContext): T;
 validateSensitiveFieldConfig(sample: unknown, config: SensitiveFieldConfig):

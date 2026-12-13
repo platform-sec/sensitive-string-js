@@ -189,6 +189,10 @@ const facadeWrap = wrapFor(SensitiveString);
  * @param obj - The object containing sensitive data
  * @param config - Mapping of dot-notation paths to class or class-and-label configuration
  * @returns A deep clone of the object with specified fields wrapped as SensitiveString
+ * @throws TypeError If an entry is missing, is not a class name or an object,
+ *   or holds a key other than `klass`, `label` and `options`, before anything
+ *   is wrapped. `{ klass, ttl }` for `{ klass, options: { ttl } }` is the case
+ *   this catches.
  *
  * @remarks
  * - Wraps a string at a declared path, and every string element of an array
@@ -271,6 +275,9 @@ export function wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveF
  * @param spec - Which keys become which class
  * @param options - A label and construction options for every wrapped leaf
  * @returns A deep clone with every classified string leaf wrapped
+ * @throws TypeError If the spec holds a key other than `fields`, `rules` and
+ *   `fallback`, a rule one other than `pattern` and `klass`, or `options` one
+ *   other than `label` and `options`, before anything is wrapped.
  * @throws TypeError For a payload nested more than 64 levels deep, or a
  *   string leaf whose dot path, indices included, is longer than 256
  *   characters. Each leaf is classified against its whole path, so the walk

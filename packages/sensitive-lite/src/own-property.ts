@@ -113,3 +113,56 @@ export function ownOptions(options: unknown): unknown {
 
   return copy;
 }
+
+/** How much of an unread key's name a refusal quotes. */
+const MAX_KEY_NAME = 64;
+
+/**
+ * Refuse a key of an options or config object that nothing reads, naming it.
+ *
+ * A key nobody reads is a constraint the caller believes they set: `{ klass,
+ * ttl }` where `{ klass, options: { ttl } }` was meant wrapped every value with
+ * no deadline, and a middleware's `options` beside its `fields` was dropped the
+ * same way. Every string key below `Object.prototype` is checked, as
+ * {@link ownOptions} takes them, inherited and non-enumerable ones included;
+ * `constructor` and a key set to `undefined` are taken as absent. A polluted
+ * `Object.prototype` is not walked, so it cannot make every object refuse.
+ *
+ * @param given - The object to check; `undefined` passes
+ * @param known - The keys its reader reads
+ * @param where - What it is, for the message: `sensitiveBody.fields['password']`
+ * @throws TypeError If `given` is neither an object nor `undefined`, or holds
+ *   a key not in `known`. The message names the key, never a value
+ */
+export function refuseUnreadKeys(given: unknown, known: readonly string[], where: string): void {
+  if (given === undefined) {
+    return;
+  }
+
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) {
+    throw new TypeError(`${where} must be an object`);
+  }
+
+  for (
+    let level: object | null = given;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    for (const name of Reflect.ownKeys(level)) {
+      if (typeof name !== 'string' || name === 'constructor' || known.includes(name)) {
+        continue;
+      }
+
+      if (Reflect.get(given, name) === undefined) {
+        continue;
+      }
+
+      const shown = name.length > MAX_KEY_NAME ? `${name.slice(0, MAX_KEY_NAME)}...` : name;
+
+      throw new TypeError(
+        `${where}: ${JSON.stringify(shown)} is not a key it reads; it reads ${known.join(', ')}. ` +
+          'A key nobody reads is a constraint the wrapped values would not have'
+      );
+    }
+  }
+}
