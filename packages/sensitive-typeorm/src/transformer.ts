@@ -28,7 +28,7 @@ import type {
  */
 const reportedPlainWrites = new Set<string>();
 
-/** Reset the once-per-path report. Exported for tests. */
+/** Reset the once-per-path report. For tests, from the `/testing` subpath alone. */
 export function resetPlainWriteReports(): void {
   reportedPlainWrites.clear();
 }

@@ -57,13 +57,7 @@
  * @packageDocumentation
  */
 
-export {
-  classificationOf,
-  classifiedColumnNames,
-  resetClassifiedColumnNames,
-  resetPlainWriteReports,
-  sensitiveMapping,
-} from './column.js';
+export { classificationOf, classifiedColumnNames, sensitiveMapping } from './column.js';
 export type { SensitiveMapping } from './column.js';
 
 export { checkSchema, classifiedColumns } from './check.js';

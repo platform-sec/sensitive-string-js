@@ -49,7 +49,7 @@ export type {
   EntityMetadataLike,
 } from './schema.js';
 
-export { brandOf, resetPlainWriteReports, sensitiveColumn } from './transformer.js';
+export { brandOf, sensitiveColumn } from './transformer.js';
 
 export { assertParametersSafe, guardParameters } from './guard.js';
 

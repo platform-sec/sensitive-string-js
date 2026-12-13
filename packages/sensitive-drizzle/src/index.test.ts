@@ -1,6 +1,7 @@
 import { access } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import * as index from './index.js';
+import * as testing from './testing.js';
 
 const exists = (at: string): Promise<boolean> =>
   access(at).then(
@@ -49,6 +50,17 @@ describe('the public surface', () => {
     expect(new index.DrizzleParameterRefusedError('0', 'instance', 's').code).toBe(
       'DRIZZLE_SENSITIVE_PARAMETER'
     );
+  });
+
+  it('exports the resets from /testing alone', () => {
+    // resetClassifiedColumnNames() turns the logger's parameter censor off for
+    // every column built before it, so a call has to be an import a review sees.
+    expect(index).not.toHaveProperty('resetClassifiedColumnNames');
+    expect(index).not.toHaveProperty('resetPlainWriteReports');
+    expect(Object.keys(testing).sort()).toEqual([
+      'resetClassifiedColumnNames',
+      'resetPlainWriteReports',
+    ]);
   });
 
   it('does not export the column factories, which live in the dialect entry points', () => {

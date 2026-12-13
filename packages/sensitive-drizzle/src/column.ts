@@ -56,7 +56,12 @@ export function classifiedColumnNames(): ReadonlySet<string> {
   return classifiedNames;
 }
 
-/** Forget the registered names. Exported for tests. */
+/**
+ * Forget the registered names, which turns `sensitiveLogger`'s parameter
+ * censor off for every column built before the call. For tests, and exported
+ * from the `/testing` subpath alone, so a call in application code is an
+ * import a review can see.
+ */
 export function resetClassifiedColumnNames(): void {
   classifiedNames.clear();
 }
@@ -67,7 +72,7 @@ export function resetClassifiedColumnNames(): void {
  */
 const reportedPlainWrites = new Set<string>();
 
-/** Reset the once-per-path report. Exported for tests. */
+/** Reset the once-per-path report. For tests, from the `/testing` subpath alone. */
 export function resetPlainWriteReports(): void {
   reportedPlainWrites.clear();
 }
