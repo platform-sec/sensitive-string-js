@@ -119,6 +119,7 @@ the name rather than the ARN and the question does not arise.
 | Does the SDK's own logging redact `SecretString`? | Yes. At `info` level the SDK logs the full output object with `"SecretString":"***SensitiveInformation***"` | `@aws-sdk/client-secrets-manager` 3.1126.0, Node 22.15.0 |
 | Does that cover the application's logging? | No. `output.SecretString` is the raw string, and a response object that reaches an error tracker is serialized by the tracker's rules | same |
 | Does the SDK log anything else identifying? | Yes. The same line carries the ARN, which holds the account id | same |
+| What does an error raised on a response carry? | The response, as the non-enumerable `$response`, whose stream holds the collected body; for a body that is not JSON, its first ten characters in the message. This package rebuilds the error without either | 3.1164.0, Node 22.23.4, local endpoint |
 | What does an absent secret raise? | `ResourceNotFoundException` | AWS API docs; fixtures match |
 
 The rest of the wire shape is pinned by the SDK's own TypeScript types: this package's fixtures are
@@ -134,9 +135,22 @@ typed as `GetSecretValueCommandOutput`, so a field it reads has to exist on the 
   that this package cannot clear. JavaScript has no primitive that would let it do better.
 - **The decoded payload copy.** `getJson` and `getAll` materialize the payload as plain strings
   before anything is wrapped, and that copy exists until collection.
-- **An SDK error's own text.** A `ServiceException` propagates unchanged, because its `name` is what
-  callers catch on. AWS's error text describes policy and identifiers rather than values, and this
-  package does not inspect it.
+- **An SDK error's own text.** A service exception keeps its `name`, `message`, `$fault`,
+  `$retryable` and `$metadata`, and its class, because those are what callers catch on. AWS's error
+  text describes policy and identifiers rather than values, and this package does not inspect it.
+  What it does drop is the response: the SDK hangs the HTTP response on every error raised after
+  one arrived, as the hidden `$response`, and when a 200 fails to deserialize (a truncated body, a
+  proxy's page, a `SecretBinary` that is not base64) that response's stream holds the secret. Such
+  an error is rebuilt without `$response`, without fields the SDK copied from the error document,
+  and, when the body itself raised it, without the message, since `JSON.parse` puts the first ten
+  characters of a body that is not JSON into it. `src/__tests__/sdk-errors.test.ts` pins this
+  against the real client.
+- **The SDK's `logger`.** A `logger` passed to `SecretsManagerClient` receives a line per call before
+  this package sees the result. On success `SecretString` and `SecretBinary` arrive as
+  `***SensitiveInformation***`. On failure the SDK logs the error it is about to throw, whole: the
+  error document's message and unmodeled fields, and for a 200 whose body is not JSON, the first ten
+  characters of that body. `NODE_DEBUG=http,https,net,tls` printed nothing from a body. Both are
+  measured on 3.1164.0 and pinned in the same test file.
 - **`aws-secretsmanager-caching`.** An application using it has a cache holding raw strings upstream
   of anything here. Use one cache or the other; this package's holds instances.
 - **Memory dumps and heap persistence before GC**, which is the library-wide limitation.

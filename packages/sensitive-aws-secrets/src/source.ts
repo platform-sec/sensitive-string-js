@@ -12,6 +12,7 @@ import type {
   SecretSourceOptions,
 } from '@platform-sec/sensitive-string-secrets';
 
+import { withoutResponse } from './errors.js';
 import { awsLabel, awsPayload, awsResolvedRef, rotationMetadata, versionField } from './wire.js';
 import type { BinaryEncoding, VersionSlot } from './wire.js';
 
@@ -133,7 +134,9 @@ export class AwsSecretSource extends BaseSecretSource {
         return null;
       }
 
-      throw error;
+      // Without the response the SDK hung on it, which on a body that failed
+      // to deserialize is the secret. See `withoutResponse`.
+      throw withoutResponse(error);
     }
 
     const rotation = this.#readRotation ? await this.#describe(ref) : {};
