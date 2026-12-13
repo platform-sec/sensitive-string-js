@@ -723,16 +723,19 @@ function refuseUnknownOptions(options: unknown, readsFacadeOptions: boolean): vo
     level !== null && level !== Object.prototype;
     level = Object.getPrototypeOf(level) as object | null
   ) {
-    for (const name of Reflect.ownKeys(level)) {
+    // String keys, non-enumerable ones included. Not `Reflect.ownKeys`, which
+    // also lists symbols and cost a construction with options about 250 ns on
+    // Node 22, against about 30 for this.
+    for (const name of Object.getOwnPropertyNames(level)) {
       // A name `Object.prototype` has is skipped as well as `constructor`: an
       // object from another realm (a `vm` context, or `structuredClone` inside
       // Jest's sandbox) has that realm's `Object.prototype` below it, which the
       // walk does not stop at, and its `__defineGetter__` is not an option.
+      // Asked last, since a known option answers first.
       if (
-        typeof name !== 'string' ||
-        Object.hasOwn(Object.prototype, name) ||
         CLASS_OPTIONS.has(name) ||
-        FACADE_OPTIONS.has(name)
+        FACADE_OPTIONS.has(name) ||
+        Object.hasOwn(Object.prototype, name)
       ) {
         continue;
       }

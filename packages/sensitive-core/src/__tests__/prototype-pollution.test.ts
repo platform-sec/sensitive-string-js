@@ -449,6 +449,27 @@ describe('ownOptions', () => {
     expect('constructor' in options).toBe(false);
   });
 
+  it('copies symbol and non-enumerable keys, and the nearer of two levels', () => {
+    const tag = Symbol('tag');
+    const base = { shared: 'base', [tag]: 'base' };
+    const given = Object.defineProperty(
+      Object.create(base) as Record<PropertyKey, unknown>,
+      'hidden',
+      {
+        value: 1,
+        enumerable: false,
+      }
+    );
+    given['shared'] = 'own';
+
+    const options = ownOptions(given);
+
+    expect(options['hidden']).toBe(1);
+    expect(options['shared']).toBe('own');
+    expect(options[tag]).toBe('base');
+    expect(Reflect.ownKeys(options)).toEqual(['hidden', 'shared', tag]);
+  });
+
   it('gives an empty copy for undefined and null, and hands anything else back', () => {
     polluted('flag', true, () => {
       expect((ownOptions(undefined) as { flag?: boolean }).flag).toBeUndefined();

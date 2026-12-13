@@ -77,6 +77,10 @@ registerLibraryFile();
 
 const facadeTag = templateFor(SensitiveString);
 
+// The direct form's tag, built once: building it per call copied its options
+// through `ownOptions()` on every interpolated template.
+const directTag = facadeTag({ ctx: undefined });
+
 /**
  * Options for the configured form of {@link sensitiveTemplate}.
  */
@@ -151,7 +155,7 @@ export const sensitiveTemplate = ((
   ...values: TemplateValue[]
 ) => {
   if (Array.isArray(stringsOrOptions) && 'raw' in stringsOrOptions) {
-    return facadeTag({ ctx: undefined })(stringsOrOptions as TemplateStringsArray, ...values);
+    return directTag(stringsOrOptions as TemplateStringsArray, ...values);
   }
 
   // Anything but an options object is the tag's to refuse, with its message.
