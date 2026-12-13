@@ -5,7 +5,7 @@ Zod integration for SensitiveString - parse and validate input directly into sen
 ## Installation
 
 ```bash
-pnpm add @platform-sec/sensitive-string-zod zod
+pnpm add @platform-sec/sensitive-string-zod @platform-sec/sensitive-string-core zod
 ```
 
 ## Requirements
@@ -15,8 +15,8 @@ pnpm add @platform-sec/sensitive-string-zod zod
 - @platform-sec/sensitive-string-core (peer dependency)
 
 Zod 3 is not supported. A v3 schema and a v4 schema cannot be composed in either direction, and the
-failure is a raw `TypeError` at schema construction rather than a type error, so a peer range
-admitting both majors would be a promise this package could not keep.
+failure comes at parse, as a raw `Error` or `TypeError`, where one direction even type-checks, so a
+peer range admitting both majors would be a promise this package could not keep.
 
 ## Quick Start
 

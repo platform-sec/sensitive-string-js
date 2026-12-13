@@ -16,7 +16,7 @@ In typical system, sensitive data (tokens, PII, secrets) spreads as plain `strin
 **SensitiveString** provides a centralized abstraction that:
 
 - **Marks data as sensitive** at the type level
-- **Redacts by default** in all human-readable contexts
+- **Redacts by default** in every rendering: `toString()`, `toJSON()` and `inspect()`
 - **Forces explicit, auditable access** for raw values
 
 ```typescript
@@ -140,7 +140,7 @@ The `serialize()` method is designed for **secure transmission boundaries** (e.g
 
 ### 2. `reveal()` is the Danger Zone
 Calling `.reveal()` strips all protection. The returned value is a plain JavaScript string.
-*   Once revealed, the value attacks accidental logging protections.
+*   Once revealed, the value escapes accidental logging protections.
 *   Always limit the scope of the revealed variable (e.g., inside a small block).
 *   Avoid passing the revealed value to other functions if possible; pass the `SensitiveString` instead.
 *   Do not call `reveal()` from a `toJSON()`. A redaction walk (`safeLog`, `safeStringify`, the logger serializers) runs an object's `toJSON()` to learn its JSON form and refuses any reveal made from inside it, redacting the object's own properties instead. Return the `SensitiveString` itself and let the walk redact it.
@@ -217,12 +217,14 @@ enumerated at all becomes `UNREADABLE`, the string `'[Unreadable]'`, which is
 honest where an empty object would claim the value had no fields.
 
 The built-in branches are guarded the same way. A Proxy around a `Map`, a
-`Set`, a `Date`, an array or a `SensitiveString` answers `instanceof` through
-the prototype it forwards and then throws from the built-in itself:
+`Set`, a `Date` or a `SensitiveString` answers `instanceof` through the
+prototype it forwards and then throws from the built-in itself, and so does an
+array proxy whose traps refuse (one with an empty handler is read normally):
 `Map.prototype.entries` refuses the proxy as its receiver, a Date proxy throws
 from every method, the `toJSON()` a serializer calls later included, and the
 brand check on the private field refuses the proxy as `toString()`'s receiver.
-Each becomes `UNREADABLE` rather than an exception, and an `Error` whose
+Each becomes `UNREADABLE` rather than an exception (`redactCopy` passes a Date
+proxy through by reference), and an `Error` whose
 `message` is a getter that throws keeps its `name`, with the message read as absent. Its `stack`
 is kept only if something read it before the getter was installed, because V8 formats the stack
 from the message on first read.
@@ -248,10 +250,12 @@ nesting overflows them.
 
 The walks that build output do recurse, so they stop: `redactInStructure`,
 `safeStringify` and `safeLog` put `'[Too deep]'` in place of anything more than
-2000 levels down, and `redactCopy` anything more than 1000. A `toJSON` method
-the walk did not call is never copied into the output, an `Error`'s `name`,
-`message` and `stack` are walked like any other field, and a `Date` comes back
-as a fresh one, without whatever `toJSON` the original carried. `redactCopy`
+2000 levels down, and `redactCopy` anything more than 1000. In
+`redactInStructure`, `safeStringify` and `safeLog`, a `toJSON` method the walk
+did not call is never copied into the output, an `Error`'s `name`, `message`
+and `stack` are walked like any other field, and a `Date` comes back as a fresh
+one, without whatever `toJSON` the original carried; `redactCopy` keeps an own
+`toJSON` and passes a `Date` through by reference. `redactCopy`
 passes an `Error`, a `RegExp`, a `Promise`, a stream and the like through by
 reference, so a serializer still sees what it is, unless one of its own
 properties holds a sensitive value: then it becomes `'[Unreadable]'`.
@@ -340,7 +344,7 @@ instead of writing to `tags`.
 | Spoofing the environment | `setEnvironmentInfo()` is process-global and any code can call it before the lock | `lockEnvironmentInfo()` early in startup, from a source you trust; the restriction guards a config mistake, not a caller who wants the value |
 | Worker threads and child processes | `AsyncLocalStorage` is per isolate, and `structuredClone` strips an instance to `{ klass, label }` | [`toWorkerPayload` / `fromWorkerPayload`](#worker-threads-and-child-processes) carry the values and the context explicitly |
 | Plaintext copies from a worker handoff | Structured cloning copies the value into the worker, and consuming the payload deletes a reference to that copy, not the copy. `toWorkerPayload()` decrypts a sealed value into a string, and the worker rebuilds it unsealed | Measured in `worker-retention.timing.test.ts`; see [what this does not fix](#what-this-does-not-fix). Prefer `withWorkerPayload()`, drop the payload once sent, and keep a `fromBuffer` value out of a handoff |
-| Instrumentation of a revealed value | An HTTP integration reveals into the client's request, and Node's `http` client and undici (the global `fetch` included) publish that request on `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's instrumentation among them, can read the headers, query and body the destination receives, sealed values included | Keep header and body capture off in instrumentation for requests that carry credentials. A value handed to a client without an integration reaches a subscriber as its redaction. Pinned in `introspection-leaks.test.ts` |
+| Instrumentation of a revealed value | An HTTP integration reveals into the client's request, and Node's `http` client and undici (the global `fetch` included) publish that request on `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's instrumentation among them, can read the headers, query and body the destination receives, sealed values included | Keep header and body capture off in instrumentation for requests that carry credentials. A value handed to a client without an integration reaches a subscriber as its redaction, or is refused (undici's `request()`). Pinned in `introspection-leaks.test.ts` |
 | Revocation across a boundary | A value that crosses `serialize()` or a worker handoff leaves the reach of the sender's `revoke()`, the process-global lists and its `revocationRegistry`, and a receiver cannot bind a registry to a rebuilt value | Revoke by label in the receiving worker as well: its own label and pattern lists still reach the copy |
 | V8 heap persistence | Raw values may persist until GC, and a derived value can [retain the original](#derived-values-can-retain-the-original) | Consider WASM-based secure memory for highest sensitivity |
 
@@ -369,7 +373,8 @@ derived value from a 32 MB secret, dropping the secret, and forcing a full GC:
 The 13-character threshold, not the sensitivity class, is what decides this. A
 four-character prefix is a copy; a forty-character one pins 32 MB.
 
-`mask()` is unaffected at any width because `applyMask` builds its output from a
+The built-in `mask()` strategies are unaffected at any width (a `custom` formatter's output is the
+caller's) because `applyMask` builds its output from a
 character array rather than from a range of the source, so the rendering is
 always a fresh string. `substring()`, `slice()` and `trim()` pass through
 the library's internal `transform()` helper to the native string methods and inherit whatever V8
@@ -481,7 +486,7 @@ class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   clear(ctx?: RevealContext): void;
   
   // Manipulation
-  concat(other: string | SensitiveString, ctx?: RevealContext): SensitiveString;
+  concat(other: string | SensitiveString, ctx?: RevealContext): SensitiveString<SensitivityClass>;
   substring(start: number, end?: number, ctx?: RevealContext): SensitiveString<C>;
   map(fn: (value: string) => string, ctx?: RevealContext): SensitiveString<C>;
   trim(ctx?: RevealContext): SensitiveString<C>;
@@ -663,7 +668,7 @@ The `phone` and `ssn` strategies have no shape to fail: they hide every characte
 of the last four digits or a separator they keep, so an unrecognized character is masked rather
 than shown.
 
-The `card` strategy shows the six-digit BIN and the last four digits, which is the PCI-DSS maximum.
+The `card` strategy shows the six-digit BIN and the last four digits, which is the display limit PCI DSS sets for most card numbers.
 It is the only definition of card masking in this repository; a package that needs to mask a PAN
 calls it rather than writing its own. The `email` strategy masks the domain as well as the local
 part, because a full domain leaks the employer or provider, and it hides a one-character local part
@@ -734,10 +739,10 @@ The result is always `credential`, whatever the source was, and it carries the d
 budget and the revocation of the value it came from. Taking the digest and then reading it are two
 exposures of the same budget, so a value with `maxReveals: 1` can be hashed or stored, not both.
 
-A digest of a value an attacker can enumerate is that value behind a lookup table: there are ten
-billion Social Security numbers and a laptop hashes all of them in under a minute. Inheriting the
-constraints is what stops `ssn.hash('sha256')` from being a way to spend one reveal and keep a
-recoverable copy forever.
+A digest of a value an attacker can enumerate is that value behind a lookup table: there are fewer
+than a billion Social Security numbers, and hashing all of them is a short job for one GPU.
+Inheriting the constraints is what stops `ssn.hash('sha256')` from being a way to spend one reveal
+and keep a recoverable copy forever.
 
 For a value that is guessable, salt is not enough, because the salt sits in the same row as the
 digest. Key it:
@@ -1175,8 +1180,9 @@ Choices in sequence multiply, so a pattern also has a backtracking budget of 16 
 quantifier (`*`, `+`, `{2,}`) counts 8, since it chooses among up to 256 lengths of a label; `?`
 counts 1, a range `{1,5}` or an alternation the log2 of its choices, and a fixed count `{4}`
 nothing. That allows two unbounded quantifiers, as in `/^svc-.*-prod-.*$/`, or one with eight
-optional parts, and refuses `/^a.*-b.*-c.*$/`, which took up to 2 s against one 256-character
-label. Patterns at the budget took 4 to 100 ms against the worst label measured. A backreference is
+optional parts, and refuses `/^a.*-b.*-c.*$/`: three unbounded quantifiers over overlapping atoms
+took one to two seconds against one 256-character label. Patterns at the budget took 40 to 100 ms
+against the worst label measured. A backreference is
 refused outright. The bound holds because a label is at most 256 characters. Patterns are copied
 out of the caller's RegExp with `g` and `y` dropped, which would otherwise make a stored pattern
 match every other time it was consulted.
@@ -1294,7 +1300,8 @@ euCustomer.serialize();
 //   restrictions: [{ allowedRegions: ['eu-*'] }] }
 ```
 
-Like the `revoked` flag they can only tighten: a deserialized value starts with none, and there is
+Like the `revoked` flag they can only tighten: a deserialized value has only the restrictions its
+payload carries, and there is
 no spelling of "no restriction" that lifts one. A payload carrying a restriction key this receiver
 does not know is rejected rather than ignored, because ignoring it would enforce part of a
 restriction and report nothing about the rest.
@@ -1401,7 +1408,8 @@ operation the library wants used in place of a reveal.
 
 Derived values carry the binding, and a value derived from two bound values carries both, so it is
 at least as bound as each of them. Bindings cross `serialize()` and `toWorkerPayload()` as data,
-and like every other wire field they can only tighten: a deserialized value starts with none. An
+and like every other wire field they can only tighten: a deserialized value has only the bindings
+its payload carries. An
 empty list, a binding that names nothing, and a host that is really a URL are refused at
 construction rather than read either way.
 
@@ -1693,7 +1701,7 @@ process.on('SIGTERM', async () => {
 | Switch | Default | What it costs | What it buys |
 |---|---|---|---|
 | `trackInstances` | `false` | ~200 bytes per instance, about 40% on top of the instance itself | `clearAllSensitiveValues()` reaches derivatives whose holder you cannot name, which is the only way to break the pin above |
-| `freezeInstances` | `false` | ~51 ns per construction | `klass` and `label` writes, own-property definition, and prototype replacement all throw |
+| `freezeInstances` | `false` | ~51 ns per construction | `klass` and `label` writes, own-property definition, and prototype replacement all fail, and throw in strict-mode code (any ES module) |
 
 Freezing blocks more than the two public fields. An own `toJSON` on an unfrozen instance replaces
 redaction outright on the path most likely to reach a log aggregator, and a `klass` rewrite
@@ -1709,7 +1717,7 @@ credentials in-flight requests are still using and turns a graceful drain into a
 `ClearedSensitiveValueError`s. And be clear about what the window is worth: if the handler ends in
 `process.exit()`, clearing bought nothing, because the heap goes away either way. It is worth
 something while the process keeps running after the drain, and worth nothing against a dump taken
-before the signal, which is most dumps.
+before the signal, which is the common case.
 
 Both switches and the tracked set are per isolate, like every other process-global here. A worker
 thread has its own, and `clearAllSensitiveValues()` on the main thread does not reach a worker's
@@ -1805,7 +1813,7 @@ protects, and it belongs nowhere but a development machine.
 Reveals are counted per value in fixed windows rather than a sliding one, and the warning fires as
 the threshold is crossed and then stays quiet for the rest of the window. A loop revealing a
 thousand times a second produces one line per window instead of a thousand, and a burst that
-straddles a boundary is reported by the window it finishes in.
+straddles a boundary is counted in two parts, reported only if one part reaches the threshold.
 
 The recorded history is also readable:
 
@@ -1895,7 +1903,7 @@ recurse. And it cannot see the notification it subscribed during: the list is re
 mutated, so a notification in flight sees the list it started with.
 
 The registry is process-global, like development mode and memory hygiene, and keyed on
-`Symbol.for()` so a second installed copy of core shares it. Any code in the process can subscribe
+`Symbol.for()` so a second copy of the same version shares it. Any code in the process can subscribe
 or unsubscribe. This protects a dashboard against a missing subscription and not a secret against a
 hostile caller, since no event ever carried one.
 
@@ -1980,7 +1988,7 @@ policy itself around `createDeterministicRedactor`, which is one line that shows
 
 The tag is 12 hex characters by default, and 12 is also the floor. At 48 bits, two distinct values
 collide with probability around one in a million at roughly 24,000 distinct values under one key
-and scope; at the 8 characters the sketch proposed, a one-in-a-thousand collision arrives at about
+and scope; at 8 characters, a one-in-a-thousand collision arrives at about
 3,000, which a support-ticket workload reaches in a week. A collision merges two subjects into one
 in a log, where it reads as a fact rather than as a collision, so the floor is a correctness guard
 as much as a security one. Raise `length` before a workload grows past the bound.
@@ -2110,8 +2118,9 @@ safeLog(obj: unknown): unknown;
 // Safe JSON stringify. Always returns a string: a BigInt becomes its decimal
 // string, and a value JSON cannot represent at all (undefined, a function, a
 // symbol) becomes 'null', where JSON.stringify alone would throw or hand back
-// an undefined its own type declaration denies. The replacer runs first, and
-// receives the holder as `this`, exactly as JSON.stringify's does.
+// an undefined its own type declaration denies. The replacer runs after
+// redaction and before the BigInt conversion, and receives the holder as
+// `this`, exactly as JSON.stringify's does.
 safeStringify(
   obj: unknown,
   options?: {
@@ -2139,13 +2148,13 @@ sensitiveClassesIn(obj: unknown): Set<SensitivityClass>;
 // string element of an array, the path form at a declared path and the
 // classification form wherever the spec reaches; an object or a number at a
 // declared path is left alone and reported by validateSensitiveFieldConfig.
-wrapSensitiveByPath<T>(obj: T, config: SensitiveFieldConfig): T;
-unwrapSensitiveByPath<T>(obj: T, config: SensitiveFieldConfig, ctx?: RevealContext): T;
+wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig): T;
+unwrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig, ctx?: RevealContext): T;
 validateSensitiveFieldConfig(sample: unknown, config: SensitiveFieldConfig):
   { valid: boolean; missingPaths: string[]; unwrappablePaths: string[] };
 checkSensitiveFieldsWrapped(obj: unknown, config: SensitiveFieldConfig):
   { allWrapped: boolean; unwrappedPaths: string[] };
-wrapSensitiveByClassification<T>(
+wrapSensitiveByClassification<T extends object>(
   obj: T,
   spec: ClassificationSpec,
   options?: { label?: string | ((path: string, key: string) => string | undefined); options?: SensitiveStringOptions }
@@ -2259,6 +2268,7 @@ import {
   setupSensitiveMatchers,
   mockRevealContext,
 } from '@platform-sec/sensitive-string-testing';
+import '@platform-sec/sensitive-string-testing/vitest'; // the matcher types
 
 setupSensitiveMatchers(expect);
 
@@ -2314,7 +2324,8 @@ No failure message from this package contains the value it guards. A leak report
 the label, and the path, and quotes the surrounding text with the value replaced by
 `[LEAKED VALUE]`, because an assertion message ends up in a CI log.
 
-A leak check never reports "no leak" because it gave up. The walk has no depth limit, and a reveal
+A leak check never reports "no leak" because it gave up. The walk has no depth limit, a walk that
+stops at 200,000 values throws `LeakScanIncompleteError`, and a reveal
 refused by a deadline or a policy raises `UnreadableSecretError` saying the check did not run.
 
 See [packages/sensitive-testing/README.md](packages/sensitive-testing/README.md) for the full
@@ -2525,8 +2536,9 @@ So the integration has to reveal, and that is where the real problem starts. Mea
 got 16.0.0 and ky 2.1.0, a revealed value survives the call: on the rejection in
 `error.config.headers`, `error.options.headers` and `error.request`, in `error.toJSON()` for axios,
 and on the **resolution** for axios and got, so `console.log(res)` after a successful call prints the
-credential and no error ever existed for an error handler to catch. The error tracking integration
-does not help, because by then the value is a plain `string` and `containsSensitive` returns `false`.
+credential and no error ever existed for an error handler to catch. The error tracking integration's
+instance redaction cannot help, because by then the value is a plain `string` and
+`containsSensitive` returns `false`; only its key denylist can.
 
 ```typescript
 import axios from 'axios';
@@ -2542,7 +2554,7 @@ const res = await api.post('/charges', { amount, card: { number: cardNumber } },
   headers: { Authorization: bearer(token) },
 });
 
-res.data.customer.email; // SensitiveString<'sensitive'>
+res.data.customer.email; // a SensitiveString<'sensitive'> at runtime; pass a type argument to post()
 ```
 
 `bearer(token)` rather than `` `Bearer ${token}` `` is the whole trick: the helper takes the instance,
@@ -2552,8 +2564,8 @@ can read the result. The guard scans three encodings, because a query string car
 that neither literal scan catches.
 
 `allowedHosts` is not optional thinking. A 302 to another origin strips `Authorization`, `Cookie` and
-`Proxy-Authorization` on all five wrapped clients, because the Fetch specification names those three
-and nothing else, and forwards `x-api-key` verbatim. Most providers authenticate with a name outside
+`Proxy-Authorization` on all five wrapped clients, by the specification's rule plus each client's own forbidden-header
+handling, and forwards `x-api-key` verbatim. Many providers authenticate with a name outside
 that set, so a credential sent to a host the caller trusts is delivered to a host they never named, on
 that host's say-so. That exemption is recorded per client, from a measurement of each one, rather than
 assumed from the specification: clients that ignore it exist, so a client this package has not
@@ -2564,8 +2576,8 @@ origin boundary. Which headers those are is derived from what the caller wrapped
 names the library had to guess.
 
 The wrapper owns the call rather than installing a hook: axios's request interceptor sees stringified
-headers and a structured body, got's `beforeRequest` sees the exact mirror image, and `fetch` and
-undici have no hook at all. See
+headers and a structured body, got's `beforeRequest` sees the exact mirror image, `fetch` has no hook,
+and undici's interceptors sit below the request object. See
 [packages/sensitive-http/README.md](packages/sensitive-http/README.md) for the full measurement
 tables, the guard's three encodings, and the two places a request object is dropped rather than
 rewritten.
@@ -2594,7 +2606,7 @@ export default [sensitive.configs.recommended];
 | `no-password-fast-hash` | warn | `password.hash('sha256')`, a fast digest where a KDF belongs |
 | `no-allow-unaudited` | error | `fromWorkerPayload(d, { allowUnaudited: true })`, which drops an audit hook the sender asked for |
 
-The three rules that catch a value escaping are errors. The three that reason about something they
+The three rules that catch a value escaping are errors, and so is `no-allow-unaudited`. The three that reason about something they
 cannot see are warnings: a context installed in a caller, a class supplied through a spread, and a
 password recognised by what the variable holding it is called.
 
@@ -2671,7 +2683,8 @@ Its declared return type is `undefined` rather than `void`, which makes an
 that returns a value, a Promise included.
 
 The policy registry is process-global and shared across duplicate installed
-copies of core using `Symbol.for()`. Two copies of core share one copy of the lite package; a
+copies of core using `Symbol.for()`. Two copies of core normally resolve to one copy of the lite
+package, which they declare as a peer; a
 copy of lite of another version throws `DuplicateCopyError` at load, since the state it would share
 has another version's shape. A second copy of the same version loads, and a value from another copy,
 from before a `resetModules()` or hot reload, or from another file of a bundle that split the
@@ -2701,7 +2714,7 @@ feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budg
 (`/template`, `/wrap`, `/worker`), the adapters (`/winston`, `/bson`) and the rest. Core's root
 exports what it always has, and the names below come from lite.
 
-Most names mean the same thing from either package, because core re-exports lite's. Four do not:
+Most names mean the same thing from either package, because core re-exports lite's. Five do not:
 core's take or describe a context that may be left out and is filled from the ambient one, and
 lite's require it, since lite has no ambient context.
 
@@ -2711,6 +2724,7 @@ lite's require it, since lite has no ambient context.
 | `unwrapSensitiveByPath()` | context optional, ambient filled | `/wrap`, context required |
 | `WorkerPayload` | a payload of `SensitiveString` values | `/worker`, a payload of any class's values |
 | `SensitiveValues` | a record of `SensitiveString` values | `/worker`, a record of any class's values |
+| `AnySensitiveValues` | a record of `SensitiveString` values, of any sensitivity class | `/worker`, a record of any class's values |
 
 A class's constructor takes `SensitiveOptions`: `guards` and `sealed`. The options that build a
 guard for you (`ttl`, `maxReveals`, `restrictions` and the rest of `SensitiveStringOptions`) are
@@ -2825,8 +2839,8 @@ functions go through the same gate, audit under the same operation names and ret
 value's own class. They are exported from lite's `/strings`, `/regex`, `/hash` and `/mask` and from no
 package root, because names such as `map` and `trim` at a package root draw wrong auto-imports. For
 the same reason the regex queries are `testPattern()`, `searchPattern()` and `matchPattern()` as
-functions, so an import never meets a test runner's global `test`; they audit under `test`, `search`
-and `match` as the members do. A namespace import keeps the rest apart from what they share a name
+functions, so an import never meets a test runner's global `test`; they refuse under `test`,
+`search` and `match` as the members do, and audit as a `reveal`. A namespace import keeps the rest apart from what they share a name
 with: `import * as strings from '@platform-sec/sensitive-string-lite/strings'`, then
 `strings.trim(value, ctx)`.
 
@@ -2910,10 +2924,12 @@ no `withWorkerPayload`, because installing the payload's context as the ambient 
 of the class's values; pass the returned `context` to each read instead.
 
 ```typescript
-const tag = templateFor(ApiKey)({ ctx: undefined });   // a missing context, stated
+const tag = templateFor(ApiKey)({ ctx: { name: 'build-url' } });   // the context, stated
 const url = tag`https://api.example.com/?key=${key}`;
 
-const { values, context } = workerFor(ApiKey).fromWorkerPayload(workerData, { auditReveal });
+const { values, context } = workerFor(ApiKey).fromWorkerPayload<{
+  token: InstanceType<typeof ApiKey>;
+}>(workerData, { auditReveal });
 callApi(values.token.reveal(context));
 ```
 
@@ -2935,15 +2951,15 @@ Two bindings never meet in one value. `concat()` of an `ApiKey` and a `Sensitive
 template made for one class that interpolates a value of another, is refused with a `TypeError`
 before either value is read, so the refusal neither audits nor charges a reveal.
 
-What does not follow the binding yet: `containsRedactionMarker()` and `redactionMatchers()` derive
-their needles from the registry, the walkers render a serialized wire object under the registry's
-policy, and the lint rules that take `sensitiveTypes` recognize `SensitiveString` by name. They follow base
-classes, so naming `Sensitive` in their `sensitiveTypes` option covers every class the factory makes.
+What does not follow the binding yet: the walkers render a serialized wire object under the
+registry's policy, since the wire does not name the class. `containsRedactionMarker()` and
+`redactionMatchers()` read every bound class's policies, and the lint rules' default `sensitiveTypes`
+already includes `Sensitive`, the base of every class the factory makes.
 
-The integration packages are built on `SensitiveString` and recognize its values alone, with
-`instanceof SensitiveString`. A value of a class from `createSensitive()` handed to one is taken for
-an ordinary object: its own renderers still redact it, but the data layer does not censor it as a
-query parameter, the log scrubbers do not count it, and the secret sources refuse it as a token.
+The integration packages are built on `SensitiveString`. A value of a class from `createSensitive()`
+handed to one still redacts through its own renderers: the ORM adapters refuse it with
+`NotSensitiveStringError`, the data layer's parameter censor censors it, the log scrubbers do not
+count it, and the secret sources refuse it as a token.
 They peer on core, and the ones that tag a reveal with where it is going (HTTP, the data layer, the
 LLM package) do it through the ambient context, which reaches `SensitiveString` alone.
 
@@ -2976,7 +2992,8 @@ const { token } = PayloadSchema.parse(req.body);
 ```
 
 `deserialize()` refuses an unknown enumerable payload field with `UnknownWireFieldError`, naming the
-field and, when it belongs to one of the package's kinds, the kind to import. A field nobody reads
+field and, when it belongs to one of the package's kinds whose module has been loaded, the kind to
+import. A field nobody reads
 is a constraint the sender meant and the receiver would drop, so a sender newer than its receiver is
 refused rather than half-honoured. `zSensitiveDeserialize()` passes every key through to
 `deserialize()`, so a field it does not list is refused there and reported as a Zod issue on the
@@ -3118,8 +3135,8 @@ building one out of it would be a mistake. Before consumption the payload is mad
 `JSON.stringify` and `util.inspect` do not, which is the window consumption closes.
 
 The reverse direction needs no options. A worker sending results back builds a payload under its own
-audited context, and a parent `'message'` handler registered inside `withRevealContext()` already has
-an ambient hook, so `fromWorkerPayload(message)` satisfies the requirement as it stands.
+audited context, and a parent that constructs the `Worker` inside `withRevealContext()` has an
+ambient hook in its `'message'` handlers, so `fromWorkerPayload(message)` satisfies the requirement as it stands.
 
 #### What this does not fix
 
@@ -3179,7 +3196,8 @@ export class SensitivePipe implements PipeTransform {
 // Use in controller
 @Post('login')
 async login(
-  @Body(new SensitivePipe(LoginSchema)) dto: LoginDto
+  @Body(new SensitivePipe(LoginSchema)) dto: LoginDto,
+  @Req() req: Request
 ) {
   return withRevealContext({
     name: 'login-handler',
@@ -3248,10 +3266,10 @@ const logger = pino({
 logger.info({ payload: { token: sensitiveToken } }, 'Processing request');
 ```
 
-#### One case where the marker is lost: a wildcard `redact.paths`
+#### One case where the marker is lost: a `redact.paths` entry through the value
 
-If your pino config has a wildcard redaction path, a wrapped value logged as a
-**direct property of the merging argument** serializes as pino's
+If a pino redaction path passes through the position a wrapped value sits at, the
+value serializes as pino's
 `[unable to serialize, circular reference is too complex to analyze]` instead of
 its redaction marker.
 
@@ -3262,20 +3280,21 @@ logger.info({ apiKey: sensitiveToken }, 'x');
 // {"apiKey":"[unable to serialize, circular reference is too complex to analyze]"}
 
 logger.info({ payload: { apiKey: sensitiveToken } }, 'x');
-// {"payload":{"apiKey":"[REDACTED:credential]"}}   one level down is fine
+// {"payload":{"apiKey":"[REDACTED:credential]"}}   '*.token' does not reach it here
 ```
 
 Nothing is disclosed: the value does not appear. What is lost is the marker, so
-the line no longer tells you a credential was there. Three things have to hold at
-once, and dropping any one of them avoids it: a **wildcard** entry in
-`redact.paths` (a literal path list is unaffected at any depth), a class instance
-carrying an **ES private field**, and that instance at the **top level** of the
-log object. One level down, or inside an array, renders correctly.
+the line no longer tells you a credential was there. It happens when a
+`redact.paths` entry, wildcard or literal, passes through the instance at any
+depth: `['apiKey.foo']` on `{ apiKey }` and `['a.*.foo']` on `{ a: { b } }` both
+lose it. Pino clones every object a redaction path passes through, own fields
+only, and the clone's `toJSON` then fails the private-field check. A path that
+does not reach the value leaves it rendering correctly.
 
 This is not something we can fix from inside the library. The same failure
-reproduces with any class carrying a `#private` field and no `toJSON` at all, and
-does not reproduce with the identical class minus the private field; `Date` and
-plain objects with a `toJSON` are unaffected. `#value` is what makes the wrapped
+reproduces with any class whose `toJSON` reads a `#private` field; a class with a
+private field and no `toJSON` logs as `{}`, and `Date` and plain objects with a
+`toJSON` are unaffected. `#value` is what makes the wrapped
 value unreadable by reflection, so it is not something we would trade away.
 
 The remedy is one line, and it leaves pino's own redaction working:
@@ -3290,9 +3309,9 @@ logger.info({ apiKey: sensitiveToken }, 'x');
 // {"apiKey":"[REDACTED:credential]"}
 ```
 
-It matters more than the top-level condition suggests, because `logger.info(data,
-msg)` is the ordinary pino idiom and puts every field of `data` at exactly that
-level. Measured against pino 10.3.1.
+A wildcard at the top of a path is the common way to meet it, because
+`logger.info(data, msg)` is the ordinary pino idiom and puts every field of
+`data` where `'*.x'` reaches. Measured against pino 10.4.0.
 
 ---
 
@@ -3554,7 +3573,8 @@ This project implements comprehensive supply chain security measures:
 
 - **Release Controls**: Publication is restricted to `main` and scoped to the `npm-publish`
   environment, which should require maintainer approval
-- **Hardened Runners**: GitHub Actions run on hardened, ephemeral environments
+- **Hardened Runners**: the CI and release workflows run step-security harden-runner, auditing
+  egress, and the publish job blocks it
 - **Dependency Review**: Automated scanning for vulnerable and malicious dependencies
 - **CodeQL Analysis**: Automated scanning for code vulnerabilities
 - **SBOM Generation**: Software Bill of Materials for transparency

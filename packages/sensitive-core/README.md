@@ -77,7 +77,7 @@ const raw = apiKey.reveal({ name: 'api-call', reason: 'authenticating' });
 - **Deterministic Redaction**: `deterministicRedaction()` registers a policy whose redacted output
   carries a keyed tag, so a log reader can tell whether two redacted lines are the same value. Opt
   in, keyed only, and refused for `credential`
-- **Zero External Dependencies**: Only uses Node.js built-ins
+- **No third-party dependencies**: core needs only the lite package and Node.js built-ins
 
 ## Handling Webhooks and API Payloads
 
@@ -202,10 +202,11 @@ const provider = wrapSensitiveByClassification(config, {
 Strings only are wrapped; a number, a boolean and `null` keep their type, so
 `config.port === 5432` keeps working. Every element of an array of strings is
 wrapped under the array's own name, as the path helper does at a declared path.
-A value that is already wrapped is kept. `label` may be a string or a function of
-the leaf's dot path and key, and `options` are the construction options for
-every wrapped leaf. Reveal on the way out with `unwrapSensitiveByPath` and the
-list of paths that may leave, which is the allowlist this entry pairs with.
+A value that is already wrapped is kept. In the third argument, `label` may be a
+string or a function of the leaf's dot path and key, and `options` are the
+construction options for every wrapped leaf. Reveal on the way out with
+`unwrapSensitiveByPath` and a `SensitiveFieldConfig` naming the paths that may
+leave, which is the allowlist this entry pairs with.
 
 `checkClassifiedFieldsWrapped(obj, spec)` walks the object and asks the spec,
 which is the direction `checkSensitiveFieldsWrapped` cannot look in: that one
@@ -395,7 +396,8 @@ to tag a reveal with a table, a column or an argument path is audited under the 
 what arrives here. `getCurrentRevealContext()` inside the hook answers a different question, namely
 where the caller stood.
 
-It carries `name`, `reason` and `tags`, and no `auditReveal`: the sink reading it is that hook. It
+Its type carries `name`, `reason` and `tags`, and no `auditReveal`: the sink reading it is that hook
+(the object itself is the installing context and has it, so do not spread it into a record). It
 is the live context object rather than a copy, so comparing it by identity works and an audited
 reveal allocates nothing, and a sink copies out what it means to keep rather than writing to `tags`,
 which every reveal under the context shares.
