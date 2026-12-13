@@ -20,6 +20,7 @@ import semver from 'semver';
 import { allowlistFilename, checkAllowlist, readAllowlist } from './release-allowlist.mjs';
 import { checkFixedPeerFloors } from './fixed-peer-floors.mjs';
 import { checkSourceVersions } from './source-versions.mjs';
+import { forbiddenTarballPaths, tarballEntries } from './tarball-contents.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const packagesDir = path.join(repoRoot, 'packages');
@@ -301,6 +302,11 @@ async function checkPublishPlan(
     const integrity = `sha256-${createHash('sha256').update(tarball).digest('base64')}`;
     if (entry.tarball.integrity !== integrity) {
       problems.push(`${key} tarball integrity does not match its publish plan`);
+    }
+
+    const forbidden = forbiddenTarballPaths(tarballEntries(tarball));
+    if (forbidden.length > 0) {
+      problems.push(`${key} tarball carries test or fixture files: ${forbidden.join(', ')}`);
     }
   }
 

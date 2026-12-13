@@ -13,8 +13,10 @@ make each package's history and stability legible to its users.
 There are two costs:
 
 - A cross-package feature can produce several versions and tags in one release.
-- Before 1.0, `^0.1.0` does not accept `0.2.0`. A core minor release therefore requires patch
-  releases of dependents whose peer ranges must expand.
+- Before 1.0, `^0.1.0` does not accept `0.2.0`. A core minor release therefore releases every
+  dependent whose peer range it leaves, with the range rewritten to the new minor. The old minor
+  drops out of that range, which is breaking for a consumer still on it, although Changesets
+  records the dependent's own bump as a patch unless its changesets say more.
 
 The second cost is intentional. Publishing those dependent patches prevents npm from reporting a
 peer conflict even when the dependent's own implementation did not change.
@@ -23,8 +25,8 @@ The current package graph makes the practical impact predictable:
 
 | Proposed change                                | Expected releases in the current graph              |
 | ---------------------------------------------- | --------------------------------------------------- |
-| Patch `sensitive-core` from `0.5.0` to `0.5.1` | Core only; `^0.5.0` still accepts it                |
-| Minor `sensitive-core` from `0.5.x` to `0.6.0` | Core plus its 37 direct dependents                  |
+| Patch `sensitive-core` from `0.7.0` to `0.7.1` | Core and lite (a fixed group); `^0.7.0` accepts it  |
+| Minor `sensitive-core` from `0.7.x` to `0.8.0` | Core, lite and the 37 direct dependents of core     |
 | Minor `sensitive-http` from `0.1.x` to `0.2.0` | HTTP plus its five client wrappers                  |
 | Patch or minor a leaf provider or adapter      | That package only                                   |
 | Change several public packages together        | Selected packages plus only out-of-range dependents |
@@ -99,8 +101,8 @@ enough, and only for the files it lists. It lists the lockfile and the root mani
 Version Packages pull request changes.
 
 That command consumes the pending changesets and updates package manifests, package changelogs,
-internal ranges, the lockfile, and the ESLint plugin's hand-written `meta.version`
-(`scripts/source-versions.mjs`, which `pnpm release:check` also runs as a check). These files are reviewed and committed together. Do not manually
+internal ranges, the lockfile, the ESLint plugin's hand-written `meta.version` and lite's
+`LITE_VERSION` (`scripts/source-versions.mjs`, which `pnpm release:check` also runs as a check). These files are reviewed and committed together. Do not manually
 edit a package version or a generated package changelog during normal release preparation.
 
 Review the pull request for:
