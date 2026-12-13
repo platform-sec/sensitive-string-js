@@ -22,6 +22,11 @@ http.statusCode              "500"
 list: `accept`, `content-length`, `content-type`, `referer`, `user-agent`, `host`. Query parameters
 are written at destination `NONE` and reach nothing. The body is never read.
 
+That is the inbound request. A call the application makes is different: measured on `newrelic`
+14.11.0, its client span carries the query string as `request.parameters.<name>` with no include
+anywhere, so a `?token=` on an outbound URL is sent at stock settings. The generated
+`request.parameters.<key>` rules are what remove it.
+
 The leak is one configuration line away, and the line is one a competent operator has a reason to
 write. With `allow_all_headers: true`:
 
@@ -184,7 +189,9 @@ is nothing left in it to leak; a cycle or a throwing `toJSON` is omitted with it
 `attributes.value_size_limit` truncates at 256 characters by default, which is data loss and not a
 redaction.
 
-This is opt-in. An application that never calls it is exactly as safe, just less informative.
+This is opt-in. For an attribute an application never passes through it, the generated exclusions
+still apply, so the application is exactly as safe, just less informative. Custom events are the
+exception, below.
 
 ## What it cannot reach
 
@@ -197,10 +204,26 @@ the value is a string like any other. The controls are the linting and logger-se
 library's roadmap, and neither is complete. Set
 `application_logging.forwarding.enabled: false` if that is not acceptable.
 
+**Custom events.** `recordCustomEvent` checks each attribute's type and applies no attribute rule, so
+none of the generated exclusions reaches it. Measured on `newrelic` 14.11.0, a `password` in a custom
+event's attributes is sent verbatim under this configuration. The agent has no setting that filters
+them. Pass the attributes through `sensitiveAttributes`, which censors a denied key itself:
+
+```typescript
+newrelic.recordCustomEvent('Login', sensitiveAttributes({ user: userId, password }));
+```
+
 **Anything the agent captures that is not an attribute.** Metric names, transaction names, SQL
 captured by the datastore instrumentation under `record_sql`, and slow query traces are separate
 paths with separate configuration: `transaction_tracer.record_sql`,
-`slow_sql.enabled`, `transaction_tracer.explain_enabled`.
+`slow_sql.enabled`, `transaction_tracer.explain_enabled`. So are an error's message and stack, the
+messages of its `cause` chain (recorded whole as `error.cause`), and `labels`, which are reported in
+the connect payload.
+
+**The agent's own log at `trace`.** At that level the tracer logs every segment name, which for an
+inbound request is the URL with its query string, and logs whole agent objects besides. No attribute
+rule reaches a log line. Measured on `newrelic` 14.11.0, the default `info` and `debug` held no raw
+value the generated exclusions had removed from the payload; `trace` held the inbound `?token=`.
 
 **The browser agent.** `getBrowserTimingHeader` injects a script that reports from the user's
 browser. `browser_monitoring.attributes.enabled` is off by default, and turning it on sends
@@ -232,6 +255,12 @@ calls into the shipped `AttributeFilter` for the destination rows.
 
 The canary sweep runs each position twice, once with the generated configuration and once without,
 and the unscrubbed run is required to leak.
+
+The leak matrix (`leak-matrix.test.ts`) runs the agent connected instead, against a collector on
+127.0.0.1 that the test serves over HTTPS with a certificate it generates through `openssl`, so the
+connect payload and the agent's own log are captured as well as every harvest. Each shape of value
+goes through each position the agent captures, and each position is first shown to capture the raw
+canary with no integration installed.
 
 ## Related
 

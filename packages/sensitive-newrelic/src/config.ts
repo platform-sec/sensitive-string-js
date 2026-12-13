@@ -152,10 +152,12 @@ function deniedSpellings(
  *   one. `headerSpellings` emits every spelling the agent could produce,
  *   because `camelCaseHeader` is not injective over casing and a rule that
  *   misses is indistinguishable from no rule at all.
- * - `request.parameters.<k>`, the parsed query. Those attributes sit at
+ * - `request.parameters.<k>`, the parsed query. An inbound request's sit at
  *   destination `NONE` unless a configuration explicitly includes them, and an
- *   explicit include is exactly the thing an exact exclude survives, so this
- *   is belt and braces rather than dead weight.
+ *   explicit include is exactly the thing an exact exclude survives. An
+ *   outbound call's do not: measured on `newrelic` 14.11.0, a client span
+ *   carries its URL's query string under these names with no include at all,
+ *   so for those this rule is what removes the value.
  * - the bare key, which covers a custom attribute and any agent attribute
  *   written at the top level.
  *
