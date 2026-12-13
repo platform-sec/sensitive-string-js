@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 /**
- * Keep the floor of every range between two packages of one changesets `fixed`
- * group at the version they share.
+ * Keep the floor of every range from one workspace package to another at the
+ * dependency's current version.
  *
- * Core and lite release together at one version, and a core release can need a
- * lite feature of the same release. Changesets rewrites core's peer range on
- * lite only when the new version falls outside it
- * (`onlyUpdatePeerDependentsWhenOutOfRange`), so core 0.7.1 would still declare
- * `^0.7.0` and a package manager could pair it with a lite 0.7.0 that lacks
- * what it needs. Nothing would fail until the missing feature was called.
+ * Changesets rewrites a dependent's range only when the dependency's new
+ * version falls outside it (`onlyUpdatePeerDependentsWhenOutOfRange`). Core
+ * 0.7.1 would leave an integration at `^0.7.0`, and an integration released
+ * with a name core added in 0.7.1 would install beside a core 0.7.0 without
+ * it. Nothing would fail until the missing name was imported. Core and lite,
+ * a `fixed` group, had the same gap between them first.
+ *
+ * Every internal runtime and peer range is covered, not only those of a
+ * package being released: a range that is not released yet has no effect on a
+ * consumer, and keeping every floor current means a dependent is always
+ * released with one. Development ranges (`workspace:*`) are not checked.
  *
  * `pnpm release:version` runs this with `--write` straight after
  * `changeset version`, and `pnpm release:check` runs the comparison without
@@ -38,24 +43,19 @@ async function readManifests(repoRoot) {
   return manifests;
 }
 
-/** Every range from one member of a fixed group to another, with what its floor should be. */
+/** Every runtime or peer range from one workspace package to another, with what its floor should be. */
 async function fixedRanges(repoRoot) {
-  const config = JSON.parse(await readFile(path.join(repoRoot, '.changeset/config.json'), 'utf8'));
   const manifests = await readManifests(repoRoot);
   const ranges = [];
 
-  for (const group of config.fixed ?? []) {
-    for (const name of group) {
-      const dependent = manifests.get(name);
-      if (dependent === undefined) continue;
+  for (const [name, dependent] of manifests) {
+    for (const field of rangeFields) {
+      for (const [dependencyName, range] of Object.entries(dependent.manifest[field] ?? {})) {
+        const dependency = manifests.get(dependencyName);
+        if (dependency === undefined || range.startsWith('workspace:')) continue;
 
-      for (const field of rangeFields) {
-        for (const [dependencyName, range] of Object.entries(dependent.manifest[field] ?? {})) {
-          if (!group.includes(dependencyName)) continue;
-
-          const version = manifests.get(dependencyName)?.manifest.version;
-          ranges.push({ dependent, name, field, dependencyName, range, version });
-        }
+        const version = dependency.manifest.version;
+        ranges.push({ dependent, name, field, dependencyName, range, version });
       }
     }
   }
@@ -67,7 +67,7 @@ function floorOf(range) {
   return semver.validRange(range) === null ? undefined : semver.minVersion(range)?.version;
 }
 
-/** One problem per range whose floor is not the version its fixed group shares. */
+/** One problem per range whose floor is not its dependency's current version. */
 export async function checkFixedPeerFloors(repoRoot) {
   const problems = [];
 
@@ -75,7 +75,7 @@ export async function checkFixedPeerFloors(repoRoot) {
     if (floorOf(range) !== version) {
       problems.push(
         `${name} declares ${field} ${dependencyName}@${range}, whose floor is not ${version}, ` +
-          'the version their fixed group shares; run node scripts/fixed-peer-floors.mjs --write'
+          `${dependencyName}'s version; run node scripts/fixed-peer-floors.mjs --write`
       );
     }
   }
@@ -112,11 +112,12 @@ if (
   if (process.argv.includes('--write')) {
     const changed = await writeFixedPeerFloors(repoRoot);
     for (const line of changed) console.log(`wrote ${line}`);
-    if (changed.length === 0) console.log('ok    every fixed-group range starts at its version');
+    if (changed.length === 0)
+      console.log("ok    every internal range starts at its dependency's version");
   } else {
     const problems = await checkFixedPeerFloors(repoRoot);
     for (const problem of problems) console.error(`FAIL  ${problem}`);
     if (problems.length > 0) process.exitCode = 1;
-    else console.log('ok    every fixed-group range starts at its version');
+    else console.log("ok    every internal range starts at its dependency's version");
   }
 }

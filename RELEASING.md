@@ -51,6 +51,12 @@ with an older lite: changesets moves the range only when the new version falls o
 `pnpm release:version` rewrites it with `scripts/fixed-peer-floors.mjs --write`, and
 `pnpm release:check` fails a floor that does not match.
 
+The same rule holds for every range from one workspace package to another, runtime or peer. An
+integration's range on core starts at core's current version, so an integration released after a
+core patch that added a name it imports cannot be installed beside a core without that name.
+Changesets would have left the range alone, because the patch is inside it. The script rewrites
+every such range, released or not, since a range that is not released yet reaches no one.
+
 ## Contributor workflow
 
 For a user-visible change, run:
