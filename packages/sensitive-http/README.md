@@ -323,8 +323,12 @@ package toward that host and refused toward any other, with nothing configured h
 knows the request will go through a proxy passes it as `proxy` on the outgoing request, a URL or a
 `host[:port]`, and it is tagged as `tags.proxy`, which the same binding reads as a second machine
 the bytes reach: a host-bound value refuses a proxy its list does not name. `sensitive-axios`
-resolves one the way axios does; the other clients honour no proxy option and pass none. The
-`allowSendToExternal` flag is **not** enforced here: neither default policy sets it, so enforcing it
+resolves one the way axios does, from the call, the instance and the environment. The other clients
+pass none, and that is a gap rather than a statement that no proxy is used: `fetch`, undici and ky
+reach a proxy through an undici dispatcher (a `ProxyAgent` passed as `dispatcher`, one installed
+with `setGlobalDispatcher`, or Node's `NODE_USE_ENV_PROXY`), which keeps its proxy URL private, and got
+through an `agent`. Measured on each of the first three, a host-bound value went into the proxy with
+no `proxy` tag. The `allowSendToExternal` flag is **not** enforced here: neither default policy sets it, so enforcing it
 would mean choosing between denying every outbound request and allowing every one, and neither
 choice carries information.
 
