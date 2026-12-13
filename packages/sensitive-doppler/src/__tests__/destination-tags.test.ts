@@ -28,7 +28,7 @@ function token(hosts?: string[]): SensitiveString<'credential'> {
 
 /** A fetch that records what it was handed and answers 404. */
 function recordingFetch() {
-  return vi.fn((_url: URL | RequestInfo, _init?: RequestInit) =>
+  return vi.fn((_url: URL | string | Request, _init?: RequestInit) =>
     Promise.resolve(new Response('{}', { status: 404 }))
   );
 }
