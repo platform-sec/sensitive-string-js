@@ -19,7 +19,7 @@ import {
 import {
   deriveSensitiveString,
   livePolicyOf,
-  readExposed,
+  readExposedBytes,
   requireOneBinding,
   Sensitive,
   isSensitiveValue,
@@ -109,11 +109,18 @@ export function hash(
   // no audit record and charges nothing for a digest that was never taken.
   const plan = planHash('hash', algorithm, options);
   refuseLongLabel(hashLabel(value.label, 'hash'), 'hash');
-  const raw = readExposed(value, ctx, hashAuditDetails(plan));
+  // Bytes, zeroed after: a sealed value never becomes a string, and the digest
+  // costs the same whatever characters the value holds.
+  const raw = readExposedBytes(value, ctx, hashAuditDetails(plan));
+  let digest: string;
 
-  return deriveSensitiveString(applyHash(raw, plan), 'credential', hashLabel(value.label, 'hash'), [
-    value,
-  ]);
+  try {
+    digest = applyHash(raw, plan);
+  } finally {
+    raw.fill(0);
+  }
+
+  return deriveSensitiveString(digest, 'credential', hashLabel(value.label, 'hash'), [value]);
 }
 
 /**
@@ -173,13 +180,23 @@ export function hmac(
   // an operation puts an argument ahead of the value it operates on. A key
   // below the floor is a call that will not produce a digest, and refusing it
   // after the value had been read would charge an exposure for nothing.
-  const keyBytes = requireHmacKey(key instanceof Sensitive ? readExposed(key, ctx, details) : key);
-  const raw = readExposed(value, ctx, details);
+  // A protected key and the value are read as bytes and zeroed after, as in
+  // `hash()`; a key the caller passed as bytes is theirs and left alone.
+  const readKey = key instanceof Sensitive ? readExposedBytes(key, ctx, details) : undefined;
+  let digest: string;
 
-  return deriveSensitiveString(
-    applyHmac(raw, keyBytes, plan),
-    'credential',
-    hashLabel(value.label, 'hmac'),
-    sources
-  );
+  try {
+    const keyBytes = requireHmacKey(readKey ?? key);
+    const raw = readExposedBytes(value, ctx, details);
+
+    try {
+      digest = applyHmac(raw, keyBytes, plan);
+    } finally {
+      raw.fill(0);
+    }
+  } finally {
+    readKey?.fill(0);
+  }
+
+  return deriveSensitiveString(digest, 'credential', hashLabel(value.label, 'hmac'), sources);
 }

@@ -11,9 +11,15 @@
  * reads it after the call.
  */
 import { Buffer } from 'node:buffer';
+import { createHash, createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const captured = vi.hoisted(() => ({ updates: [] as Buffer[], compared: [] as Buffer[] }));
+const captured = vi.hoisted(() => ({
+  updates: [] as Buffer[],
+  compared: [] as Buffer[],
+  // Decrypted buffers something turned into a string.
+  decoded: [] as Buffer[],
+}));
 
 vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();
@@ -23,6 +29,11 @@ vi.mock('node:crypto', async (importOriginal) => {
 
     (decipher as unknown as { update: (...a: unknown[]) => Buffer }).update = (...a) => {
       const out = update(...a);
+      const toString = out.toString.bind(out) as (...b: unknown[]) => string;
+      (out as unknown as { toString: (...b: unknown[]) => string }).toString = (...b) => {
+        captured.decoded.push(out);
+        return toString(...b);
+      };
       captured.updates.push(out);
       return out;
     };
@@ -63,6 +74,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   captured.updates.length = 0;
   captured.compared.length = 0;
+  captured.decoded.length = 0;
   resetSealing();
 });
 
@@ -105,5 +117,67 @@ describe('a sealed value zeroes', () => {
 
     expect(() => value.reveal(ctx)).toThrow(SealedValueIntegrityError);
     expectZeroed(captured.updates);
+  });
+
+  it('what reveal() decoded its string from', () => {
+    const value = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    captured.updates.length = 0;
+
+    expect(value.reveal(ctx)).toBe(CANARY);
+    expectZeroed(captured.updates);
+  });
+
+  it('what hash() and hmac() digested, a protected key included', () => {
+    const value = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const key = new SensitiveString(`${CANARY}_key_material`, 'credential', 'key', {
+      sealed: true,
+    });
+    captured.updates.length = 0;
+
+    value.hash('sha256', {}, ctx);
+    value.hmac('sha256', key, {}, ctx);
+    expect(captured.updates).toHaveLength(3);
+    expectZeroed(captured.updates);
+  });
+
+  it('nothing hash() and hmac() read into a string, which reveal() does', () => {
+    const value = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const key = new SensitiveString(`${CANARY}_key_material`, 'credential', 'key', {
+      sealed: true,
+    });
+
+    value.hash('sha256', {}, ctx);
+    value.hmac('sha256', key, {}, ctx);
+    expect(captured.decoded).toEqual([]);
+
+    value.reveal(ctx);
+    expect(captured.decoded).toHaveLength(1);
+  });
+});
+
+describe('a digest read as bytes', () => {
+  // Non-ASCII, astral and a lone surrogate: the bytes a string read would have
+  // encoded, so the digest is the one it always was.
+  const TEXT = `${CANARY} caf\u00e9 \u20ac \u{1f511} \ud800`;
+  const KEY = 'k\u00e9y-material-of-32-bytes-long!';
+
+  it.each([false, true])('is the digest of the UTF-8 text, sealed: %s', (sealed) => {
+    const value = new SensitiveString(TEXT, 'credential', 'api_key', { sealed });
+    const key = new SensitiveString(KEY, 'credential', 'key', { sealed });
+
+    expect(value.hash('sha256', {}, ctx).reveal(ctx)).toBe(
+      createHash('sha256').update(TEXT, 'utf8').digest('hex')
+    );
+    expect(value.hmac('sha256', key, {}, ctx).reveal(ctx)).toBe(
+      createHmac('sha256', KEY).update(TEXT, 'utf8').digest('hex')
+    );
+  });
+
+  it('leaves a key the caller passed as bytes as it was', () => {
+    const value = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const key = Buffer.from(KEY, 'utf8');
+
+    value.hmac('sha256', key, {}, ctx);
+    expect(key.toString('utf8')).toBe(KEY);
   });
 });

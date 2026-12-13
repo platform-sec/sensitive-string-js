@@ -608,6 +608,22 @@ export let readExposed: (
 ) => string;
 
 /**
+ * Package-internal: the same read as {@link readExposed}, as UTF-8 bytes the
+ * caller zeroes. For an operation that consumes bytes (`hash()`, `hmac()`): a
+ * sealed value then decrypts into the buffer and never becomes a string, so the
+ * read leaves no plaintext copy and costs the same whatever characters the
+ * value holds, where a string read decodes and the digest encodes again, both
+ * slower for non-ASCII text.
+ *
+ * @internal
+ */
+export let readExposedBytes: (
+  value: Sensitive<SensitivityClass>,
+  ctx: RevealContext | undefined,
+  details?: RevealDetails
+) => Buffer;
+
+/**
  * Package-internal: the live policy a value is read under, for the operation
  * modules' own checks (`allowPartialQueries`, `allowMask`, `advisory.allowHash`,
  * `combineClasses`, `redact`). Not a copy, unlike `policyOf()`, because these
@@ -1175,7 +1191,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     const effectiveCtx = this.#gate(access, ctx, details);
-    const value = this.#box === undefined ? this.#value! : this.#open().toString('utf8');
+    const value = this.#box === undefined ? this.#value! : this.#openString();
     const revealed = this.#binding.onReveal;
 
     if (revealed !== undefined && access === 'expose') {
@@ -1183,6 +1199,21 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     return value;
+  }
+
+  /**
+   * A sealed value's plaintext as a string, with the decrypted buffer it was
+   * decoded from zeroed: the string is the one copy a string read leaves, and
+   * the buffer would otherwise be a second in freed memory.
+   */
+  #openString(): string {
+    const bytes = this.#open();
+
+    try {
+      return bytes.toString('utf8');
+    } finally {
+      bytes.fill(0);
+    }
   }
 
   /**
@@ -1555,6 +1586,10 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     readExposed = (value, ctx, details) => {
       Sensitive.#refuseForeign(value, details?.operation);
       return value.#readRawValue('expose', ctx, details);
+    };
+    readExposedBytes = (value, ctx, details) => {
+      Sensitive.#refuseForeign(value, details?.operation);
+      return value.#readRawBytes('expose', ctx, details);
     };
     livePolicyOf = (value) => {
       Sensitive.#refuseForeign(value);

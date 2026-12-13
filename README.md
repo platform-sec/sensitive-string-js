@@ -327,14 +327,14 @@ instead of writing to `tags`.
 | Casual inspection | Private fields (`#value`) inaccessible via reflection |
 | JSON serialization | `toJSON()` returns redacted value |
 | Template literals | `toString()` called, returns redacted value |
-| Timing attacks | Constant-time comparison whenever either operand is a `credential` |
+| Timing attacks | Constant-time comparison whenever either operand is a `credential`, and always for a sealed value, whose `equals()` compares bytes and never makes a string. Measured in `timing-analysis.timing.test.ts` and `sealed-timing.timing.test.ts`: the content of either operand does not show at equal length, and 16 to 65 bytes cannot be told apart. A sealed value's `hash()` and `hmac()` digest its bytes too, so their cost does not depend on which characters it holds; an unsealed value's encoding does, by a few hundred nanoseconds at 1024 bytes of non-ASCII text |
 | Prototype injection through a `__proto__` key | Every copy a walk builds defines it as an own property rather than assigning it |
 
 ### Out of Scope (Documented Limitations)
 
 | Limitation | Reason | Mitigation |
 |------------|--------|------------|
-| Memory dumps | JavaScript cannot overwrite a string's backing store, so an unsealed value's plaintext outlives the instance | Seal a long-lived credential (`{ sealed: true }` or `SensitiveString.fromBuffer()`): `clear()` erases it, `equals()` leaves no copy, and `revealBytes()` leaves only the buffer it returns, which the caller can zero. Each string-returning `reveal()` of a sealed value still leaves one copy that GC collects from the heap but nothing overwrites in process memory |
+| Memory dumps | JavaScript cannot overwrite a string's backing store, so an unsealed value's plaintext outlives the instance | Seal a long-lived credential (`{ sealed: true }` or `SensitiveString.fromBuffer()`): `clear()` erases it, `equals()` leaves no copy, `hash()` and `hmac()` read it into a buffer they zero as `equals()` does, and `revealBytes()` leaves only the buffer it returns, which the caller can zero. Each string-returning `reveal()` of a sealed value still leaves one copy that GC collects from the heap but nothing overwrites in process memory |
 | Malicious code | Attacker with code execution can extract values | This is defense-in-depth, not a security boundary |
 | Debuggers and snapshot tools | The inspector protocol returns private fields, so a debugger, and a tool built on it that captures local variables (a live debugger snapshot, a failed-test replay), reads an unsealed value's plaintext. Sentry's local variables discard the private fields the protocol returns and show a class instance by its name; Datadog's snapshot collector keeps them | Seal a value that must not appear in a snapshot: the protocol then returns only ciphertext, at every depth such a tool reads, which `third-party-leaks.test.ts` pins. Sealing covers the value, not what it is revealed into: a string from `reveal()` held in a local of the captured frame is captured whatever the value was |
 | Spoofing the environment | `setEnvironmentInfo()` is process-global and any code can call it before the lock | `lockEnvironmentInfo()` early in startup, from a source you trust; the restriction guards a config mistake, not a caller who wants the value |

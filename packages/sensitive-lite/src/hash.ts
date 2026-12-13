@@ -293,14 +293,14 @@ export function hmacAuditDetails(plan: HashPlan, protectedKey: boolean): HmacAud
  * @param value - The raw value, already authorized and audited by the caller.
  * @param plan - Validated options from {@link planHash}.
  */
-export function applyHash(value: string, plan: HashPlan): string {
+export function applyHash(value: Uint8Array, plan: HashPlan): string {
   const hash = createHash(plan.algorithm);
 
   if (plan.salt !== undefined) {
     hash.update(plan.salt);
   }
 
-  hash.update(value, 'utf8');
+  hash.update(value);
 
   return hash.digest(plan.encoding);
 }
@@ -312,9 +312,9 @@ export function applyHash(value: string, plan: HashPlan): string {
  * @param key - The key bytes from {@link requireHmacKey}.
  * @param plan - Validated options from {@link planHash}.
  */
-export function applyHmac(value: string, key: Uint8Array, plan: HashPlan): string {
+export function applyHmac(value: Uint8Array, key: Uint8Array, plan: HashPlan): string {
   const hmac = createHmac(plan.algorithm, key);
-  hmac.update(value, 'utf8');
+  hmac.update(value);
 
   return hmac.digest(plan.encoding);
 }
