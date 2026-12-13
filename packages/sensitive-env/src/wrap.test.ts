@@ -254,14 +254,11 @@ describe('an EnvSpec key nobody reads', () => {
   });
 
   it('takes a label function and an undefined key', () => {
-    const wrapped = wrapFlat(
-      { DB_PASSWORD: CANARY },
-      {
-        fallback: 'credential',
-        label: (name: string) => name.toLowerCase(),
-        rules: undefined,
-      } as never
-    );
+    const wrapped = wrapFlat({ DB_PASSWORD: CANARY }, {
+      fallback: 'credential',
+      label: (name: string) => name.toLowerCase(),
+      rules: undefined,
+    } as never);
 
     const value = wrapped.fields.get('DB_PASSWORD');
 
