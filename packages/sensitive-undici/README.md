@@ -44,7 +44,11 @@ const charge = await res.json<{ id: string }>();
 - The reveal, the guard and the context, so a caller gets a working request and an audit trail rather
   than an `InvalidArgumentError`.
 - The redirect host policy. undici does not follow redirects by default, so the wrapper follows the
-  hops itself when a policy applies, draining each hop's body before the next request is built.
+  hops itself when a policy applies, draining each hop's body before the next request is built. Each
+  hop reveals again under its own `tags.host`, so a value bound with core's `destinations` refuses a
+  hop to a host its binding does not name. A `dispatcher` composed with `interceptors.redirect` is
+  told `maxRedirections: 0` for those calls, since it would otherwise follow the hop inside the one
+  request with the headers revealed for the first host.
 - The transport check, which refuses to reveal a credential into a plaintext `http://` request to a
   non-loopback host.
 - The response decoder, so `res.json()` on a body that is not JSON throws a `ResponseDecodeError`
@@ -72,6 +76,10 @@ guarantee that matters most in this direction and the one an interceptor is well
 - **Encodings applied after the bytes leave the package**, including a stream body.
 - **The dispatcher API's full surface.** `sensitiveRequest` wraps `undici.request`; a caller using
   `stream`, `pipeline` or `connect` gets the interceptor's refusal and nothing else.
+- **A proxy inside the dispatcher.** A `ProxyAgent` or `EnvHttpProxyAgent` passed as `dispatcher`, or
+  installed with `setGlobalDispatcher`, keeps its proxy URL private, so the wrapper cannot tag it as
+  `tags.proxy`, and a value bound to a host with core's `destinations` is revealed into the proxy as
+  though the request were direct.
 
 undici has no built-in retry, so this package adds none and ignores the shared `retries` option.
 

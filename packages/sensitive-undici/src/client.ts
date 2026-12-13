@@ -14,6 +14,7 @@ import {
   wrapResponseFields,
 } from '@platform-sec/sensitive-string-http';
 import type {
+  ResolvedRedirectPolicy,
   SensitiveClientOptions,
   SensitiveHeaders,
   SensitiveQuery,
@@ -133,6 +134,7 @@ export async function sensitiveRequest<T = unknown>(
     try {
       response = await undiciRequest(prepared.url, {
         ...requestRest(callerOptions),
+        ...ownRedirects(prepared.redirects),
         method: currentMethod,
         headers,
         ...(outBody === undefined ? {} : { body: outBody }),
@@ -183,6 +185,22 @@ export async function sensitiveRequest<T = unknown>(
       form = undefined;
     }
   }
+}
+
+/**
+ * What turns the dispatcher's own redirects off while the wrapper follows them.
+ *
+ * undici follows none by default, but a dispatcher composed with
+ * `interceptors.redirect` does, inside the one `request()` call: measured, it
+ * carried an `x-api-key` the default policy refuses, and a value bound with
+ * core's `destinations` to the first host, to a second host the wrapper never
+ * saw and never revealed for. Zero is the one `maxRedirections` that
+ * `request()` accepts and the interceptor reads as off. Typed as a plain
+ * record because undici declares the field on the interceptor, not on the
+ * request options it reads it from.
+ */
+function ownRedirects(policy: ResolvedRedirectPolicy): Record<string, unknown> {
+  return policy === 'client' ? {} : { maxRedirections: 0 };
 }
 
 function requestRest(
