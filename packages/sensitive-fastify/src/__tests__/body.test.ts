@@ -600,4 +600,38 @@ describe('field map validation', () => {
     expect(response.statusCode).toBe(500);
     expect(String(errors[0])).toMatch(/route config\.sensitive\.body\['token'\]/);
   });
+
+  test('refuses a key a body entry is not read for, at the plugin and on a route', async () => {
+    const app = buildPlainApp();
+    const errors: unknown[] = [];
+
+    await expect(
+      buildPlainApp().register(sensitivePlugin, {
+        body: { token: { klass: 'credential', ttl: 60_000 } },
+      } as never)
+    ).rejects.toThrow(/sensitivePlugin\.body\['token'\]: "ttl" is not a key/);
+
+    await app.register(sensitivePlugin, {});
+    app.setErrorHandler(async (error, _request, reply) => {
+      errors.push(error);
+
+      return reply.code(500).send({ error: 'handled' });
+    });
+    app.post(
+      '/unread-key',
+      { config: { sensitive: { body: { token: { klass: 'credential', options: { ttl: 1 } } } } } },
+      async () => ({ ok: true })
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/unread-key',
+      payload: { token: CANARY },
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(String(errors[0])).toMatch(/route config\.sensitive\.body\['token'\]: "options"/);
+    expect(String(errors[0])).not.toContain(CANARY);
+    expect(response.body).not.toContain(CANARY);
+  });
 });

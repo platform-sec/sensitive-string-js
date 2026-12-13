@@ -235,6 +235,11 @@ The field map is core's `SensitiveFieldConfig`, and the wrap is core's `wrapSens
 inherits that function's behaviour:
 
 - **Labels default to the last path segment**, so `'creditCard.number'` produces label `number`.
+- **An entry is read for `klass` and `label` only.** Core's type also allows `options`, which the
+  plugin never passes on, so `{ klass, options: { ttl } }`, or a `ttl` beside `klass`, throws a
+  `TypeError` naming the key, at registration for the plugin's maps, and for a route's
+  `config.sensitive.body` on each request to it, which fails with a 500 rather than wrapping
+  with no deadline.
 - **Idempotent.** An existing `SensitiveString` at a configured path is left alone, and a body whose
   configured paths are all already wrapped is not cloned at all.
 - **Non-string values are skipped.** `{ "pin": 1234 }` stays a number. Coercing would silently change

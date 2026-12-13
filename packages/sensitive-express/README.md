@@ -135,6 +135,9 @@ middleware inherits that function's behaviour:
 
 - **Labels default to the last path segment**, so `'creditCard.number'` produces label `number`.
   Pass `{ klass, label }` where that is not descriptive enough.
+- **An entry is read for `klass` and `label` only.** Core's type also allows `options`, which the
+  middleware never passes on, so `{ klass, options: { ttl } }`, or a `ttl` beside `klass`, throws a
+  `TypeError` naming the key when the middleware is built, rather than wrapping with no deadline.
 - **Idempotent.** An existing `SensitiveString` at a configured path is left alone, so a global
   mount plus a per-route one wraps once.
 - **Non-string values are skipped.** `{ "pin": 1234 }` stays a number. Coercing would silently

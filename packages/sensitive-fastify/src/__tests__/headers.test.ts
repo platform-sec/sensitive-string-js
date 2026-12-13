@@ -188,6 +188,17 @@ describe('header extraction', () => {
     ).rejects.toThrow(/sensitivePlugin\.headers\['authorization'\]/);
   });
 
+  test('rejects a key a header entry is not read for, naming it', async () => {
+    const app = buildPlainApp();
+
+    // Core's field type allows `options`, which this plugin never passed on.
+    await expect(
+      app.register(sensitivePlugin, {
+        headers: { authorization: { klass: 'credential', options: { ttl: 1 } } },
+      } as never)
+    ).rejects.toThrow(/sensitivePlugin\.headers\['authorization'\]: "options" is not a key/);
+  });
+
   test('rejects two names that differ only in case', async () => {
     const app = buildPlainApp();
 

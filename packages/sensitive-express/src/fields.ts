@@ -18,6 +18,16 @@ const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 /** The classes core ships policies for. */
 const KNOWN_CLASSES: readonly string[] = ['credential', 'sensitive'];
 
+/**
+ * What an entry is read for. Core's field type also allows `options`, which
+ * the wrap in core reads and this package never passed on, so
+ * `{ klass, options: { ttl } }` wrapped with no deadline.
+ */
+const ENTRY_KEYS: readonly string[] = ['klass', 'label'];
+
+/** The longest key name a refusal quotes. */
+const MAX_KEY_NAME = 64;
+
 /** One validated entry: where to look, what class to give it, what to call it. */
 export interface CompiledField extends SensitiveFieldOptions {
   klass: SensitivityClass;
@@ -119,6 +129,10 @@ function compile(
       );
     }
 
+    if (typeof entry !== 'string') {
+      refuseUnreadKey(entry, `${option}.fields['${rawKey}']`);
+    }
+
     if (label !== undefined && typeof label !== 'string') {
       throw new TypeError(`${option}.fields['${rawKey}'].label must be a string when given`);
     }
@@ -166,6 +180,37 @@ function validatePath(path: string, option: string): void {
       throw new TypeError(
         `${option}.fields['${path}'] contains the reserved segment '${segment}', ` +
           'which the path walker refuses to follow'
+      );
+    }
+  }
+}
+
+/**
+ * Refuse a key an entry is not read for, as core's wrap does: every string key
+ * below `Object.prototype`, inherited and non-enumerable ones included, with a
+ * key set to `undefined` and `constructor` taken as absent. A polluted
+ * `Object.prototype` is not walked, so it cannot make every entry refuse.
+ */
+function refuseUnreadKey(entry: object, where: string): void {
+  for (
+    let level: object | null = entry;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    for (const name of Reflect.ownKeys(level)) {
+      if (typeof name !== 'string' || name === 'constructor' || ENTRY_KEYS.includes(name)) {
+        continue;
+      }
+
+      if (Reflect.get(entry, name) === undefined) {
+        continue;
+      }
+
+      const shown = name.length > MAX_KEY_NAME ? `${name.slice(0, MAX_KEY_NAME)}...` : name;
+
+      throw new TypeError(
+        `${where}: ${JSON.stringify(shown)} is not a key it reads; it reads ${ENTRY_KEYS.join(' and ')}. ` +
+          'A key nobody reads is a constraint the wrapped values would not have'
       );
     }
   }
