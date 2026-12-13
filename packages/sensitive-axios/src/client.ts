@@ -17,10 +17,11 @@ import type {
   SensitiveQuery,
 } from '@platform-sec/sensitive-string-http';
 import { ownOptions } from '@platform-sec/sensitive-string-core';
-import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import type { AxiosInstance, AxiosProxyConfig, AxiosRequestConfig, AxiosResponse } from 'axios';
 
 import { scrubError, scrubResponse } from './scrub.js';
 import { resolveProxyHost } from './proxy.js';
+import type { ProxyRelevantConfig } from './proxy.js';
 
 /**
  * The wrapper owns the call.
@@ -98,15 +99,35 @@ export interface SensitiveAxios {
   readonly client: AxiosInstance;
 }
 
-/** Resolve a possibly relative URL against the instance's `baseURL`. */
-function resolveUrl(client: AxiosInstance, url: string | undefined): string {
+/**
+ * Resolve the URL axios will send to, before anything is revealed for it.
+ *
+ * A relative URL is resolved against the instance's `baseURL`. An absolute one
+ * is taken as it is, except under `allowAbsoluteUrls: false`, which axios
+ * added so a URL from untrusted input cannot leave the `baseURL`: axios then
+ * joins it onto the base, absolute or not, so the request goes to the base's
+ * host. Taking the absolute URL here tagged the reveal with a host the bytes
+ * never reached, so a value bound with core's `destinations` to that host was
+ * sent to the base's. The flag is read the way axios reads it: the call's,
+ * then the instance's own, and true when neither says.
+ */
+function resolveUrl(
+  client: AxiosInstance,
+  url: string | undefined,
+  allowAbsoluteUrls: boolean | undefined
+): string {
   const target = url ?? '';
+  const base = client.defaults.baseURL;
+  const absoluteAllowed = allowAbsoluteUrls ?? instanceAllowsAbsolute(client);
+
+  if (!absoluteAllowed && base !== undefined && base !== '') {
+    // axios's `combineURLs`, restated: one slash between the two.
+    return new URL(`${base.replace(/\/?\/$/, '')}/${target.replace(/^\/+/, '')}`).toString();
+  }
 
   try {
     return new URL(target).toString();
   } catch {
-    const base = client.defaults.baseURL;
-
     if (base === undefined || base === '') {
       throw new TypeError(
         `Cannot resolve '${target}' to an absolute URL: the axios instance has no baseURL. ` +
@@ -117,6 +138,55 @@ function resolveUrl(client: AxiosInstance, url: string | undefined): string {
 
     return new URL(target.replace(/^\//, ''), base.endsWith('/') ? base : `${base}/`).toString();
   }
+}
+
+/** The instance's own `allowAbsoluteUrls`, read as axios reads it: own field only, true when absent. */
+function instanceAllowsAbsolute(client: AxiosInstance): boolean {
+  const stated = ownOptions(
+    client.defaults as object as { allowAbsoluteUrls?: boolean }
+  ).allowAbsoluteUrls;
+
+  return stated !== false;
+}
+
+/**
+ * The options that decide whether axios routes through a proxy, as axios
+ * merges them: the call's value when it states one, the instance's otherwise.
+ *
+ * Read from the call alone, an instance built with `axios.create({ proxy })`
+ * or with a proxy agent sent every request through that proxy while the
+ * reveal was tagged as direct, so a value bound to the destination host was
+ * revealed into the proxy; and an instance with `proxy: false` was tagged
+ * with the environment's proxy it does not use. A `proxy` object on both is
+ * merged field by field, as axios's `mergeConfig` merges it.
+ */
+function effectiveProxyConfig(
+  client: AxiosInstance,
+  config: SensitiveAxiosRequestConfig
+): ProxyRelevantConfig {
+  const defaults = ownOptions(client.defaults as object as ProxyRelevantConfig);
+  const pick = <K extends keyof ProxyRelevantConfig>(key: K): ProxyRelevantConfig[K] =>
+    config[key] !== undefined ? config[key] : defaults[key];
+
+  const proxy =
+    isProxyObject(config.proxy) && isProxyObject(defaults.proxy)
+      ? { ...defaults.proxy, ...config.proxy }
+      : pick('proxy');
+
+  // A copy holding only what was stated, as the call's config is: a literal
+  // would answer an absent `proxy` from `Object.prototype`, and an inherited
+  // `proxy: false` would tag a request through the environment's proxy as
+  // direct.
+  return ownOptions({
+    ...(proxy === undefined ? {} : { proxy }),
+    ...(pick('httpAgent') === undefined ? {} : { httpAgent: pick('httpAgent') }),
+    ...(pick('httpsAgent') === undefined ? {} : { httpsAgent: pick('httpsAgent') }),
+  });
+}
+
+/** An axios proxy object, as opposed to `false`, `null` or absent. */
+function isProxyObject(value: ProxyRelevantConfig['proxy'] | null): value is AxiosProxyConfig {
+  return typeof value === 'object' && value !== null;
 }
 
 /**
@@ -184,6 +254,10 @@ function outgoingConfig(
   const outgoing: AxiosRequestConfig = {
     ...rest,
     url: prepared.url,
+    // `prepared.url` is the URL the reveal was tagged with, already joined to
+    // the base when `allowAbsoluteUrls: false` asked for that. Left to the
+    // instance's flag, axios would join it onto the base a second time.
+    allowAbsoluteUrls: true,
     method: prepared.method,
     headers: {
       ...prepared.headers,
@@ -249,7 +323,7 @@ export function createSensitiveAxios(
     const method = (config.method ?? 'get').toUpperCase();
     const budget = config.maxRedirects ?? options.maxRedirects ?? 5;
 
-    let url = resolveUrl(client, config.url);
+    let url = resolveUrl(client, config.url, config.allowAbsoluteUrls);
     let currentMethod = method;
     let body = config.data;
     let form = config.form;
@@ -284,7 +358,7 @@ export function createSensitiveAxios(
           // axios will route through one. Resolved per hop, since a redirect
           // can change the scheme and with it which agent and which
           // environment variable apply.
-          proxy: resolveProxyHost(new URL(url), config),
+          proxy: resolveProxyHost(new URL(url), effectiveProxyConfig(client, config)),
         },
         { ...options, client: 'axios', attempt: 1, hop: hop + 1 }
       );

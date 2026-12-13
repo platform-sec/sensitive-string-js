@@ -103,7 +103,8 @@ failure this integration exists to stop.
 
 axios routes through `config.proxy` when it is an object, through nothing when it is `false`, and
 otherwise through whatever `proxy-from-env` reads out of `https_proxy`, `http_proxy` or `all_proxy`
-under `no_proxy`. A proxy receives the bytes before the host does and leaves the URL untouched, so a
+under `no_proxy`. `config.proxy`, `httpAgent` and `httpsAgent` are read as axios merges them: the
+call's value when it states one, the instance's (`axios.create({ proxy })`) otherwise. A proxy receives the bytes before the host does and leaves the URL untouched, so a
 host check alone passes it. The wrapper resolves the effective proxy the same way axios does,
 restating `proxy-from-env` 2.1.0's rules rather than importing axios's dependency, and tags it on
 every reveal as `tags.proxy`. A value bound to a host with core's `destinations` then refuses
@@ -120,6 +121,15 @@ what `https-proxy-agent` does, is read as a proxy for that scheme. Any other age
 wrapper cannot tell a keep-alive agent from a tunnelling one, reads nothing from it, and a bound
 value goes through it as though the request were direct. Name the proxy in `config.proxy` if the
 binding is meant to see it.
+
+## Base URLs
+
+A relative URL is resolved against the instance's `baseURL` before anything is revealed, and the
+request is sent to exactly that URL, so `tags.host` is the host axios connects to. Under
+`allowAbsoluteUrls: false`, on the call or the instance, an absolute URL is joined onto the base the
+way axios joins it, and the reveal is tagged with the base's host: a value bound with core's
+`destinations` to the absolute URL's host is refused rather than sent to the base. A per-call
+`baseURL` is not read; the instance's is.
 
 ## Options the wrapper owns
 
