@@ -45,6 +45,12 @@ const CURRENT = path.join(ROOT, 'packages/sensitive-core');
  * 1.25 or 1.35. The constrained construction, reveal and wire have the cost
  * of guards as objects, which 0.6.1 kept inline as fields of the value.
  *
+ * The construction with options was raised from 3.35 to 5.0 on 2026-12-13:
+ * the option check (every key of the options object, refused if no reader
+ * takes it) and the reads of permissions as the caller's own fields cost it
+ * about half as much again as on 2026-12-11. A run on a quiet machine
+ * measured 3.95, and 5.0 is about 1.3 times that, as the others are set.
+ *
  * `checkClassifiedFieldsWrapped` is the one ceiling under 1: the check stopped
  * classifying leaves that are not strings, which made it about four times as
  * fast as 0.6.1 over a wrapped payload, and a run that finds it back at parity
@@ -52,7 +58,7 @@ const CURRENT = path.join(ROOT, 'packages/sensitive-core');
  */
 export const CEILINGS = {
   'construct, no options': 1.35,
-  'construct, ttl and budget': 3.35,
+  'construct, ttl and budget': 5.0,
   reveal: 1.25,
   'reveal, ttl and budget': 2.0,
   'equals, credential': 1.25,

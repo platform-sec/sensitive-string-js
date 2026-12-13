@@ -277,7 +277,7 @@ unrounded medians, so it can differ in the second place from the quotient of the
 | Operation | 0.6.1 | 0.7.0 candidate | Ratio | Ceiling |
 | --- | --- | --- | --- | --- |
 | Construct, no options | 174 ns | 139 ns | 0.80 | 1.35 |
-| Construct, `ttl` and `maxReveals` | 193 ns | 495 ns | 2.56 | 3.35 |
+| Construct, `ttl` and `maxReveals` | 193 ns | 495 ns | 2.56 | 5.0 |
 | `reveal()` | 36 ns | 29 ns | 0.79 | 1.25 |
 | `reveal()`, `ttl` and `maxReveals` | 99 ns | 152 ns | 1.54 | 2.0 |
 | `equals()`, credential | 5.6 us | 5.4 us | 0.98 | 1.25 |
@@ -301,6 +301,17 @@ clock, about 40 ns on the machine measured, as 0.6.1 did. The ceiling under 1 ke
 wrapped-payload check stopped classifying leaves that are not strings, and a run that finds it back
 at parity has lost that. Raise a ceiling only in a commit that says why the operation got
 slower.
+
+The construction with options was raised from 3.35 to 5.0 on 2026-12-13. Two checks added since the
+table was measured run on every construction that is given options: every key of the options
+object is checked against the options some reader takes, and a permission is read as the caller's
+own field rather than from `Object.prototype`. Under CPU profiles the first is about 7% of such a
+construction and the second about 8%. Two runs that day under load put the ratio at 3.39 and 3.52,
+and one on a quiet machine (load average 0.7) at 3.95: 217 ns for 0.6.1 against 856 ns, about half
+as much again as the 2.56 in the table. The ceiling is about 1.3 times the quiet figure, as the
+others are set; 4.0 left 1% of headroom. Every other row was under its ceiling in both runs. Before `98c2363`, which
+stopped listing option keys through `Reflect.ownKeys` (about 270 ns on a small object literal on
+Node 22), the template tag and the ttl `deserialize()` were over theirs too.
 
 ## Publishing
 
