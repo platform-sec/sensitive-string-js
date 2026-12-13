@@ -3189,8 +3189,8 @@ would be wrong about, all measured:
   receiving class with no sealing storage refuses it with `UnshareableConstraintError`.
   `workerData` and `postMessage` leave the same live copies. A heap snapshot or an attached
   debugger sees a live copy, and `/proc/<pid>/mem` can see one after collection: a process dump
-  found up to six copies during the handoff of a 32-byte sealed value, and up to one after every
-  reference was gone for a `fromBuffer` value that had none before it. Prefer
+  found up to six copies during the handoff of a 32-byte sealed value, and up to two after every
+  reference was gone for a `fromBuffer` value that had none before it; the count varies run to run. Prefer
   `withWorkerPayload()`, drop the payload once it is sent, and do not hand a worker a value whose
   protection is that it never becomes a string.
 

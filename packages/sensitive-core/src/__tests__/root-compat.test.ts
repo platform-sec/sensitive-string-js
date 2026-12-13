@@ -8,6 +8,8 @@
  * `@platform-sec/sensitive-string-core/testing`, so that a reset in
  * application code is an import a review can see. They are checked there.
  */
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as core from '../index.js';
 import * as testing from '../testing.js';
@@ -252,5 +254,31 @@ describe('the root exports of 0.6.1', () => {
       expect(typeof (testing as Record<string, unknown>)[name], name).toBe(KINDS_IN_0_6_1[name]);
     }
     expect(Object.keys(testing).sort()).toEqual([...MOVED_TO_TESTING].sort());
+  });
+
+  it("are on no other entry point: lite's root and subpaths, drizzle's and typeorm's roots", async () => {
+    const packages = join(__dirname, '../../..');
+    const liteEntries = join(packages, 'sensitive-lite/src/entry');
+    const entries = [
+      join(packages, 'sensitive-lite/src/index.ts'),
+      ...readdirSync(liteEntries)
+        .filter((file) => file.endsWith('.ts') && file !== 'testing.ts')
+        .map((file) => join(liteEntries, file)),
+      join(packages, 'sensitive-drizzle/src/index.ts'),
+      join(packages, 'sensitive-typeorm/src/index.ts'),
+    ];
+
+    expect(entries.length).toBeGreaterThan(20);
+    for (const entry of entries) {
+      const exported = (await import(entry)) as Record<string, unknown>;
+
+      for (const name of MOVED_TO_TESTING) {
+        expect(name in exported, `${name} in ${entry}`).toBe(false);
+      }
+    }
+
+    const liteTesting = (await import(join(liteEntries, 'testing.ts'))) as Record<string, unknown>;
+
+    expect(Object.keys(liteTesting).sort()).toEqual([...MOVED_TO_TESTING].sort());
   });
 });

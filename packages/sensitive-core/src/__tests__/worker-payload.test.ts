@@ -11,6 +11,7 @@ import * as util from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConsumedWorkerPayloadError,
+  DestinationRestrictedError,
   ExpiredSensitiveValueError,
   MalformedWorkerPayloadError,
   MissingWorkerValueError,
@@ -30,11 +31,14 @@ import {
   registerPolicy,
   safeStringify,
   sensitiveFormat,
+  setMemoryHygiene,
   toWorkerPayload,
+  trackedInstanceCount,
   withRevealContext,
   withWorkerPayload,
 } from '../index.js';
 import { createSensitive, type Sensitive } from '@platform-sec/sensitive-string-lite';
+import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
 import { isSealed, sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
 import { workerFor } from '@platform-sec/sensitive-string-lite/worker';
 import type {
@@ -45,7 +49,7 @@ import type {
   WorkerHandoffAuditDetails,
   WorkerPayload,
 } from '../index.js';
-import { resetPolicies } from '../testing.js';
+import { resetMemoryHygiene, resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const OTHER_CANARY = 'LEAKED_OTHER_def456uvw';
@@ -1415,6 +1419,22 @@ describe('a sealed value across the handoff', () => {
     expect(values.bytes.reveal({ name: 'test' })).toBe(CANARY);
   });
 
+  it('rebuilds a sealed value that carries guards sealed, keeping them', () => {
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', {
+      sealed: true,
+      ttl: 60_000,
+      destinations: { sinks: ['worker', 'http'] },
+    });
+    const { values } = fromWorkerPayload<{ sealed: SensitiveString<'credential'> }>(
+      crossed(toWorkerPayload({ sealed }, { context: { name: 'send', tags: { sink: 'worker' } } }))
+    );
+
+    expect(values.sealed.isSealed).toBe(true);
+    expect(values.sealed.expiresAt).toBeInstanceOf(Date);
+    expect(() => values.sealed.reveal({ name: 'test' })).toThrow(DestinationRestrictedError);
+    expect(values.sealed.reveal({ name: 'test', tags: { sink: 'http' } })).toBe(CANARY);
+  });
+
   it('omits the field when nothing was sealed', () => {
     const payload = toWorkerPayload({ a: token() }, { context: { name: 'send' } });
 
@@ -1442,6 +1462,24 @@ describe('a sealed value across the handoff', () => {
     expect(received.consumed).toBe(true);
   });
 
+  it('rebuilds no value beside the sealed one before refusing', () => {
+    setMemoryHygiene({ trackInstances: true });
+    try {
+      const Plain = createSensitive({ observers: [memoryHygieneObserver] });
+      const plain = new SensitiveString(OTHER_CANARY, 'sensitive', 'other');
+      const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+      const received = crossed(toWorkerPayload({ plain, sealed }, { context: { name: 'send' } }));
+      const before = trackedInstanceCount();
+
+      expect(() => workerFor(Plain).fromWorkerPayload(received)).toThrow(
+        UnshareableConstraintError
+      );
+      expect(trackedInstanceCount()).toBe(before);
+    } finally {
+      resetMemoryHygiene();
+    }
+  });
+
   it('is rebuilt sealed by a class given the sealing storage', () => {
     const Sealing = createSensitive({ storage: sealedStorage });
     const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
@@ -1458,7 +1496,11 @@ describe('a sealed value across the handoff', () => {
     ['a key that is not a value', ['missing']],
     ['a key that is not a string', [1]],
   ])('refuses a sealed field that is %s', (_name, field) => {
-    const payload = crossed(toWorkerPayload({ a: token() }, { context: { name: 'send' } }));
+    // Under the key `1` as well, so a number is refused for its type and not
+    // because no value has that name.
+    const payload = crossed(
+      toWorkerPayload({ a: token(), 1: token() }, { context: { name: 'send' } })
+    );
     (payload as unknown as Record<string, unknown>)['sealed'] = field;
 
     expect(() => fromWorkerPayload(payload)).toThrow(MalformedWorkerPayloadError);
