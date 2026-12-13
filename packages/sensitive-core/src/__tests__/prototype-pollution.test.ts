@@ -28,8 +28,10 @@ import {
   registerPolicy,
   RenewalNotAllowedError,
   resetEnvironmentInfo,
+  resetPolicies,
   resetSealing,
   SensitiveString,
+  setDevMode,
   setEnvironmentInfo,
   setSealing,
   sensitiveTemplate,
@@ -259,6 +261,66 @@ describe('policy permissions', () => {
     } finally {
       registerPolicy(original, { overwrite: true });
     }
+  });
+});
+
+describe('registration and development mode', () => {
+  afterEach(() => {
+    resetPolicies();
+    setDevMode({ enabled: false });
+  });
+
+  const echoing = (name: string): SensitivityPolicy => ({
+    name: name as SensitivityClass,
+    redact: (value) => value,
+  });
+
+  it('does not read an inherited overwrite as the caller replacing a policy', () => {
+    const replacement = { ...getPolicy('credential'), redact: () => '[pp-replaced]' };
+    registerPolicy(replacement, { overwrite: true });
+    expect(String(credential())).toBe('[pp-replaced]');
+    resetPolicies();
+
+    polluted('overwrite', true, () => {
+      expect(() => registerPolicy(replacement)).toThrow(/already registered/);
+    });
+    expect(String(credential())).not.toBe('[pp-replaced]');
+  });
+
+  it('does not read an inherited skipRedactValidation as the caller skipping it', () => {
+    registerPolicy(echoing('pp-skip-own'), { skipRedactValidation: true });
+
+    polluted('skipRedactValidation', true, () => {
+      expect(() => registerPolicy(echoing('pp-skip'))).toThrow();
+    });
+    expect(() => getPolicy('pp-skip' as SensitivityClass)).toThrow();
+  });
+
+  it('does not read an inherited showPartialValue as the caller opting in', () => {
+    const lines: string[] = [];
+    const logger = (line: string) => lines.push(line);
+    setDevMode({ enabled: true, logReveals: { enabled: true, logger, showPartialValue: true } });
+    new SensitiveString(CANARY, 'sensitive', 'k').reveal({ name: 'pp-dev' });
+    expect(lines.join('\n')).toContain(CANARY.slice(0, 4));
+    lines.length = 0;
+
+    polluted('showPartialValue', true, () => {
+      setDevMode({ enabled: true, logReveals: { enabled: true, logger } });
+    });
+    new SensitiveString(CANARY, 'sensitive', 'k').reveal({ name: 'pp-dev' });
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join('\n')).not.toContain(CANARY.slice(0, 4));
+  });
+
+  it('does not read an inherited logReveals as the caller asking for a reveal log', () => {
+    const lines: string[] = [];
+    const logger = (line: string) => lines.push(line);
+
+    polluted('logReveals', { enabled: true, logger, showPartialValue: true }, () => {
+      setDevMode({ enabled: true });
+    });
+    new SensitiveString(CANARY, 'sensitive', 'k').reveal({ name: 'pp-dev' });
+    expect(lines.join('\n')).not.toContain(CANARY.slice(0, 4));
   });
 });
 

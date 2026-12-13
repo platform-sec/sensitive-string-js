@@ -2,6 +2,7 @@ import type { SensitivityClass, SensitivityPolicy } from './types.js';
 import { getGlobalSingleton } from './global-state.js';
 import { DEFAULT_POLICIES, validateRedactFunction } from './default-policies.js';
 import { defineLivePolicies, type LivePolicies } from './class-policies.js';
+import { ownedField } from './own-property.js';
 
 export {
   defaultCombineClasses,
@@ -59,14 +60,17 @@ export interface RegisterPolicyOptions {
  * @throws Error if redact function does not actually redact values
  */
 export function registerPolicy(policy: SensitivityPolicy, opts: RegisterPolicyOptions = {}): void {
-  if (policyRegistry.has(policy.name) && !opts.overwrite) {
+  // Both are permissions, so a field only `Object.prototype` has is absent: a
+  // polluted prototype must not turn a refused overwrite or a leaking `redact`
+  // into an accepted one for every caller at once.
+  if (policyRegistry.has(policy.name) && !ownedField(opts, 'overwrite')) {
     throw new Error(
       `Policy '${policy.name}' already registered. Use { overwrite: true } to replace.`
     );
   }
 
   // Validate the redact function unless explicitly skipped
-  if (!opts.skipRedactValidation) {
+  if (!ownedField(opts, 'skipRedactValidation')) {
     validateRedactFunction((value) => policy.redact(value));
   }
 

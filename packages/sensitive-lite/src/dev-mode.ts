@@ -3,6 +3,7 @@ import type { RevealContext, RevealDetails, SensitivityClass } from './types.js'
 import { minMaskedFloor } from './mask.js';
 import { frameFile, LIBRARY_FILES, registerLibraryFile } from './library-files.js';
 import { defineObserver, type ExposedValue } from './observer.js';
+import { ownedField } from './own-property.js';
 
 /**
  * What a value's own history was, for the engineer debugging it.
@@ -292,8 +293,10 @@ function resolveLog(value: unknown): ResolvedDevMode['log'] {
   return Object.freeze({
     enabled: options.enabled,
     logger: requireLogger(options.logger),
+    // A disclosure the caller opts into, so it is read as an own field: a
+    // polluted prototype must not opt every process in.
     showPartialValue: requireBoolean(
-      options.showPartialValue,
+      ownedField(options, 'showPartialValue'),
       'logReveals.showPartialValue',
       false
     ),
@@ -328,7 +331,7 @@ function resolve(config: DevModeConfig): ResolvedDevMode {
       false
     ),
     repeated: resolveRepeated(config.warnOnRepeatedReveal),
-    log: resolveLog(config.logReveals),
+    log: resolveLog(ownedField(config, 'logReveals')),
   });
 }
 
