@@ -850,6 +850,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    *
    * Return regular-expression matches as protected values.
    *
+   * This is a partial query and is disabled for credentials by default: whether
+   * it matches is an answer about the content.
+   *
    * Native match metadata such as `input` is intentionally omitted because it
    * contains the complete raw value. Unmatched optional captures are omitted.
    *
@@ -864,6 +867,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * Function form, for a class from `createSensitive()`: `matchGroups(value, pattern, ctx)`, from lite's `/regex`.
    *
    * Return named regular-expression groups as protected values.
+   *
+   * This is a partial query and is disabled for credentials by default: whether
+   * it matches is an answer about the content.
    *
    * A successful match without named groups returns an empty, null-prototype
    * object. Named groups that did not participate in the match are omitted.
@@ -883,6 +889,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    *
    * Return every regular-expression match as an iterator of protected arrays.
    *
+   * This is a partial query and is disabled for credentials by default: whether
+   * it matches is an answer about the content.
+   *
    * The pattern must have the global (`g`) flag, matching native String.matchAll
    * requirements. Match metadata containing the complete input is omitted.
    *
@@ -898,6 +907,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    *
    * Split the value into protected parts.
    *
+   * This is a partial query and is disabled for credentials by default: whether
+   * it matches is an answer about the content.
+   *
    * @param separator - String or regular expression used to divide the value.
    * @param limit - Maximum number of results.
    * @param ctx - Reveal context for authorization and auditing; the ambient one when omitted.
@@ -910,6 +922,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * Function form, for a class from `createSensitive()`: `replace(value, searchValue, replaceValue, ctx)`, from lite's `/strings`.
    *
    * Replace the first matching string or the matches selected by a regular expression.
+   *
+   * This is a partial query and is disabled for credentials by default: whether
+   * it matches is an answer about the content.
    *
    * Replacement callbacks are intentionally unsupported because they receive raw
    * matched content.
@@ -930,6 +945,9 @@ export class SensitiveString<C extends SensitivityClass = 'sensitive'> extends S
    * Function form, for a class from `createSensitive()`: `replaceAll(value, searchValue, replaceValue, ctx)`, from lite's `/strings`.
    *
    * Replace every matching string or regular-expression match.
+   *
+   * This is a partial query and is disabled for credentials by default: whether
+   * it matches is an answer about the content.
    *
    * Replacement callbacks are intentionally unsupported because they receive raw
    * matched content.

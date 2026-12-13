@@ -11,6 +11,15 @@ describe('SensitiveString regular-expression security', () => {
   });
 
   it('does not expose matched values through logging or serialization', () => {
+    registerPolicy(
+      {
+        name: 'credential',
+        redact: () => '[REDACTED:credential]',
+        requireConstantTimeEquals: true,
+        allowPartialQueries: true,
+      },
+      { overwrite: true }
+    );
     const source = new SensitiveString(CANARY, 'credential', 'email');
     const match = source.match(/(REGEX_SECURITY_CANARY_91f7)@(.+)/) ?? [];
     const groups = source.matchGroups(/^(?<local>[^@]+)@(?<domain>[^@]+)$/) ?? {};
@@ -24,12 +33,24 @@ describe('SensitiveString regular-expression security', () => {
     }
   });
 
-  it('denies regex queries on credentials by default without leaking the value', () => {
+  it('denies regex queries and extraction on credentials by default, before any read', () => {
     const source = new SensitiveString(CANARY, 'credential');
-    const queries = [() => source.test(/^R/), () => source.search(/@/)];
+    const auditReveal = vi.fn();
+    const ctx: RevealContext = { name: 'regex', auditReveal };
+    // A match, a group or an iterator that is empty or `null` answers whether
+    // the pattern matched, which is the same oracle as `test()`.
+    const queries = [
+      () => source.test(/^R/, ctx),
+      () => source.search(/@/, ctx),
+      () => source.match(/^R/, ctx),
+      () => source.matchGroups(/^(?<head>R)/, ctx),
+      () => source.matchAll(/^R/g, ctx),
+    ];
 
     for (const query of queries) {
       expect(query).toThrow("Partial queries are not allowed for sensitivity class 'credential'");
+      expect(auditReveal).not.toHaveBeenCalled();
+      expect(source.revealCount).toBe(0);
 
       try {
         query();
@@ -78,6 +99,7 @@ describe('SensitiveString regular-expression security', () => {
       {
         name: 'credential',
         redact: () => '[REDACTED:credential]',
+        allowPartialQueries: true,
         checkRevealAllowed,
       },
       { overwrite: true }

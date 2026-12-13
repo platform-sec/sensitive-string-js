@@ -40,13 +40,13 @@ describe('SensitiveString string methods', () => {
     });
 
     it('splits into protected values and respects the limit', () => {
-      const value = new SensitiveString('CANARY-ONE-TWO', 'credential', 'token');
+      const value = new SensitiveString('CANARY-ONE-TWO', 'sensitive', 'token');
       const parts = value.split('-', 2);
 
       expect(parts).toHaveLength(2);
       expect(parts.map((part) => part.reveal())).toEqual(['CANARY', 'ONE']);
       expect(parts.every((part) => part instanceof SensitiveString)).toBe(true);
-      expect(parts.every((part) => part.klass === 'credential')).toBe(true);
+      expect(parts.every((part) => part.klass === 'sensitive')).toBe(true);
       expect(parts.every((part) => part.label === 'token')).toBe(true);
     });
 
@@ -59,7 +59,7 @@ describe('SensitiveString string methods', () => {
     });
 
     it('replaces one or all matches using string replacement patterns', () => {
-      const value = new SensitiveString('CANARY-Ab-Ab', 'credential', 'token');
+      const value = new SensitiveString('CANARY-Ab-Ab', 'sensitive', 'token');
 
       expect(value.replace('Ab', 'X').reveal()).toBe('CANARY-X-Ab');
       expect(value.replaceAll('Ab', 'X').reveal()).toBe('CANARY-X-X');
@@ -77,14 +77,14 @@ describe('SensitiveString string methods', () => {
     });
 
     it('preserves class and label through chained transformations', () => {
-      const transformed = new SensitiveString(CANARY, 'credential', 'api_key')
+      const transformed = new SensitiveString(CANARY, 'sensitive', 'api_key')
         .trim()
         .toLowerCase()
         .replaceAll('_', '-')
         .slice(0, 16)
         .padEnd(18, '*');
 
-      expect(transformed.klass).toBe('credential');
+      expect(transformed.klass).toBe('sensitive');
       expect(transformed.label).toBe('api_key');
       expect(transformed.reveal()).toBe('canary-ab-cd-ab-**');
     });

@@ -10,7 +10,9 @@
  * Every pattern is copied before it meets the value (`regexp.ts`), so a RegExp
  * subclass or an overridden `exec` never receives it. `test` and `search` are
  * partial queries, refused for `credential` by default, because a pattern the
- * caller chooses is a content oracle. Native match metadata such as `input` is
+ * caller chooses is a content oracle. So are `match`, `matchGroups` and
+ * `matchAll`, whose `null` or empty answer tells a match from none, and they
+ * are refused on the same terms. Native match metadata such as `input` is
  * never returned: it holds the complete raw value.
  *
  * `testPattern`, `searchPattern` and `matchPattern` are `test`, `search` and
@@ -22,7 +24,7 @@
 import { registerLibraryFile } from './library-files.js';
 import { derivePart, readPartialQuery } from './operations.js';
 import { snapshotRegExp } from './regexp.js';
-import { readExposed, refuseLongLabel, type Sensitive } from './sensitive-string.js';
+import { refuseLongLabel, type Sensitive } from './sensitive-string.js';
 import type { RevealContext, SensitivityClass } from './types.js';
 
 // These run between the caller and the gate, so a stack development mode
@@ -81,7 +83,7 @@ export function matchPattern<C extends SensitivityClass>(
   ctx: RevealContext | undefined
 ): Sensitive<C>[] | null {
   const regex = snapshotRegExp(pattern, 'match');
-  const matches = readExposed(value, ctx).match(regex);
+  const matches = readPartialQuery(value, ctx).match(regex);
 
   if (matches === null) {
     return null;
@@ -122,7 +124,7 @@ export function matchGroups<C extends SensitivityClass>(
     }
   }
 
-  const found = regex.exec(readExposed(value, ctx));
+  const found = regex.exec(readPartialQuery(value, ctx));
 
   if (found === null) {
     return null;
@@ -169,7 +171,7 @@ export function matchAll<C extends SensitivityClass>(
     throw new TypeError('matchAll requires a global regular expression');
   }
 
-  const matches = readExposed(value, ctx).matchAll(regex);
+  const matches = readPartialQuery(value, ctx).matchAll(regex);
   const protect = (found: RegExpMatchArray): Sensitive<C>[] =>
     found
       .filter((part): part is string => part !== undefined)

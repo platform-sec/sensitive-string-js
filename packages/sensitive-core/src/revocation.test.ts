@@ -516,7 +516,7 @@ describe('revocation', () => {
     });
 
     it('match label revocation on the label they were constructed with', () => {
-      const token = new SensitiveString(VALUE, 'credential', 'api_key');
+      const token = new SensitiveString(VALUE, 'sensitive', 'api_key');
       const group = token.matchGroups(/(?<head>value)/)?.['head'];
 
       expect(group?.label).toBe('api_key:head');

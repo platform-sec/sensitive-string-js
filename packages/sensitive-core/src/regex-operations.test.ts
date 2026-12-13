@@ -82,11 +82,11 @@ describe('SensitiveString regular-expression operations', () => {
     });
 
     it('uses the group name as the label when the source is unlabeled', () => {
-      const value = new SensitiveString('CANARY', 'credential');
+      const value = new SensitiveString('CANARY', 'sensitive');
       const groups = value.matchGroups(/^(?<marker>CANARY)$/);
 
       expect(groups?.['marker']?.label).toBe('marker');
-      expect(groups?.['marker']?.klass).toBe('credential');
+      expect(groups?.['marker']?.klass).toBe('sensitive');
     });
 
     it('treats an empty source label as present', () => {
@@ -122,14 +122,14 @@ describe('SensitiveString regular-expression operations', () => {
     });
 
     it('iterates over protected full matches and captures', () => {
-      const value = new SensitiveString('CANARY-1 CANARY-2', 'credential', 'token');
+      const value = new SensitiveString('CANARY-1 CANARY-2', 'sensitive', 'token');
       const matches = Array.from(value.matchAll(/(CANARY)-(\d)/g));
 
       expect(matches.map((match) => match.map((part) => part.reveal()))).toEqual([
         ['CANARY-1', 'CANARY', '1'],
         ['CANARY-2', 'CANARY', '2'],
       ]);
-      expect(matches.flat().every((match) => match.klass === 'credential')).toBe(true);
+      expect(matches.flat().every((match) => match.klass === 'sensitive')).toBe(true);
       expect(matches.flat().every((match) => match.label === 'token')).toBe(true);
     });
 

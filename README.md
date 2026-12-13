@@ -546,10 +546,16 @@ controlled by `SensitivityPolicy.allowPartialQueries`. They are allowed for `sen
 denied for `credential` values by default. Replacement callbacks are not supported because they
 would receive raw matched text.
 
-Regular-expression `test()` and `search()` are partial queries under the same policy. A
-caller-controlled regex is a powerful content oracle, so these methods should not be enabled for
-credentials without a specific reason. `match()`, `matchGroups()`, and `matchAll()` instead return
-protected derivatives and are authorized and audited transformations. Match arrays intentionally
+Regular-expression `test()` and `search()` are partial queries under the same policy, and so are
+`match()`, `matchGroups()`, `matchAll()`, `split()`, `replace()` and `replaceAll()`: a match that is
+`null` or empty answers whether the pattern matched, and the number of parts, or the length of a
+value with a guess replaced by nothing, answers whether the guess occurs, whatever the separator or
+search value. A caller-controlled pattern is a powerful content oracle, so these methods should not
+be enabled for credentials without a specific reason. `substring()` and `equals()` together still
+confirm a guessed prefix of a credential one character at a time, because comparing a credential
+is what `equals()` is for: the `substring()` is audited, and the comparisons are neither audited nor
+charged to a budget. When a policy allows the queries, the matches come back as protected
+derivatives, authorized and audited like a transformation. Match arrays intentionally
 omit native metadata such as `input`, which contains the complete raw value, and omit optional
 captures that did not participate. Named groups receive labels such as `email:domain`; an unlabeled
 source uses the group name itself. The returned group record has a null prototype, matching native

@@ -10,8 +10,11 @@
  * exists to close.
  */
 import * as util from 'node:util';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  getPolicy,
+  registerPolicy,
+  resetPolicies,
   SensitiveString,
   st,
   toWorkerPayload,
@@ -71,6 +74,17 @@ const EXPOSING_OPERATIONS: readonly [string, (value: SensitiveString<'credential
   ];
 
 describe('a reveal that waits on a verification', () => {
+  // `split` and `replace` are partial queries, which a default credential
+  // refuses before the gate is reached. The table is about the gate, so the
+  // class allows them here.
+  beforeEach(() => {
+    registerPolicy({ ...getPolicy('credential'), allowPartialQueries: true }, { overwrite: true });
+  });
+
+  afterEach(() => {
+    resetPolicies();
+  });
+
   describe('construction', () => {
     it('refuses anything that is not a thenable, naming the type and not the value', () => {
       for (const releasedBy of [true, false, 'yes', 1, null, {}]) {

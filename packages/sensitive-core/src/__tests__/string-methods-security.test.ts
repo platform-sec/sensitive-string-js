@@ -21,12 +21,24 @@ describe('SensitiveString string-method security', () => {
       source.padStart(40, '*'),
       source.padEnd(40, '*'),
       source.slice(2, -2),
-      source.replace('SECOND', 'REPLACED'),
-      source.replaceAll('N', 'n'),
       source.charAt(2),
       source.at(-3),
-      ...source.split('-'),
     ];
+
+    registerPolicy(
+      {
+        name: 'credential',
+        redact: () => '[REDACTED:credential]',
+        requireConstantTimeEquals: true,
+        allowPartialQueries: true,
+      },
+      { overwrite: true }
+    );
+    transformed.push(
+      source.replace('SECOND', 'REPLACED'),
+      source.replaceAll('N', 'n'),
+      ...source.split('-')
+    );
 
     for (const value of transformed) {
       expect(String(value)).not.toContain(CANARY);
@@ -67,16 +79,28 @@ describe('SensitiveString string-method security', () => {
 
   it('denies every partial query on credentials by default without leaking the value', () => {
     const source = new SensitiveString(CANARY, 'credential', 'token');
+    const auditReveal = vi.fn();
+    const ctx: RevealContext = { name: 'query', auditReveal };
+    // The number of parts, or the length of the value with a guess replaced by
+    // nothing, answers whether the guess occurs, whatever the argument's type.
     const queries = [
-      () => source.startsWith('S'),
-      () => source.endsWith('d'),
-      () => source.includes('CANARY'),
-      () => source.indexOf('CANARY'),
-      () => source.lastIndexOf('CANARY'),
+      () => source.startsWith('S', 0, ctx),
+      () => source.endsWith('d', undefined, ctx),
+      () => source.includes('CANARY', 0, ctx),
+      () => source.indexOf('CANARY', 0, ctx),
+      () => source.lastIndexOf('CANARY', undefined, ctx),
+      () => source.split('S', undefined, ctx),
+      () => source.split(/S/, undefined, ctx),
+      () => source.replace('S', '', ctx),
+      () => source.replace(/S/, '', ctx),
+      () => source.replaceAll('S', '', ctx),
+      () => source.replaceAll(/S/g, '', ctx),
     ];
 
     for (const query of queries) {
       expect(query).toThrow("Partial queries are not allowed for sensitivity class 'credential'");
+      expect(auditReveal).not.toHaveBeenCalled();
+      expect(source.revealCount).toBe(0);
 
       try {
         query();
@@ -130,8 +154,11 @@ describe('SensitiveString string-method security', () => {
     expect(source.includes('CANARY', 0, ctx)).toBe(true);
     expect(source.indexOf('CANARY', 0, ctx)).toBe(15);
     expect(source.lastIndexOf('STRING', undefined, ctx)).toBe(0);
-    expect(checkRevealAllowed).toHaveBeenCalledTimes(5);
-    expect(auditReveal).toHaveBeenCalledTimes(5);
+    expect(source.split('_', undefined, ctx)).toHaveLength(4);
+    expect(source.replace('CANARY', 'MARKER', ctx).reveal(ctx)).toContain('MARKER');
+    expect(source.replaceAll('_', '-', ctx).reveal(ctx)).not.toContain('_');
+    expect(checkRevealAllowed).toHaveBeenCalledTimes(10);
+    expect(auditReveal).toHaveBeenCalledTimes(10);
     expect(auditReveal).toHaveBeenCalledWith(source, { operation: 'reveal' }, ctx);
   });
 
@@ -164,9 +191,6 @@ describe('SensitiveString string-method security', () => {
       () => source.padStart(40, '*', ctx),
       () => source.padEnd(40, '*', ctx),
       () => source.slice(0, 4, ctx),
-      () => source.split('-', undefined, ctx),
-      () => source.replace('CANARY', 'MARKER', ctx),
-      () => source.replaceAll('A', 'a', ctx),
       () => source.charAt(1, ctx),
       () => source.at(-2, ctx),
     ];

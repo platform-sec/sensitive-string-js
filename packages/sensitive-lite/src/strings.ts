@@ -11,7 +11,12 @@
  *
  * The queries (`startsWith`, `endsWith`, `includes`, `indexOf`, `lastIndexOf`)
  * are partial queries, refused for `credential` by default because a caller
- * choosing the question can learn the value one character at a time.
+ * choosing the question can learn the value one character at a time. `split`,
+ * `replace` and `replaceAll` are refused on the same terms, whatever the
+ * separator or search value: the number of parts, or the length of a value
+ * with a guess replaced by nothing, is the same answer. `substring()` and
+ * `equals()` together still confirm a guessed prefix, which is what comparing
+ * a credential is for.
  */
 
 import { registerLibraryFile } from './library-files.js';
@@ -305,7 +310,7 @@ export function split<C extends SensitivityClass>(
 ): Sensitive<C>[] {
   const safeSeparator =
     typeof separator === 'string' ? separator : snapshotRegExp(separator, 'split');
-  return readExposed(value, ctx)
+  return readPartialQuery(value, ctx)
     .split(safeSeparator, limit)
     .map((part) => derivePart(value, part));
 }
@@ -334,7 +339,7 @@ export function replace<C extends SensitivityClass>(
 
   const safeSearchValue =
     typeof searchValue === 'string' ? searchValue : snapshotRegExp(searchValue, 'replace');
-  return transform(value, (raw) => raw.replace(safeSearchValue, replaceValue), ctx);
+  return derivePart(value, readPartialQuery(value, ctx).replace(safeSearchValue, replaceValue));
 }
 
 /**
@@ -365,7 +370,7 @@ export function replaceAll<C extends SensitivityClass>(
     throw new TypeError('replaceAll requires a global regular expression');
   }
 
-  return transform(value, (raw) => raw.replaceAll(safeSearchValue, replaceValue), ctx);
+  return derivePart(value, readPartialQuery(value, ctx).replaceAll(safeSearchValue, replaceValue));
 }
 
 /**
