@@ -9,9 +9,9 @@
  * kinds: a guard no kind answers for refuses to cross, and a field no kind owns
  * refuses to arrive.
  *
- * The facade has no kinds until the package's own features become guards, so
- * a guarded `SensitiveString` still refuses the wire, and its `deserialize()`
- * still ignores a field it does not know.
+ * The facade has the package's six built-in kinds and no others, so a value
+ * with a caller's guard refuses the wire, and `deserialize()` refuses a field
+ * no kind owns.
  */
 
 import { SensitiveStringError } from './errors.js';

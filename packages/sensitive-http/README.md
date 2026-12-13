@@ -63,9 +63,10 @@ The **success** path is worse than the rejection, because a successful call is t
 prints while debugging something else. `console.log(res)` after a 200 through axios or got discloses
 the credential, and no error ever existed for an error handler to scrub.
 
-The error tracking integration ranked above this row does not catch any of it. Its `beforeSend` runs
-`redactInStructure`, which looks for `SensitiveString` instances; the value in `error.config.headers`
-is a `string`, `containsSensitive` returns `false`, and the event ships.
+The error tracking integration ranked above this row does not catch it by instance. Its instance
+redaction looks for `SensitiveString` values; the value in `error.config.headers` is a `string` and
+`containsSensitive` returns `false`, so only its key denylist can censor it, and only under a header
+name the denylist holds.
 
 ### A custom auth header survives a cross-origin redirect
 
@@ -191,7 +192,7 @@ determined groups of the ten-byte prefix `[REDACTED:`:
 | 2 mod 3   | `REDACTED:`      | `UkVEQUNURUQ6` |
 
 Off by default, because it is a heuristic on a heuristic and the auth helpers remove the need for it
-on the happy path. Turn it on with `scanBase64: true`.
+on the happy path. Turn it on with `base64: true`.
 
 `markerMatchers()` is built at call time from `getRegisteredClasses()` and each policy's `redact`,
 not hardcoded, so it survives a `registerPolicy()` call that changes a format and covers a class this

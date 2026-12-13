@@ -273,9 +273,9 @@ function buildRedactor(
  *
  * The class is mixed into the derivation alongside the caller's scope, so the
  * same string classified two ways gets two tags. That matches how
- * `entityHandle` derives, and it means a `serialize()` payload caught by a
- * redaction walk renders the same tag as the instance it came from, since both
- * are redacted through the same class's policy.
+ * `entityHandle` derives. A `serialize()` payload caught by a redaction walk
+ * renders `[REDACTED:<class>]` with no tag: the walk reads the registry's policy
+ * and does not run a value-dependent `redact` over the wire's plaintext.
  *
  * `credential` is refused. See {@link DeterministicRedactionNotAllowedError};
  * the refusal is hard-coded rather than read from an advisory flag, because
