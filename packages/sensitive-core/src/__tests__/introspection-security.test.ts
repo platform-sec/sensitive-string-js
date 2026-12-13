@@ -7,7 +7,8 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as util from 'node:util';
-import { SensitiveString, resetPolicies } from '../index.js';
+import { SensitiveString } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'INTROSPECTION_CANARY_xyz789';
 

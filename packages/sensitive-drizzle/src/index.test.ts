@@ -24,7 +24,6 @@ describe('the public surface', () => {
       'loggerBrand',
       'containsRedactionMarker',
       'redactionMatchers',
-      'resetRedactionMarkerCache',
     ]) {
       expect(index).toHaveProperty(name);
     }

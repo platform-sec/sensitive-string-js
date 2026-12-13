@@ -114,7 +114,7 @@ export function getRegisteredClasses(): SensitivityClass[] {
 
 /**
  * Reset policies to defaults.
- * Primarily useful for testing.
+ * Test-only, and exported from the `/testing` subpath alone.
  */
 export function resetPolicies(): void {
   policyRegistry.clear();

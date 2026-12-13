@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExpiredSensitiveValueError, resetPolicies } from '@platform-sec/sensitive-string-core';
+import { ExpiredSensitiveValueError } from '@platform-sec/sensitive-string-core';
 import {
   createExpiredSecret,
   createExpiringSecret,
   createTestSecret,
 } from './create-test-secret.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const START = new Date('2026-01-01T00:00:00.000Z');
 const MINUTE = 60_000;

@@ -13,7 +13,8 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SensitiveString, registerPolicy, resetPolicies, type RevealAccess } from '../index.js';
+import { SensitiveString, registerPolicy, type RevealAccess } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();

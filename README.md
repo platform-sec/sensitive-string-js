@@ -1226,7 +1226,8 @@ function setEnvironmentInfo(info: EnvironmentInfo): void;
 function lockEnvironmentInfo(): void;
 function getEnvironmentInfo(): Readonly<EnvironmentInfo>;
 function isEnvironmentLocked(): boolean;
-function resetEnvironmentInfo(): void;   // test isolation; it clears the lock
+// From '@platform-sec/sensitive-string-core/testing', for test isolation; it clears the lock
+function resetEnvironmentInfo(): void;
 ```
 
 **The environment is process-global state and any code in the process can set it until the lock is

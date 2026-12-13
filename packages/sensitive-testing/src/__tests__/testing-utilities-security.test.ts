@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SensitiveString,
   registerPolicy,
-  resetPolicies,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
@@ -20,6 +19,7 @@ import {
   mockRevealContext,
   sensitiveMatchers,
 } from '../index.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'TESTING_UTILS_CANARY_a71c';
 

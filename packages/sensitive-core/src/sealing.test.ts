@@ -16,8 +16,6 @@ import {
   getPolicy,
   getSealing,
   registerPolicy,
-  resetPolicies,
-  resetSealing,
   SealedValueIntegrityError,
   SealingKeyDestroyedError,
   RevealLimitExceededError,
@@ -29,6 +27,7 @@ import {
   type SensitivityClass,
 } from './index.js';
 import { sealingRingState, setSealingLimits } from '../../sensitive-lite/src/sealing.js';
+import { resetPolicies, resetSealing } from './testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const DERIVATION_KEY = 'derivation-key-at-least-32-bytes-long';

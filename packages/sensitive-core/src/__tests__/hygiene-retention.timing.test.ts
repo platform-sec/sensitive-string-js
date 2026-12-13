@@ -24,13 +24,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeHeapSnapshot } from 'node:v8';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  clearAllSensitiveValues,
-  resetMemoryHygiene,
-  SensitiveString,
-  setMemoryHygiene,
-} from '../index.js';
+import { clearAllSensitiveValues, SensitiveString, setMemoryHygiene } from '../index.js';
 import { trackedInstanceCount } from '../../../sensitive-lite/src/hygiene.js';
+import { resetMemoryHygiene } from '../testing.js';
 
 const HAS_GC = typeof global.gc === 'function';
 

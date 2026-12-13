@@ -11,8 +11,8 @@ import {
   sensitiveLogger,
   touchesClassifiedColumn,
 } from './logger.js';
-import { resetRedactionMarkerCache } from '@platform-sec/sensitive-string-core';
 import type { LoggerLike } from './types.js';
+import { resetRedactionMarkerCache } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

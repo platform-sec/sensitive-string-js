@@ -1,6 +1,5 @@
 import {
   registerPolicy,
-  resetPolicies,
   getPolicy,
   SensitiveString,
   st,
@@ -14,6 +13,7 @@ import {
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import * as llm from '../index.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 /**
  * The canary suite, which is what decides whether this package ships.

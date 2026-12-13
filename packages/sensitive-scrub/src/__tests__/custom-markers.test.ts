@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  registerPolicy,
-  resetPolicies,
-  SensitiveString,
-} from '@platform-sec/sensitive-string-core';
+import { registerPolicy, SensitiveString } from '@platform-sec/sensitive-string-core';
 
 import { resolveScrubPolicy } from '../policy.js';
 import { scrubPayload } from '../walk.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_custom_marker_7y6t5r';
 

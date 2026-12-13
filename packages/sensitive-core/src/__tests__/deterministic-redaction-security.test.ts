@@ -25,10 +25,10 @@ import {
   redactCopy,
   redactInStructure,
   registerPolicy,
-  resetPolicies,
   safeStringify,
   SensitiveString,
 } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const KEY_HEX = '5b0f2c8ad14e3f97a6b2c8d40e1f5a3b6c9d2e8f1a4b7c0d3e6f9a2b5c8d1e4f';

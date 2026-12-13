@@ -283,11 +283,19 @@ warning, and of `revokeByLabel()`, `revokeByPattern()` and
 `pruneRevocations()`, which defend against a stale secret rather than against a
 hostile caller.
 
+The five functions that reset this state to its defaults, `resetPolicies()`,
+`resetEnvironmentInfo()`, `resetMemoryHygiene()`, `resetSealing()` and
+`resetRedactionMarkerCache()`, are for tests and are exported from
+`@platform-sec/sensitive-string-core/testing` (and lite's `/testing`) alone,
+not from the root, so that a reset in application code is an import a review
+sees. Nothing gates them: code that imports the subpath can call them, and
+`resetSealing()` makes every sealed value in the process unreadable.
+
 `setEnvironmentInfo()` is the same kind of state and carries the same caveat.
 `lockEnvironmentInfo()` freezes it for the rest of the process, which is what
 makes an environment restriction worth anything after startup, and
-`resetEnvironmentInfo()` clears both the environment and the lock for test
-isolation. That reset is the honest statement of what the lock is worth: the
+`resetEnvironmentInfo()`, from the `/testing` subpath, clears both the
+environment and the lock for test isolation. That reset is the honest statement of what the lock is worth: the
 threat is a misconfigured deploy, not code already running in the process. Each
 singleton is per isolate, so a worker thread declares its own environment or
 reports `unknown` with no region, which refuses every allowlist.

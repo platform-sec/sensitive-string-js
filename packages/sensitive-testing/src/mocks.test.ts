@@ -1,13 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  createChildContext,
-  resetPolicies,
-  withRevealContext,
-} from '@platform-sec/sensitive-string-core';
+import { createChildContext, withRevealContext } from '@platform-sec/sensitive-string-core';
 import type { ISensitiveString, RevealDetails } from '@platform-sec/sensitive-string-core';
 import { createMockAuditLog, mockRevealContext } from './mocks.js';
 import type { AuditRevealFn } from './mocks.js';
 import { createTestSecret } from './create-test-secret.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'MOCKS_CANARY_5e39';
 

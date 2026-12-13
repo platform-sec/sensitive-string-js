@@ -18,8 +18,6 @@ import {
   registerPolicy,
   redactCopy,
   redactInStructure,
-  resetMemoryHygiene,
-  resetPolicies,
   safeLog,
   safeStringify,
   SensitiveString,
@@ -29,6 +27,7 @@ import {
   withRevealContext,
 } from '../index.js';
 import type { RevealDetails, SensitivityClass } from '../index.js';
+import { resetMemoryHygiene, resetPolicies } from '../testing.js';
 
 /** Flat, and built by concatenation nowhere: see the retention suite's note. */
 const CANARY = 'HYGIENE_SECURITY_CANARY_3d71';

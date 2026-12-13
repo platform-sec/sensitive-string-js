@@ -13,9 +13,9 @@ import {
   RevealContext,
   RevealDetails,
   registerPolicy,
-  resetPolicies,
   withRevealContext,
 } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'POLICY_ENFORCEMENT_CANARY_xyz789';
 

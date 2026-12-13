@@ -7,7 +7,8 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as util from 'node:util';
-import { SensitiveString, SensitivityClass, resetPolicies } from '../index.js';
+import { SensitiveString, SensitivityClass } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 // Fuzzing corpus - values that might trigger edge cases
 // Note: Values must be unique enough to not appear naturally in output

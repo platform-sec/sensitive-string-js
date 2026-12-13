@@ -23,13 +23,13 @@ import {
   deterministicRedaction,
   observeRedactions,
   registerPolicy,
-  resetPolicies,
 } from '@platform-sec/sensitive-string-core';
 import type { RedactionEvent } from '@platform-sec/sensitive-string-core';
 import { createMetricsCollector } from '../collector.js';
 import type { MetricsCollector } from '../collector.js';
 import { PrometheusExporter } from '../prometheus.js';
 import { StatsDExporter } from '../statsd.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_metrics_test_qwerty';
 

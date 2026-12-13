@@ -2,7 +2,8 @@ import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { serialize as v8Serialize } from 'node:v8';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SensitiveString, redactCopy, registerPolicy, resetPolicies } from './index.js';
+import { SensitiveString, redactCopy, registerPolicy } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const CANARY = 'LEAKED_SECRET_copy_9c1d';
 

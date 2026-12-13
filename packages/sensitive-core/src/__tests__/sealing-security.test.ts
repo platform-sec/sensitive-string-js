@@ -64,9 +64,6 @@ import {
   destroySealingKey,
   redactCopy,
   redactInStructure,
-  resetEnvironmentInfo,
-  resetPolicies,
-  resetSealing,
   safeStringify,
   SealedValueIntegrityError,
   SealingKeyDestroyedError,
@@ -77,6 +74,7 @@ import {
 import { isSealed } from '../../../sensitive-lite/src/sealed-storage.js';
 import { additionalData, openBox, sealBytes } from '../../../sensitive-lite/src/sealing.js';
 import type { SensitivityClass } from '../../../sensitive-lite/src/types.js';
+import { resetEnvironmentInfo, resetPolicies, resetSealing } from '../testing.js';
 
 type Sensitive = SensitiveString<SensitivityClass>;
 
@@ -683,15 +681,14 @@ describe('what an instance publishes', () => {
     const surface = Object.keys(core);
 
     // Listed rather than excluded from the pattern, so a future sealing export
-    // has to be looked at here before it can ship. None of these five hands a
-    // key to anybody: two are the configuration, one destroys, and two name a
-    // refusal.
+    // has to be looked at here before it can ship. None of these hands a key to
+    // anybody: two are the configuration, one destroys, and two name a refusal.
+    // `resetSealing()`, which zeroes every key, is on the `/testing` subpath.
     expect(surface.filter((name) => /sealing/i.test(name)).sort()).toEqual([
       'SealingKeyDestroyedError',
       'SealingUnavailableError',
       'destroySealingKey',
       'getSealing',
-      'resetSealing',
       'setSealing',
     ]);
 

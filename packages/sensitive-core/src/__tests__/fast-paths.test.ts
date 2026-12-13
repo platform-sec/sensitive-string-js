@@ -16,7 +16,6 @@ import {
   ExpiredSensitiveValueError,
   redactCopy,
   redactInStructure,
-  resetPolicies,
   RevealLimitExceededError,
   safeStringify,
   sensitiveClassesIn,
@@ -36,6 +35,7 @@ import {
 } from '@platform-sec/sensitive-string-lite';
 import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 import { ttlGuardKind } from '@platform-sec/sensitive-string-lite/ttl';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_fast_paths_41c7d2';
 const CTX: RevealContext = { name: 'fast-paths', reason: 'test' };

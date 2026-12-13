@@ -8,8 +8,6 @@ import {
   redactCopy,
   redactInStructure,
   registerPolicy,
-  resetPolicies,
-  resetSealing,
   safeLog,
   safeStringify,
   sensitiveClassesIn,
@@ -17,6 +15,7 @@ import {
 } from './index.js';
 import type { RedactionEvent } from './index.js';
 import { redactionObservers } from '../../sensitive-lite/src/redaction-observer.js';
+import { resetPolicies, resetSealing } from './testing.js';
 
 const CANARY = 'LEAKED_SECRET_observer_4f1a';
 

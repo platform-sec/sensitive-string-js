@@ -7,11 +7,11 @@ import {
   redactCopy,
   redactInStructure,
   registerPolicy,
-  resetPolicies,
   safeStringify,
   sensitiveFormat,
 } from '../index.js';
 import type { RedactionEvent } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_observer_sec_9c3d';
 

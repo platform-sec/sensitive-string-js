@@ -43,7 +43,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeHeapSnapshot } from 'node:v8';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { resetSealing, SensitiveString, setSealing } from '../index.js';
+import { SensitiveString, setSealing } from '../index.js';
+import { resetSealing } from '../testing.js';
 
 /**
  * This package's directory, from the working directory rather than from

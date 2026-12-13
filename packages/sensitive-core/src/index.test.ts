@@ -6,7 +6,6 @@ import {
   RevealContext,
   registerPolicy,
   getPolicy,
-  resetPolicies,
   defaultCombineClasses,
   withRevealContext,
   getCurrentRevealContext,
@@ -16,6 +15,7 @@ import {
   containsSensitive,
   sensitiveClassesIn,
 } from './index.js';
+import { resetPolicies } from './testing.js';
 
 // Canary value for leak detection - if this appears in output, redaction failed
 const CANARY = 'CANARY-SECRET-VALUE-12345';

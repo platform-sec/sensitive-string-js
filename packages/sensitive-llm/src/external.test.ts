@@ -1,7 +1,6 @@
 import {
   getPolicy,
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   st,
   withRevealContext,
@@ -13,6 +12,7 @@ import {
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ExternalSendNotAllowedError, RedactedMarkerError, sendToExternal } from './external.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

@@ -6,13 +6,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import {
-  SensitiveString,
-  SensitivityClass,
-  registerPolicy,
-  getPolicy,
-  resetPolicies,
-} from '../index.js';
+import { SensitiveString, SensitivityClass, registerPolicy, getPolicy } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 // Multiple canary values to catch various bypass attempts
 // Note: Avoid values with substrings that appear in redaction format

@@ -8,13 +8,13 @@ import {
   redactCopy,
   redactInStructure,
   registerPolicy,
-  resetPolicies,
   safeLog,
   safeStringify,
   sensitiveClassesIn,
   sensitiveFormat,
 } from './index.js';
 import { carriesSerializedMarker } from '../../sensitive-lite/src/serialized.js';
+import { resetPolicies } from './testing.js';
 
 const CANARY = 'LEAKED_SECRET_wire_4e2b';
 

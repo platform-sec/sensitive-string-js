@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   sensitiveTemplate,
   st,
   withRevealContext,
 } from './index.js';
 import type { ISensitiveString } from './index.js';
+import { resetPolicies } from './testing.js';
 
 describe('sensitiveTemplate', () => {
   beforeEach(() => {

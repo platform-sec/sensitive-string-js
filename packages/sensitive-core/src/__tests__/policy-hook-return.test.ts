@@ -14,11 +14,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SensitiveString,
   registerPolicy,
-  resetPolicies,
   withRevealContext,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'HOOK_RETURN_CANARY_4f2a9c';
 

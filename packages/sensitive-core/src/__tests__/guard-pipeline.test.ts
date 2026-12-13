@@ -26,8 +26,6 @@ import {
   getPolicy,
   pruneRevocations,
   registerPolicy,
-  resetEnvironmentInfo,
-  resetPolicies,
   revokeByLabel,
   setEnvironmentInfo,
   toWorkerPayload,
@@ -48,6 +46,7 @@ import {
   type GuardSpec,
   type RenewalPlan,
 } from '@platform-sec/sensitive-string-lite';
+import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 
 const CANARY = 'GUARD_PIPELINE_CANARY_71b3';
 

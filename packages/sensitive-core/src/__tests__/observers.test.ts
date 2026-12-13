@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearAllSensitiveValues,
   observeRedactions,
-  resetMemoryHygiene,
   SensitiveString,
   setDevMode,
   setMemoryHygiene,
@@ -28,6 +27,7 @@ import { devInfo } from '../../../sensitive-lite/src/dev-mode.js';
 import { trackedInstanceCount } from '../../../sensitive-lite/src/hygiene.js';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 import * as strings from '../../../sensitive-lite/src/strings.js';
+import { resetMemoryHygiene } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_observer_7f3a9c';
 

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SensitiveString, resetPolicies } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import { sensitiveMatchers, setupSensitiveMatchers } from './matchers.js';
 import { createExpiredSecret, createTestSecret } from './create-test-secret.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 import './vitest.js';
 
 const CANARY = 'MATCHERS_CANARY_2d81';

@@ -4,11 +4,11 @@ import {
   SensitiveString,
   getPolicy,
   registerPolicy,
-  resetPolicies,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
 
 import { sendToExternal } from '../external.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 /**
  * What `sendToExternal` states for core's destination binding.

@@ -78,6 +78,9 @@
       "template": [
         "./dist/entry/template.d.ts"
       ],
+      "testing": [
+        "./dist/entry/testing.d.ts"
+      ],
       "ttl": [
         "./dist/entry/ttl.d.ts"
       ],
@@ -192,6 +195,10 @@
     "./template": {
       "types": "./dist/entry/template.d.ts",
       "default": "./dist/entry/template.js"
+    },
+    "./testing": {
+      "types": "./dist/entry/testing.d.ts",
+      "default": "./dist/entry/testing.js"
     },
     "./ttl": {
       "types": "./dist/entry/ttl.d.ts",

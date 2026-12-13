@@ -27,7 +27,6 @@ import {
   SensitiveStringError,
   UnknownWireFieldError,
   fromWorkerPayload,
-  resetEnvironmentInfo,
   setEnvironmentInfo,
   toWorkerPayload,
   type RevealContext,
@@ -56,6 +55,7 @@ import {
   type BaseSpec,
   type Mutation,
 } from './fixtures/wire-arbitraries.js';
+import { resetEnvironmentInfo } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const SEED = 0x5eed_0001;

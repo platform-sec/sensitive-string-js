@@ -5,11 +5,11 @@ import {
   getEnvironmentInfo,
   isEnvironmentLocked,
   lockEnvironmentInfo,
-  resetEnvironmentInfo,
   SensitiveString,
   setEnvironmentInfo,
 } from './index.js';
 import type { EnvironmentInfo, EnvironmentRestrictions } from './index.js';
+import { resetEnvironmentInfo } from './testing.js';
 
 const VALUE = 'ENVIRONMENT_CANARY_4c7e';
 

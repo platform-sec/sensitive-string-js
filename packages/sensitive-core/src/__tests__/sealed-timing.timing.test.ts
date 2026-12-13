@@ -57,7 +57,8 @@
 import { loadavg } from 'node:os';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { RevealContext } from '../index.js';
-import { resetPolicies, resetSealing, SensitiveString } from '../index.js';
+import { SensitiveString } from '../index.js';
+import { resetPolicies, resetSealing } from '../testing.js';
 
 /**
  * Collected once per round, so a full collection lands between samples rather

@@ -8,14 +8,9 @@
  */
 import * as util from 'node:util';
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  SensitiveString,
-  createChildContext,
-  resetPolicies,
-  safeStringify,
-  withRevealContext,
-} from '../index.js';
+import { SensitiveString, createChildContext, safeStringify, withRevealContext } from '../index.js';
 import type { AuditContext, RevealContext } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

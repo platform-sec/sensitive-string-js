@@ -20,7 +20,6 @@ import fc from 'fast-check';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   SensitiveString,
-  resetEnvironmentInfo,
   setEnvironmentInfo,
   type RevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -45,6 +44,7 @@ import {
   type PrototypeSnapshot,
 } from '../../sensitive-core/src/__tests__/fixtures/prototype-snapshot.js';
 import { propertyParams } from '../../sensitive-core/src/__tests__/fixtures/property-params.js';
+import { resetEnvironmentInfo } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const SEED = 0x5eed_0004;

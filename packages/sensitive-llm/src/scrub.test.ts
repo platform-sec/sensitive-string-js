@@ -1,9 +1,10 @@
-import { resetPolicies, SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import type { ScrubReport } from '@platform-sec/sensitive-string-scrub';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPromptScrubber, PromptScrubFailedError, scrubForPrompt } from './scrub.js';
 import { DEFAULT_CONTENT_PATHS } from './shapes.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

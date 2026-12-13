@@ -3,9 +3,23 @@
  * still and of the same kind, so a consumer of 0.6.1 keeps working. The list is
  * the published 0.6.1 tarball's runtime exports, taken once. A type has no
  * runtime name, so the type surface is not covered here.
+ *
+ * The one deliberate break: the five resets of the process-wide state moved to
+ * `@platform-sec/sensitive-string-core/testing`, so that a reset in
+ * application code is an import a review can see. They are checked there.
  */
 import { describe, expect, it } from 'vitest';
 import * as core from '../index.js';
+import * as testing from '../testing.js';
+
+/** The 0.6.1 root exports that moved to the `/testing` subpath. */
+const MOVED_TO_TESTING: ReadonlySet<string> = new Set([
+  'resetEnvironmentInfo',
+  'resetMemoryHygiene',
+  'resetPolicies',
+  'resetRedactionMarkerCache',
+  'resetSealing',
+]);
 
 const EXPORTED_IN_0_6_1 = [
   'ClearedSensitiveValueError',
@@ -216,15 +230,27 @@ const KINDS_IN_0_6_1: Readonly<Record<string, string>> = {
 };
 
 describe('the root exports of 0.6.1', () => {
-  it('are all exported still', () => {
-    const missing = EXPORTED_IN_0_6_1.filter((name) => !(name in core));
+  it('are all exported still, but for the resets', () => {
+    const missing = EXPORTED_IN_0_6_1.filter(
+      (name) => !MOVED_TO_TESTING.has(name) && !(name in core)
+    );
     expect(missing).toEqual([]);
   });
 
   it('keep the kind each had', () => {
     const changed = EXPORTED_IN_0_6_1.filter(
-      (name) => typeof (core as Record<string, unknown>)[name] !== KINDS_IN_0_6_1[name]
+      (name) =>
+        !MOVED_TO_TESTING.has(name) &&
+        typeof (core as Record<string, unknown>)[name] !== KINDS_IN_0_6_1[name]
     );
     expect(changed).toEqual([]);
+  });
+
+  it('have the resets on the /testing subpath and not on the root', () => {
+    for (const name of MOVED_TO_TESTING) {
+      expect(name in core, name).toBe(false);
+      expect(typeof (testing as Record<string, unknown>)[name], name).toBe(KINDS_IN_0_6_1[name]);
+    }
+    expect(Object.keys(testing).sort()).toEqual([...MOVED_TO_TESTING].sort());
   });
 });

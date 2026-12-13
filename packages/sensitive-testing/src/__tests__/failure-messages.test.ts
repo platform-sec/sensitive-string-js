@@ -5,11 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // re-exports it but refuses to load outside Browser Mode, so it is imported
 // from the package Vitest itself takes it from.
 import { processError } from '@vitest/utils/error';
-import {
-  SensitiveString,
-  registerPolicy,
-  resetPolicies,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, registerPolicy } from '@platform-sec/sensitive-string-core';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import {
   LeakageDetectedError,
@@ -25,6 +21,7 @@ import {
   sensitiveSerializer,
   setupSensitiveMatchers,
 } from '../index.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 import '../vitest.js';
 
 /**

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   pruneRevocations,
   registerPolicy,
-  resetPolicies,
   revocationCount,
   RevocationList,
   revokeByLabel,
@@ -14,6 +13,7 @@ import {
   withRevealContext,
 } from './index.js';
 import type { RevealDetails, RevocationRegistry, RevokeAuditDetails } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const VALUE = 'value-under-test';
 

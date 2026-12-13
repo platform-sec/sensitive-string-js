@@ -1,6 +1,5 @@
 import {
   ExpiredSensitiveValueError,
-  resetPolicies,
   SensitiveString,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -8,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createHandleMap, entityHandle } from './handle.js';
 import { rehydrate } from './rehydrate.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const KEY = new Uint8Array(32).fill(7);

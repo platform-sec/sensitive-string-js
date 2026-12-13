@@ -27,9 +27,6 @@ import {
   ownOptions,
   registerPolicy,
   RenewalNotAllowedError,
-  resetEnvironmentInfo,
-  resetPolicies,
-  resetSealing,
   SensitiveString,
   setDevMode,
   setEnvironmentInfo,
@@ -42,6 +39,7 @@ import {
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import { resetEnvironmentInfo, resetPolicies, resetSealing } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_q8w7e6';
 

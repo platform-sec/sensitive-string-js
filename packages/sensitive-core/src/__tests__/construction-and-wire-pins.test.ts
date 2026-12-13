@@ -22,8 +22,6 @@ import {
   getPolicy,
   pruneRevocations,
   registerPolicy,
-  resetEnvironmentInfo,
-  resetPolicies,
   revokeByLabel,
   revokeByPattern,
   setEnvironmentInfo,
@@ -38,6 +36,7 @@ import type {
 } from '../index.js';
 import { decodeGuards } from '../../../sensitive-lite/src/guard-kind.js';
 import { resolveBinding } from '../../../sensitive-lite/src/sensitive-string.js';
+import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 
 const CANARY = 'CONSTRUCTION_PIN_CANARY_5c0a';
 const START = new Date('2026-12-10T12:00:00.000Z');

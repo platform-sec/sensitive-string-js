@@ -16,7 +16,6 @@ import {
   fromWorkerPayload,
   getPolicy,
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   st,
   toWorkerPayload,
@@ -47,6 +46,7 @@ import * as hashing from '../../../sensitive-lite/src/hashing.js';
 import * as masking from '../../../sensitive-lite/src/masking.js';
 import * as regex from '../../../sensitive-lite/src/regex.js';
 import * as strings from '../../../sensitive-lite/src/strings.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_ambient_c41e07';
 

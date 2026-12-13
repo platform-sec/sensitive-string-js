@@ -8,7 +8,6 @@ export {
   clearAllSensitiveValues,
   setMemoryHygiene,
   getMemoryHygiene,
-  resetMemoryHygiene,
   trackedInstanceCount,
   type MemoryHygieneConfig,
 } from '../hygiene.js';

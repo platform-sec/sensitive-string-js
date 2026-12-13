@@ -7,8 +7,9 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SensitiveString, registerPolicy, resetPolicies, withRevealContext } from '../index.js';
+import { SensitiveString, registerPolicy, withRevealContext } from '../index.js';
 import type { MaskOptions, RevealContext, RevealDetails } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'MASKING_SECURITY_CANARY_9f21c7';
 

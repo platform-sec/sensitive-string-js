@@ -9,7 +9,6 @@ export {
   getDefaultPolicy,
   hasPolicy,
   getRegisteredClasses,
-  resetPolicies,
   policyRegistryVersion,
   registryPolicies,
   type RegisterPolicyOptions,

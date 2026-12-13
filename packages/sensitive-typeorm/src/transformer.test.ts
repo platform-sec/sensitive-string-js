@@ -2,17 +2,19 @@ import {
   SensitiveString,
   getCurrentRevealContext,
   registerPolicy,
-  resetPolicies,
   withDevMode,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
 import type { AuditContext, RevealContext } from '@platform-sec/sensitive-string-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TypeOrmConfigError, TypeOrmMarkerReadError, TypeOrmWriteRefusedError } from './errors.js';
-import { resetRedactionMarkerCache } from '@platform-sec/sensitive-string-core';
 import { brandOf, resetPlainWriteReports, sensitiveColumn } from './transformer.js';
 import { SENSITIVE_TRANSFORMER } from './types.js';
 import { CANARY } from './__tests__/fixtures.js';
+import {
+  resetPolicies,
+  resetRedactionMarkerCache,
+} from '@platform-sec/sensitive-string-core/testing';
 
 const options = { table: 'users', column: 'email' } as const;
 

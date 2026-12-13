@@ -1,12 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  SensitiveString,
-  getPolicy,
-  registerPolicy,
-  resetPolicies,
-  withRevealContext,
-} from '../index.js';
+import { SensitiveString, getPolicy, registerPolicy, withRevealContext } from '../index.js';
 import type { SensitiveStringOptions } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 describe('Phase 0 cross-cutting rules', () => {
   beforeEach(() => {

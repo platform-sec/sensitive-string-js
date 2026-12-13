@@ -1,12 +1,9 @@
-import {
-  SensitiveString,
-  registerPolicy,
-  resetPolicies,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, registerPolicy } from '@platform-sec/sensitive-string-core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { PrismaUnwrappedValueError } from './errors.js';
 import { assertNoUnwrapped, findUnwrapped, isUnwrappedResidue } from './guard.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

@@ -11,7 +11,6 @@ import * as util from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ClearedSensitiveValueError,
-  resetSealing,
   SealingUnavailableError,
   SensitiveString,
   setSealing,
@@ -30,6 +29,7 @@ import { setSealingLimits } from '../../../sensitive-lite/src/sealing.js';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 import { ValueStorage as StorageHandle } from '../../../sensitive-lite/src/storage.js';
 import * as strings from '../../../sensitive-lite/src/strings.js';
+import { resetSealing } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_storage_4b8e21';
 

@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  SensitiveString,
-  registerPolicy,
-  resetPolicies,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, registerPolicy } from '@platform-sec/sensitive-string-core';
 
 import { MarkerLeakError, UnserializableBodyError } from '../errors.js';
 import { apiKey, bearer } from '../auth.js';
 import { prepareRequest } from '../request.js';
 import { findMarker } from '../testing.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 /**
  * The guard, against the shapes section 2.1 of the design measured.

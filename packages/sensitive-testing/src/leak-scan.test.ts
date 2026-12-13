@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SensitiveString, resetPolicies } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import {
   collectFragments,
   findRawValue,
   joinFragments,
   LeakScanIncompleteError,
 } from './leak-scan.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAK_SCAN_CANARY_4c1f';
 

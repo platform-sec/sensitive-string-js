@@ -10,7 +10,6 @@ export {
   getEnvironmentInfo,
   lockEnvironmentInfo,
   isEnvironmentLocked,
-  resetEnvironmentInfo,
   EnvironmentRestrictedError,
   EnvironmentLockedError,
   UnserializableRestrictionError,

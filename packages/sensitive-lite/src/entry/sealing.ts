@@ -7,7 +7,6 @@ export { sealedStorage, isSealed } from '../sealed-storage.js';
 export {
   setSealing,
   getSealing,
-  resetSealing,
   destroySealingKey,
   SealingUnavailableError,
   SealingKeyDestroyedError,

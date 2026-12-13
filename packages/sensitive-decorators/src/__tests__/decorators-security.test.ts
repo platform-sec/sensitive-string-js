@@ -19,13 +19,13 @@ import {
   SensitiveString,
   containsSensitive,
   registerPolicy,
-  resetPolicies,
   safeStringify,
   sensitiveClassesIn,
   withRevealContext,
   type RevealContext,
 } from '@platform-sec/sensitive-string-core';
 import { Sensitive, WithRevealContext } from '../index.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'DECORATOR_CANARY_9f2c41ab';
 

@@ -56,7 +56,8 @@ vi.mock('../../../sensitive-lite/src/compare.js', async (importOriginal) => {
   };
 });
 
-import { resetSealing, SealedValueIntegrityError, SensitiveString } from '../index.js';
+import { SealedValueIntegrityError, SensitiveString } from '../index.js';
+import { resetSealing } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_zeroing_7h2k9d';
 const ctx = { name: 'zeroing-test' };

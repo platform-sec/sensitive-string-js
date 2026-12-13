@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ExpiredSensitiveValueError,
   registerPolicy,
-  resetPolicies,
   RevealLimitExceededError,
   RevealRateLimitError,
   SensitiveString,
@@ -19,6 +18,7 @@ import {
 } from '../../sensitive-lite/src/reveal-budget.js';
 import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 import type { RevealDetails } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const MINUTE = 60_000;
 const START = new Date('2026-01-01T00:00:00.000Z');

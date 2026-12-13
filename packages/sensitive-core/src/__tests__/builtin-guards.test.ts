@@ -19,7 +19,6 @@ import {
   RevealRateLimitError,
   DestinationRestrictedError,
   EnvironmentRestrictedError,
-  resetEnvironmentInfo,
   setEnvironmentInfo,
   UnserializableRestrictionError,
   UnshareableConstraintError,
@@ -33,7 +32,6 @@ import {
   pruneRevocations,
   RevocationList,
   registerPolicy,
-  resetPolicies,
   revokeByLabel,
   RevokedSensitiveValueError,
   type SensitivityClass,
@@ -78,6 +76,7 @@ import { expiresAt, isExpired, renew } from '../../../sensitive-lite/src/ttl.js'
 // Internal: what the facade's revocation members read, likewise.
 import { isRevoked, revoke } from '../../../sensitive-lite/src/revocation.js';
 import { concat } from '../../../sensitive-lite/src/strings.js';
+import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_builtin_guards_5e02aa';
 

@@ -3,11 +3,11 @@ import {
   SensitiveString,
   deterministicRedaction,
   registerPolicy,
-  resetPolicies,
 } from '@platform-sec/sensitive-string-core';
 import { LeakageDetectedError, expectNotLeaked, expectRedacted } from './assertions.js';
 import { UnreadableSecretError } from './canary.js';
 import { createExpiredSecret, createTestSecret } from './create-test-secret.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'ASSERTIONS_CANARY_7b2e';
 

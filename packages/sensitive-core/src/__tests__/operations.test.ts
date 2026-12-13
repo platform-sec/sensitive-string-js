@@ -17,7 +17,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   getPolicy,
   registerPolicy,
-  resetPolicies,
   fromWorkerPayload,
   SensitiveString,
   st,
@@ -47,6 +46,7 @@ import * as regex from '../../../sensitive-lite/src/regex.js';
 import { devInfo } from '../../../sensitive-lite/src/dev-mode.js';
 import { deriveSensitiveString, Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 import * as strings from '../../../sensitive-lite/src/strings.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_ops_9d41c2';
 const KEY = 'k'.repeat(32);

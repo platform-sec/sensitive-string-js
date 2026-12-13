@@ -18,11 +18,11 @@ import {
   createSensitiveSerializer,
   redactInStructure,
   registerPolicy,
-  resetPolicies,
   safeLog,
   safeStringify,
   withRevealContext,
 } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'REVEAL_IN_TOJSON_CANARY_3d7f';
 

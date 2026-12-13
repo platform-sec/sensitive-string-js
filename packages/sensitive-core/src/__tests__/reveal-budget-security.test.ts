@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ClearedSensitiveValueError,
   registerPolicy,
-  resetPolicies,
   RevealLimitExceededError,
   RevealRateLimitError,
   SensitiveString,
@@ -11,6 +10,7 @@ import {
   withRevealContext,
 } from '../index.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'BUDGET_SECURITY_CANARY_7c1e';
 

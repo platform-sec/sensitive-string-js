@@ -3,9 +3,4 @@
  * output, from the registry's policies.
  */
 
-export {
-  containsRedactionMarker,
-  redactionMatchers,
-  resetRedactionMarkerCache,
-  MARKER_PREFIX,
-} from '../redaction-marker.js';
+export { containsRedactionMarker, redactionMatchers, MARKER_PREFIX } from '../redaction-marker.js';

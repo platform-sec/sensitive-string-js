@@ -12,7 +12,6 @@ import * as util from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   toWorkerPayload,
   st,
@@ -33,6 +32,7 @@ import { budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 // whose own check is what a deriving method added later relies on.
 import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
 import { concat, map, substring } from '../../../sensitive-lite/src/strings.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_factory_7f3a91';
 

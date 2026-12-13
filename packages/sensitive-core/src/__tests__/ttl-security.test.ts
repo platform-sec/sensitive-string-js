@@ -5,13 +5,13 @@ import {
   ExpiredSensitiveValueError,
   registerPolicy,
   RenewalNotAllowedError,
-  resetPolicies,
   SensitiveString,
   st,
   withRevealContext,
   UnknownWireFieldError,
 } from '../index.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'TTL_SECURITY_CANARY_9f4b';
 

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as util from 'node:util';
-import { registerPolicy, resetPolicies, SensitiveString, withRevealContext } from '../index.js';
+import { registerPolicy, SensitiveString, withRevealContext } from '../index.js';
 import type { RevealContext } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'STRING_METHODS_CANARY_4f983d';
 

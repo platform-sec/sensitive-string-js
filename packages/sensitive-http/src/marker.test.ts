@@ -3,11 +3,11 @@ import {
   SensitiveString,
   deterministicRedaction,
   registerPolicy,
-  resetPolicies,
 } from '@platform-sec/sensitive-string-core';
 
 import { MarkerLeakError } from './errors.js';
 import { BASE64_NEEDLES, assertNoMarker, containsMarker, markerMatchers } from './marker.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 describe('markerMatchers', () => {
   afterEach(() => {

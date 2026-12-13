@@ -1,7 +1,8 @@
 import * as util from 'node:util';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerPolicy, resetPolicies, SensitiveString } from '../index.js';
+import { registerPolicy, SensitiveString } from '../index.js';
 import type { RevealContext } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'REGEX_SECURITY_CANARY_91f7@example.test';
 

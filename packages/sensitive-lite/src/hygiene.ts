@@ -286,7 +286,7 @@ export function clearAllSensitiveValues(): number {
 /**
  * Restore the defaults and forget every tracked instance.
  *
- * Test-only, and gated exactly as `resetPolicies()` is: it undoes process-wide
+ * Test-only, and exported from the `/testing` subpath alone: it undoes process-wide
  * configuration, so a production caller reaching for it is describing a bug.
  * It does not clear the instances it forgets, because forgetting is not
  * destroying and a test that wanted them cleared has

@@ -16,8 +16,6 @@ import {
   getMemoryHygiene,
   registerPolicy,
   RenewalNotAllowedError,
-  resetMemoryHygiene,
-  resetPolicies,
   SensitiveString,
   setMemoryHygiene,
   st,
@@ -25,6 +23,7 @@ import {
 } from './index.js';
 import type { RevealDetails } from './index.js';
 import { trackedInstanceCount } from '../../sensitive-lite/src/hygiene.js';
+import { resetMemoryHygiene, resetPolicies } from './testing.js';
 
 const VALUE = 'a-value-worth-destroying';
 const MINUTE = 60_000;

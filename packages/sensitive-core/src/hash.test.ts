@@ -6,10 +6,10 @@ import {
   RevokedSensitiveValueError,
   SensitiveString,
   registerPolicy,
-  resetPolicies,
   withRevealContext,
 } from './index.js';
 import type { RevealDetails } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const sensitive = (value: string, label?: string) => new SensitiveString(value, 'sensitive', label);
 const credential = (value: string, label?: string) =>

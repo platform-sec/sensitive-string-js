@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   pruneRevocations,
   registerPolicy,
-  resetPolicies,
   revokeByLabel,
   revokeByPattern,
   RevocationList,
@@ -18,6 +17,7 @@ import type {
   RevocationRegistry,
   SensitivityClass,
 } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'REVOCATION_SECURITY_CANARY_7c3e';
 

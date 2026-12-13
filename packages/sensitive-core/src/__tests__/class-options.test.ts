@@ -14,7 +14,6 @@ import {
   getPolicy,
   pruneRevocations,
   registerPolicy,
-  resetPolicies,
   RevocationList,
   revokeByLabel,
   RevokedSensitiveValueError,
@@ -51,6 +50,7 @@ import { optionGuards } from '../../../sensitive-lite/src/option-guards.js';
 import { substring } from '../../../sensitive-lite/src/strings.js';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 import type { ClassOptions, SensitiveStringOptions } from '../../../sensitive-lite/src/types.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_class_options_7Qm2';
 

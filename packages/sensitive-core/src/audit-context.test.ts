@@ -14,11 +14,11 @@ import {
   createChildContext,
   getCurrentRevealContext,
   registerPolicy,
-  resetPolicies,
   withAuditedReveals,
   withRevealContext,
 } from './index.js';
 import type { AuditContext, RevealContext, RevealDetails } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const CANARY = 'CANARY-AUDIT-CONTEXT-90210';
 

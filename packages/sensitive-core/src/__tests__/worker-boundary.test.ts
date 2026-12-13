@@ -25,12 +25,12 @@ import {
   fromWorkerPayload,
   pruneRevocations,
   registerPolicy,
-  resetPolicies,
   revokeByLabel,
   toWorkerPayload,
   withRevealContext,
 } from '../index.js';
 import type { RevealDetails, SensitivityClass, WorkerPayload } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const OTHER_CANARY = 'LEAKED_OTHER_def456uvw';

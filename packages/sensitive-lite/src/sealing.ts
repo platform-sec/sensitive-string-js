@@ -576,7 +576,7 @@ export function destroySealingKey(): void {
 /**
  * Restore the defaults, zero every key and empty the ring.
  *
- * Test-only, and gated exactly as `resetPolicies()` is: it undoes process-wide
+ * Test-only, and exported from the `/testing` subpath alone: it undoes process-wide
  * configuration, so a production caller reaching for it is describing a bug.
  *
  * One difference from {@link destroySealingKey} is worth knowing before a test

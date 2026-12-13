@@ -11,7 +11,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SensitiveString, getPolicy, resetPolicies } from '../index.js';
+import { SensitiveString, getPolicy } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 describe('Constant-Time Comparison Security', () => {
   beforeEach(() => {

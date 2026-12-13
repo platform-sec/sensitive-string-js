@@ -29,8 +29,6 @@ import {
   getPolicy,
   pruneRevocations,
   registerPolicy,
-  resetEnvironmentInfo,
-  resetPolicies,
   revokeByLabel,
   safeStringify,
   setEnvironmentInfo,
@@ -41,6 +39,7 @@ import type { RevealAccess, RevealContext, SensitiveStringOptions } from '../ind
 // whose release has not settled cannot be derived from, and a root value whose
 // release has not settled cannot have spent anything.
 import { deriveSensitiveString } from '../../../sensitive-lite/src/sensitive-string.js';
+import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 
 const CANARY = 'GATE_ORDER_CANARY_8e21';
 

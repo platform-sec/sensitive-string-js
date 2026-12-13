@@ -18,11 +18,11 @@ import {
   RevokedSensitiveValueError,
   SensitiveString,
   registerPolicy,
-  resetPolicies,
   safeStringify,
   withRevealContext,
 } from '../index.js';
 import type { RevealAccess, RevealContext, SensitivityClass } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'HASH_SECURITY_CANARY_4b8e13';
 const KEY_CANARY = 'HASH_KEY_CANARY_a71f0c2d9e';

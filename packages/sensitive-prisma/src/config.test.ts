@@ -1,8 +1,9 @@
-import { registerPolicy, resetPolicies } from '@platform-sec/sensitive-string-core';
+import { registerPolicy } from '@platform-sec/sensitive-string-core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { clientKey, normalizeConfig, normalizeModelFields } from './config.js';
 import { PrismaConfigError } from './errors.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 describe('clientKey', () => {
   it('lowercases only the first character, matching Prisma', () => {

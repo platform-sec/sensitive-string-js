@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getPolicy,
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   st,
   toWorkerPayload,
@@ -22,6 +21,7 @@ import {
   withRevealContext,
 } from '../index.js';
 import type { RevealContext } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 const CANARY = 'RELEASE_SECURITY_CANARY_5c1d';
 const HMAC_KEY = 'k'.repeat(32);

@@ -1,12 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import {
-  RenewalNotAllowedError,
-  registerPolicy,
-  resetPolicies,
-} from '@platform-sec/sensitive-string-core';
+import { RenewalNotAllowedError, registerPolicy } from '@platform-sec/sensitive-string-core';
 
 import { leaseTtlMs } from './lease.js';
 import { FakeTransport, dynamicBody, source } from './__tests__/fake-transport.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

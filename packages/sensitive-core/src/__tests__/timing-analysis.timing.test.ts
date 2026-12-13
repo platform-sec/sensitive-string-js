@@ -33,7 +33,8 @@
 /* eslint-disable no-console */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SensitiveString, resetPolicies } from '../index.js';
+import { SensitiveString } from '../index.js';
+import { resetPolicies } from '../testing.js';
 
 /** Calls per timed sample. Large enough to amortize two clock reads. */
 const BATCH = 2000;

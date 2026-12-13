@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SensitiveString, resetPolicies } from './index.js';
+import { SensitiveString } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const CANARY = '  CANARY-Ab_Cd_Ab-93841  ';
 

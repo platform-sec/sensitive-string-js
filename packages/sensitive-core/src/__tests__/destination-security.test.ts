@@ -17,8 +17,6 @@ import {
   EnvironmentRestrictedError,
   ExpiredSensitiveValueError,
   fromWorkerPayload,
-  resetEnvironmentInfo,
-  resetPolicies,
   revokeByLabel,
   RevealLimitExceededError,
   RevokedSensitiveValueError,
@@ -30,6 +28,7 @@ import {
   withRevealContext,
 } from '../index.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
+import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 
 const CANARY = 'DESTINATION_SECURITY_CANARY_3e8a';
 

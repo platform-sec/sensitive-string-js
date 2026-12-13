@@ -15,7 +15,6 @@ import {
   DestinationRestrictedError,
   getPolicy,
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -26,6 +25,7 @@ import { createHandleMap, entityHandle } from '../handle.js';
 import { rehydrate } from '../rehydrate.js';
 import { createPromptScrubber, scrubForPrompt } from '../scrub.js';
 import type { EntityHandleOptions, RehydrateOptions, SendToExternalOptions } from '../types.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_llm_pollution_3e4r5t';
 

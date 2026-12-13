@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SensitiveString,
   registerPolicy,
-  resetPolicies,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
 import { createSensitiveSerializer, createTestSecret, sensitiveSerializer } from '../index.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'SNAPSHOT_SERIALIZER_CANARY_4d8e';
 

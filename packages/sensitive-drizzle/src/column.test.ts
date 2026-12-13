@@ -1,7 +1,6 @@
 import {
   SensitiveString,
   registerPolicy,
-  resetPolicies,
   withDevMode,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
@@ -20,7 +19,10 @@ import {
   DrizzleMarkerReadError,
   DrizzleWriteRefusedError,
 } from './errors.js';
-import { resetRedactionMarkerCache } from '@platform-sec/sensitive-string-core';
+import {
+  resetPolicies,
+  resetRedactionMarkerCache,
+} from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

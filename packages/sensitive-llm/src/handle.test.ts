@@ -4,7 +4,6 @@ import {
   deriveKeyedToken,
   getPolicy,
   registerPolicy,
-  resetPolicies,
   SensitiveString,
   withRevealContext,
   type RevealContext,
@@ -12,6 +11,7 @@ import {
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createHandleMap, entityHandle, handlePattern, HandleNotAllowedError } from './handle.js';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 const KEY = new Uint8Array(32).fill(7);

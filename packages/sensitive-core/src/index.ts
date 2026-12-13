@@ -142,7 +142,6 @@ export {
   getEnvironmentInfo,
   lockEnvironmentInfo,
   isEnvironmentLocked,
-  resetEnvironmentInfo,
   EnvironmentRestrictedError,
   EnvironmentLockedError,
   UnserializableRestrictionError,
@@ -209,7 +208,6 @@ export {
   clearAllSensitiveValues,
   setMemoryHygiene,
   getMemoryHygiene,
-  resetMemoryHygiene,
   trackedInstanceCount,
 } from '@platform-sec/sensitive-string-lite/hygiene';
 export type { MemoryHygieneConfig } from '@platform-sec/sensitive-string-lite/hygiene';
@@ -224,7 +222,6 @@ export type { MemoryHygieneConfig } from '@platform-sec/sensitive-string-lite/hy
 export {
   setSealing,
   getSealing,
-  resetSealing,
   destroySealingKey,
   SealingUnavailableError,
   SealingKeyDestroyedError,
@@ -300,7 +297,6 @@ export {
   getDefaultPolicy,
   hasPolicy,
   getRegisteredClasses,
-  resetPolicies,
   policyRegistryVersion,
 } from '@platform-sec/sensitive-string-lite/registry';
 export type { RegisterPolicyOptions } from '@platform-sec/sensitive-string-lite/registry';
@@ -311,7 +307,6 @@ export type { RegisterPolicyOptions } from '@platform-sec/sensitive-string-lite/
 export {
   containsRedactionMarker,
   redactionMatchers,
-  resetRedactionMarkerCache,
   MARKER_PREFIX,
 } from '@platform-sec/sensitive-string-lite/redaction-marker';
 

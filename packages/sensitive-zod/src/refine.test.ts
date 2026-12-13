@@ -8,8 +8,9 @@ import {
   zSensitive,
   zSensitiveWithValidation,
 } from './index.js';
-import { registerPolicy, resetPolicies } from '@platform-sec/sensitive-string-core';
+import { registerPolicy } from '@platform-sec/sensitive-string-core';
 import type { ISensitiveString, RevealDetails } from '@platform-sec/sensitive-string-core';
+import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'CANARY-REFINE-VALUE-77';
 

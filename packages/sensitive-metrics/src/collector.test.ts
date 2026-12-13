@@ -9,7 +9,6 @@ import {
   redactInStructure,
   safeStringify,
   setMemoryHygiene,
-  resetMemoryHygiene,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
 import type {
@@ -19,6 +18,7 @@ import type {
 } from '@platform-sec/sensitive-string-core';
 import { MetricsCollector, createMetricsCollector } from './collector.js';
 import { OVERFLOW_LABEL } from './types.js';
+import { resetMemoryHygiene } from '@platform-sec/sensitive-string-core/testing';
 
 const CANARY = 'LEAKED_SECRET_metrics_collector_qwerty';
 

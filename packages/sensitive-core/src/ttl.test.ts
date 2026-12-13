@@ -4,12 +4,12 @@ import {
   ExpiredSensitiveValueError,
   registerPolicy,
   RenewalNotAllowedError,
-  resetPolicies,
   SensitiveString,
   st,
   withRevealContext,
 } from './index.js';
 import type { RevealDetails } from './index.js';
+import { resetPolicies } from './testing.js';
 
 const MINUTE = 60_000;
 const START = new Date('2026-01-01T00:00:00.000Z');
