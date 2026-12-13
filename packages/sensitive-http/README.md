@@ -82,8 +82,8 @@ recording exactly what arrived:
 | undici 8.10.1      | stripped             | stripped      | stripped                   | **forwarded verbatim** |
 | Node 22.15 `fetch` | stripped             | stripped      | stripped                   | **forwarded verbatim** |
 
-All five implement the Fetch specification, which names `Authorization`, `Cookie` and
-`Proxy-Authorization` and no other header. Every provider that authenticates with a non-standard name
+The Fetch specification's cross-origin redirect step removes only `Authorization`. The five clients
+also drop `Cookie` and `Proxy-Authorization`, by the measurement above, and nothing else. Every provider that authenticates with a non-standard name
 (`x-api-key`, `api-key`, `X-Auth-Token`, `PRIVATE-TOKEN`) is outside that rule. "Reveal at the wire"
 is incomplete, because the wire is not a point: it is a sequence of hosts chosen partly by the server.
 
@@ -194,11 +194,15 @@ determined groups of the ten-byte prefix `[REDACTED:`:
 Off by default, because it is a heuristic on a heuristic and the auth helpers remove the need for it
 on the happy path. Turn it on with `base64: true`.
 
-`markerMatchers()` is built at call time from `getRegisteredClasses()` and each policy's `redact`,
-not hardcoded, so it survives a `registerPolicy()` call that changes a format and covers a class this
-package has never heard of. A policy whose redaction is **value-dependent** cannot contribute a
-literal needle; two probes of different lengths detect that, and such a policy is expected to declare
-a `markerPattern` regular expression, which `markerMatchers()` consults duck-typed.
+`markerMatchers()` is core's `redactionMatchers()`, the detector the secrets write, the child
+environment and the TypeORM, Drizzle and `data` guards use as well. It derives its needles from the
+policy registry and from the policies of every class bound with `createSensitive()` or
+`bindSensitive()`, and rebuilds them when either changes, so it survives a `registerPolicy()` call
+that changes a format and covers a class this package has never heard of. A policy whose redaction
+is **value-dependent** cannot contribute a literal needle; two probes of different lengths detect
+that, and such a policy is expected to declare a `markerPattern` regular expression, which
+`deterministicRedaction()` declares for a format that embeds its tag. What stays in this package is
+the decoding a request applies on the way out: the percent-decoded form and the base64 needles.
 
 ### What the guard cannot see
 
@@ -206,6 +210,18 @@ Any encoding applied after the bytes leave this package: gzip and other content 
 or MessagePack body, a stream body that is not buffered, an encrypted payload. For those the inputs
 are checked before encoding, and that is what is claimed, rather than that the outgoing bytes were
 checked.
+
+### What reads the request after the reveal
+
+Node's `http` client and undici, which the global `fetch` runs on, publish each request on
+`node:diagnostics_channel` before sending it: `undici:request:create`, `undici:client:sendHeaders`,
+`undici:request:bodyChunkSent` and `http.client.request.start` among others. That request carries
+the revealed value, because the destination needs it, so any subscriber in the process reads the
+headers, query and body the destination receives, an APM agent's instrumentation included. Nothing
+in this package can intervene, because the reader sits after the reveal, and a sealed value is no
+exception. Keep header and body capture off in instrumentation for requests that carry credentials.
+`introspection-leaks.test.ts` in core pins it as a documented limit for the undici, `fetch` and axios
+wrappers.
 
 ## Auth headers are descriptors, not strings
 
@@ -250,15 +266,19 @@ alternative is handing back an object the next `console.log` discloses.
 
 ## Redirects and transport
 
-| `allowedHosts`                                         | Behaviour                                                                                                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| an array                                               | redirects are followed hop by hop, and one to a host outside the list rejects with `RedirectHostNotAllowedError` before the next request is built |
-| `false`                                                | redirects are not followed                                                                                                                        |
-| unset, credential in a non-standard header             | `false`                                                                                                                                           |
-| unset, every credential in `Authorization` or `Cookie` | the client's own handling, untouched                                                                                                              |
+| `allowedHosts` | Behaviour |
+| --- | --- |
+| an array | redirects are followed hop by hop, and one to a host outside the list rejects with `RedirectHostNotAllowedError` before the next request is built |
+| `false` | redirects are not followed |
+| `'strip'` | redirects are followed, and every header that carried a wrapped value is removed when a hop leaves the origin; never a default |
+| unset, a credential in a header this client does not strip | `false` |
+| unset, every credential in a header this client strips, a wrapped value in the body | the wrapper follows the hops itself and refuses a cross-origin 307 or 308 with `RedirectWouldResendCredentialError` |
+| unset, every credential in a header this client strips, no wrapped value in the body | the client's own handling, untouched |
 
-The last row is deliberate: three independent implementations agree on stripping those two headers,
-and re-implementing that would be worse than trusting them.
+The last row is deliberate: the five clients, which are three implementations (axios, got, and
+undici under `fetch` and ky), agree on stripping `Authorization`, `Cookie` and `Proxy-Authorization`,
+and re-implementing that would be worse than trusting them. A client this package has not measured
+strips nothing, so for it the fourth row applies to every header.
 
 The scheme check is the cheap half of the same idea. A `credential` about to be revealed into a
 plaintext `http://` request to a non-loopback host rejects with `InsecureTransportError` **before**
@@ -336,12 +356,3 @@ through an `agent`. Measured on each of the first three, a host-bound value went
 no `proxy` tag. The `allowSendToExternal` flag is **not** enforced here: neither default policy sets it, so enforcing it
 would mean choosing between denying every outbound request and allowing every one, and neither
 choice carries information.
-
-## Open question: where the guard finally lives
-
-`@platform-sec/sensitive-string-secrets/write` needs the same marker guard and today has its own
-one-line copy of it. Putting it in `core` would give every integration one copy and one test suite,
-at the cost of `core` growing an API only integrations use. Having `secrets` depend on `http` is
-wrong: a Vault client does not want an HTTP client integration in its dependency tree, even though it
-speaks HTTP. A third shared package is the honest answer and adds a package to a monorepo that
-already has many. It lives here for now, and the two implementations are tested independently.

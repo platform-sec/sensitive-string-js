@@ -82,6 +82,10 @@ which is what makes the suite a regression test rather than an aspiration.
   guard.
 - **Memory.** As everywhere in this library, a revealed string exists in the V8 heap until it is
   collected.
+- **What reads the request after the reveal.** Node's `http` client publishes the request on
+  `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's
+  instrumentation included, reads the revealed headers and body. See
+  [the http package](../sensitive-http/README.md#what-reads-the-request-after-the-reveal).
 
 ## Two behaviour changes
 

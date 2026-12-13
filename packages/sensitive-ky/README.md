@@ -82,6 +82,10 @@ unchanged.
 - **Encodings applied after the bytes leave the package**, including a stream body.
 - **Calls made through `api.client`**, which is ky's own instance, exposed for `ky.extend` chaining,
   `afterResponse` hooks and everything else this surface does not carry.
+- **What reads the request after the reveal.** undici, under the global `fetch`, publishes the request on
+  `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's
+  instrumentation included, reads the revealed headers and body. See
+  [the http package](../sensitive-http/README.md#what-reads-the-request-after-the-reveal).
 
 ## One behaviour change
 

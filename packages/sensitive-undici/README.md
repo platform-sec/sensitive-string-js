@@ -80,6 +80,10 @@ guarantee that matters most in this direction and the one an interceptor is well
   installed with `setGlobalDispatcher`, keeps its proxy URL private, so the wrapper cannot tag it as
   `tags.proxy`, and a value bound to a host with core's `destinations` is revealed into the proxy as
   though the request were direct.
+- **What reads the request after the reveal.** undici publishes the request on
+  `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's
+  instrumentation included, reads the revealed headers and body. See
+  [the http package](../sensitive-http/README.md#what-reads-the-request-after-the-reveal).
 
 undici has no built-in retry, so this package adds none and ignores the shared `retries` option.
 

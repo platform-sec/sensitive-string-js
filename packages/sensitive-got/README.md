@@ -78,6 +78,10 @@ the disclosed value in a single string.
 - **Calls made through `api.client`**, which is got's own instance, exposed for pagination, streams,
   and everything else this surface does not carry.
 - **The objects the caller still holds.**
+- **What reads the request after the reveal.** Node's `http` client publishes the request on
+  `node:diagnostics_channel` before sending it, so any subscriber in the process, an APM agent's
+  instrumentation included, reads the revealed headers and body. See
+  [the http package](../sensitive-http/README.md#what-reads-the-request-after-the-reveal).
 
 ## Two behaviour changes
 

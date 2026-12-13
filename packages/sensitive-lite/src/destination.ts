@@ -25,7 +25,7 @@ import { ownedField } from './own-property.js';
  * This module is the recipient half. A value constructed with `destinations`
  * carries the sinks, the hosts and the principals it may be revealed toward,
  * and every exposing read is checked against the `sink`, `host`, `proxy` and
- * `principal` tags of the context it runs under. Those two tags are the ones the integrations already write:
+ * `principal` tags of the context it runs under. `sink` and `host` are the ones the integrations already write:
  * the HTTP clients set `tags.sink: 'http'` and `tags.host` from the request
  * URL on every reveal, the data layer sets `tags.sink` to its driver, and the
  * LLM package sets it to the sink name it was given. A context that states no

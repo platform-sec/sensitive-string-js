@@ -49,11 +49,12 @@ import type { SensitivityClass, SensitivityPolicy } from './types.js';
  * And the key is not the only way to confirm a guess. Anyone who can get a
  * value of their own choosing redacted into output they can read has an oracle:
  * they submit a guess, read its tag, and compare it with a tag from the log. A
- * request body echoed into a log line is the ordinary shape of that, and
- * `redactSerialized` is the sharpest one, because it takes both the class and
- * the value off an untrusted payload. HMAC-SHA256 is a PRF, so the oracle does
- * not recover the key, and it does reduce "an attacker who holds the key" to
- * "an attacker who can reach the service".
+ * request body echoed into a log line is the ordinary shape of that.
+ * `redactSerialized` is not one: it renders a value-dependent policy as
+ * `[REDACTED:<class>]` and never runs this function over a payload's
+ * plaintext. HMAC-SHA256 is a PRF, so the oracle does not recover the key, and
+ * it does reduce "an attacker who holds the key" to "an attacker who can reach
+ * the service".
  *
  * Two things about where this runs are worth knowing before adopting it.
  * Redaction is not a reveal: it happens under `#readRawValue('safe')`, so it

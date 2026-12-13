@@ -136,8 +136,8 @@ export function resolveRedirectPolicy(
 
   // No configuration and every credential is in a header this client strips:
   // leave the client's own redirect handling alone. Re-implementing stripping
-  // would be worse than trusting five independent implementations that agree,
-  // and a client outside those five never reaches here with `false`.
+  // would be worse than trusting the five clients, three implementations, that
+  // agree, and a client outside those five never reaches here with `false`.
   return 'client';
 }
 

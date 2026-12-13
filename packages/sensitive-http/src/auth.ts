@@ -130,10 +130,12 @@ export function renderAuthHeader(
 }
 
 /**
- * The Fetch specification's cross-origin redirect stripping set, and nothing else.
+ * The headers every measured client drops on a cross-origin redirect.
  *
- * This is what the specification requires, which is not the same claim as what
- * any particular client does. Read `CLIENT_STRIPPED_HEADERS` for that.
+ * The Fetch specification's redirect step names only `authorization`. The
+ * other two are forbidden request headers there, which a browser never lets a
+ * script set, and undici drops them on its own account. Read
+ * `CLIENT_STRIPPED_HEADERS` for what each client was measured to do.
  */
 export const STRIPPED_HEADERS: ReadonlySet<string> = new Set([
   'authorization',
