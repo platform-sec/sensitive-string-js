@@ -159,6 +159,35 @@ describe('both settlement paths', () => {
     expect(inspect(error, { depth: 8 })).not.toContain(CANARY);
     expect(findRawValue(error, CANARY)).toBeUndefined();
   });
+
+  it.each(['json', 'text', 'arrayBuffer'] as const)(
+    'leaves no unhandled rejection when the caller handles %s() of a refused request',
+    async (helper) => {
+      const unhandled: unknown[] = [];
+      const record = (reason: unknown): void => {
+        unhandled.push(reason);
+      };
+      process.on('unhandledRejection', record);
+
+      try {
+        const cleared = token();
+        cleared.clear({ name: 'test' });
+
+        const error = await sensitiveFetch(`${server.origin}/x`, {
+          headers: { authorization: bearer(cleared) },
+          allowInsecureTransport: true,
+        })
+          [helper]()
+          .catch((caught: unknown) => caught);
+
+        expect((error as Error).name).toBe('ClearedSensitiveValueError');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', record);
+      }
+    }
+  );
 });
 
 describe('the response decoder', () => {

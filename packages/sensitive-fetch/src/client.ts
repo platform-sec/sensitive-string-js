@@ -168,7 +168,12 @@ export function sensitiveFetch<T = unknown>(
 
   const promise = settle.then(({ response }) => response) as SensitiveFetchResult<T>;
 
+  // Each body helper awaits the returned promise rather than `settle`, so a
+  // caller who handles only the helper's rejection has handled that one too.
+  // Read from `settle`, a refused request rejected both, and Node ended the
+  // process on the one nobody was holding.
   promise.json = async () => {
+    await promise;
     const { response, prepared } = await settle;
     const text = await response.text();
 
@@ -182,8 +187,8 @@ export function sensitiveFetch<T = unknown>(
     ) as T;
   };
 
-  promise.text = async () => (await settle).response.text();
-  promise.arrayBuffer = async () => (await settle).response.arrayBuffer();
+  promise.text = async () => (await promise).text();
+  promise.arrayBuffer = async () => (await promise).arrayBuffer();
 
   return promise;
 }
