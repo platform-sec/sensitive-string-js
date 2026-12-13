@@ -7,6 +7,7 @@ import type {
 } from '@platform-sec/sensitive-string-secrets';
 import type { GetSecretOptions, KeyVaultSecret } from '@azure/keyvault-secrets';
 
+import { withoutResponse } from './errors.js';
 import { assertActive, azureLifetime, azureResolvedRef, parseSecretIdentifier } from './wire.js';
 
 /**
@@ -127,7 +128,10 @@ export class AzureSecretSource extends BaseSecretSource {
         return null;
       }
 
-      throw error;
+      // Without the response and request the SDK hung on it: on a body that
+      // failed to parse, the message and the response both hold the secret.
+      // See `withoutResponse`.
+      throw withoutResponse(error);
     }
 
     const resolved = azureResolvedRef(secret);

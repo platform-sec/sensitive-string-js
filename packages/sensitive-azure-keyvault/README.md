@@ -108,6 +108,7 @@ provider's decision and is passed through unchanged.
 |---|---|---|
 | Does Key Vault refuse to serve a secret past `properties.expiresOn`? | **Not verified.** Needs a live vault | not applicable |
 | Does an absent secret answer 404? | Assumed from the REST contract; the check also accepts `code: 'SecretNotFound'` | not applicable |
+| What does a 200 that fails to parse raise? | A `RestError` with code `PARSE_ERROR` whose message ends with the whole body. This package replaces the message | 4.12.0, Node 22.23.4, local vault |
 
 The design holds either way for the first row: where the service does not enforce the date, this
 package does, and `honorExpiresOn: false` is the switch for a deployment that disagrees. A row
@@ -120,8 +121,18 @@ itself is pinned by the SDK's TypeScript types rather than by prose.
   it. What this package promises is that the object does not travel any further.
 - **The decoded payload copy.** `getJson` and `getAll` materialize the payload as plain strings
   before anything is wrapped.
-- **An SDK error's own text.** A `RestError` propagates unchanged. Azure's error text describes the
-  request and the policy rather than the value.
+- **An SDK error's own text.** A refusal keeps its message, `code` and `statusCode`, and stays a
+  `RestError`: Azure's error text describes the request and the policy rather than the value. What
+  is dropped is what the error was raised on. A 200 whose body is not JSON, or is cut short, raises
+  a `RestError` with code `PARSE_ERROR` whose message ends with the whole body, which on a read that
+  succeeded is the secret, and every `RestError` keeps the response (`bodyAsText`), the parsed error
+  document (`details`) and the request, whose `authorization` header is the vault access token.
+  Such an error is rebuilt without `request`, `response` and `details`, and a `PARSE_ERROR` without
+  its message. `src/__tests__/sdk-errors.test.ts` pins this against the real client.
+- **The SDK's logging.** With `AZURE_LOG_LEVEL=verbose` (or `setLogLevel('verbose')`), the pipeline
+  logs each request's URL and headers, with `authorization` as `REDACTED`, and each response's status
+  and headers, and no body. Neither that nor `NODE_DEBUG=http,https,net,tls` printed the secret,
+  measured on 4.12.0 with core-rest-pipeline 1.25.0.
 - **Tags.** They are operator-chosen strings and reach the load hook as `tag.<name>`. A tag called
   `password` is surfaced exactly as written: it is metadata somebody put on the resource, not part
   of the secret's value.
