@@ -18,6 +18,8 @@ import {
   revokeByLabel,
   RevokedSensitiveValueError,
   SensitiveString,
+  setMemoryHygiene,
+  trackedInstanceCount,
   UnknownWireFieldError,
   UnserializableGuardError,
 } from '../index.js';
@@ -50,7 +52,7 @@ import { optionGuards } from '../../../sensitive-lite/src/option-guards.js';
 import { substring } from '../../../sensitive-lite/src/strings.js';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 import type { ClassOptions, SensitiveStringOptions } from '../../../sensitive-lite/src/types.js';
-import { resetPolicies } from '../testing.js';
+import { resetMemoryHygiene, resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_class_options_7Qm2';
 
@@ -208,23 +210,34 @@ describe('an option no class reads', () => {
       const error = caught(() => new Cls(CANARY, 'credential', 'o', { [option]: value }));
 
       expect(error).toBeInstanceOf(TypeError);
-      expect((error as Error).message).toContain(`'${option}'`);
+      expect((error as Error).message).toContain(`"${option}"`);
       expect((error as Error).message).toContain('sealed, guards');
       expect((error as Error).message).not.toContain(CANARY);
     });
 
-    it('refuses one through fromOptional() too', () => {
+    it('refuses one through fromOptional() too, with or without a value', () => {
       const Cls = make();
+      const options = { expiresIn: 1 } as unknown as ClassOptions;
 
-      expect(() =>
-        Cls.fromOptional(CANARY, 'credential', 'o', { expiresIn: 1 } as unknown as ClassOptions)
-      ).toThrow(/'expiresIn'/);
+      for (const given of [CANARY, undefined, null, '']) {
+        expect(() => Cls.fromOptional(given, 'credential', 'o', options)).toThrow(/"expiresIn"/);
+      }
     });
 
-    it('takes an unknown option set to undefined, an inherited one and a symbol as absent', () => {
+    it('refuses an inherited and a non-enumerable one, which a reader would see', () => {
       const Cls = make();
       const inherited = Object.create({ expiresIn: 1_000 }) as object;
-      const options = [{ expiresIn: undefined }, inherited, { [Symbol('tag')]: true }];
+      const hidden = Object.defineProperty({}, 'expiresIn', { value: 1_000, enumerable: false });
+
+      for (const each of [inherited, hidden]) {
+        expect(() => new Cls(CANARY, 'sensitive', 'o', each)).toThrow(/"expiresIn"/);
+      }
+    });
+
+    it('takes an unknown option set to undefined, a symbol and constructor as absent', () => {
+      const Cls = make();
+      class Options {}
+      const options = [{ expiresIn: undefined }, { [Symbol('tag')]: true }, new Options()];
 
       for (const each of options) {
         const value = new Cls(CANARY, 'sensitive', 'o', each);
@@ -233,14 +246,98 @@ describe('an option no class reads', () => {
       }
     });
 
+    it('refuses options that are not an object, naming neither the value', () => {
+      const Cls = make();
+
+      for (const each of ['ttl', 5, true]) {
+        const error = caught(
+          () => new Cls(CANARY, 'sensitive', 'o', each as unknown as ClassOptions)
+        );
+
+        expect(error).toBeInstanceOf(TypeError);
+        expect((error as Error).message).toMatch(/^Sensitive: options are an object/);
+        expect((error as Error).message).not.toContain(CANARY);
+      }
+    });
+
+    it('refuses before any option is read or an observer hears of the value', () => {
+      const Cls = make();
+      let reads = 0;
+      const options = {
+        get guards() {
+          reads += 1;
+          return [];
+        },
+        expiresIn: 1,
+      };
+
+      expect(() => new Cls(CANARY, 'sensitive', 'o', options)).toThrow(/"expiresIn"/);
+      expect(reads).toBe(0);
+    });
+
     it('quotes at most 64 characters of the name', () => {
       const Cls = make();
       const option = `x${'y'.repeat(200)}`;
       const error = caught(() => new Cls(CANARY, 'sensitive', 'o', { [option]: 1 }));
 
-      expect((error as Error).message).toContain(`'${option.slice(0, 64)}...'`);
+      expect((error as Error).message).toContain(`"${option.slice(0, 64)}..."`);
       expect((error as Error).message).not.toContain(option.slice(0, 65));
     });
+  });
+
+  it('leaves no value tracked by memory hygiene when it refuses', () => {
+    setMemoryHygiene({ trackInstances: true });
+    try {
+      const before = trackedInstanceCount();
+
+      expect(
+        () =>
+          new SensitiveString(CANARY, 'sensitive', 'o', { expiresIn: 1 } as unknown as ClassOptions)
+      ).toThrow(TypeError);
+      expect(trackedInstanceCount()).toBe(before);
+    } finally {
+      resetMemoryHygiene();
+    }
+  });
+
+  it('names the unknown option ahead of a fault in a known one', () => {
+    const both = () =>
+      new SensitiveString(CANARY, 'sensitive', 'o', {
+        ttl: -1,
+        expiresIn: 1,
+      } as unknown as ClassOptions);
+
+    expect(both).toThrow(TypeError);
+    expect(both).toThrow(/"expiresIn"/);
+  });
+
+  it('refuses one in fromBuffer() before the bytes are read, leaving them as given', () => {
+    const bytes = Buffer.from(CANARY);
+    const error = caught(() =>
+      SensitiveString.fromBuffer(bytes, 'credential', 'o', {
+        expiresIn: 1,
+      } as unknown as ClassOptions)
+    );
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as Error).message).toContain('"expiresIn"');
+    expect((error as Error).message).not.toContain(CANARY);
+    expect(bytes.toString()).toBe(CANARY);
+  });
+
+  it('keeps an inherited or non-enumerable known option through fromBuffer()', () => {
+    const inherited = Object.create({ ttl: 60_000 }) as ClassOptions;
+    const hidden = Object.defineProperty({}, 'ttl', {
+      value: 60_000,
+      enumerable: false,
+    }) as ClassOptions;
+
+    for (const each of [inherited, hidden]) {
+      const value = SensitiveString.fromBuffer(Buffer.from(CANARY), 'sensitive', 'o', each);
+
+      expect(guardsOf(value).map(({ guard }) => guard.kind)).toContain('ttl');
+      value.clear();
+    }
   });
 
   it('names the facade options for a class that reads them, and only for one', () => {

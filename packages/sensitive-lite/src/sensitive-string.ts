@@ -55,7 +55,7 @@ import {
 import type { RedactionSurface } from './redaction-observer.js';
 import type { RevocationLists } from './revocation-lists.js';
 import { claimCopy, COPY_KEY, foreignCopyOf, ForeignCopyError } from './copy-brand.js';
-import { ownedField } from './own-property.js';
+import { ownedField, ownOptions } from './own-property.js';
 
 // The constructor and the gate sit between an observer that captures a stack
 // and the caller, so development mode drops this file's frames.
@@ -702,31 +702,51 @@ const MAX_OPTION_NAME = 64;
  * constraint the caller believes the value has. TypeScript rejects an unknown
  * key only in an object literal written in place.
  *
- * The object's own string keys are what is checked: an inherited key is not
- * an option anyone wrote, and a Proxy that lists no keys is not checked. An
- * option set to `undefined` is absent, as it is to every reader. `SensitiveString`'s
- * own options are known to every class, which refuses them in
- * `refuseFacadeOptions` with the guard to use instead.
+ * Every string key below `Object.prototype` is checked, enumerable or not and
+ * inherited or own, which is the set `ownOptions()` takes as the caller's and
+ * the set the option readers see: an `Object.create(defaults)` with a known key
+ * is read, so one with a misspelled key is refused. `constructor` is skipped,
+ * as `ownOptions()` skips it, and a Proxy that lists no keys is not checked. An
+ * option set to `undefined` is absent, as it is to every reader.
+ * `SensitiveString`'s own options are known to every class, which refuses them
+ * in `refuseFacadeOptions` with the guard to use instead.
  */
-function refuseUnknownOptions(options: object, readsFacadeOptions: boolean): void {
-  for (const name of Reflect.ownKeys(options)) {
-    if (typeof name !== 'string' || CLASS_OPTIONS.has(name) || FACADE_OPTIONS.has(name)) {
-      continue;
-    }
-
-    if ((options as Record<string, unknown>)[name] === undefined) {
-      continue;
-    }
-
-    const shown = name.length > MAX_OPTION_NAME ? `${name.slice(0, MAX_OPTION_NAME)}...` : name;
-    const known = readsFacadeOptions
-      ? [...CLASS_OPTIONS, ...FACADE_OPTIONS.keys()]
-      : [...CLASS_OPTIONS];
-
+function refuseUnknownOptions(options: unknown, readsFacadeOptions: boolean): void {
+  if (typeof options !== 'object' || options === null) {
     throw new TypeError(
-      `Sensitive: '${shown}' is not an option this class reads; it reads ` +
-        `${known.join(', ')}. An option nobody reads is a constraint the value would not have`
+      `Sensitive: options are an object or undefined; received ${describeNonString(options)}`
     );
+  }
+
+  for (
+    let level: object | null = options;
+    level !== null && level !== Object.prototype;
+    level = Object.getPrototypeOf(level) as object | null
+  ) {
+    for (const name of Reflect.ownKeys(level)) {
+      if (
+        typeof name !== 'string' ||
+        name === 'constructor' ||
+        CLASS_OPTIONS.has(name) ||
+        FACADE_OPTIONS.has(name)
+      ) {
+        continue;
+      }
+
+      if (Reflect.get(options, name) === undefined) {
+        continue;
+      }
+
+      const shown = name.length > MAX_OPTION_NAME ? `${name.slice(0, MAX_OPTION_NAME)}...` : name;
+      const known = readsFacadeOptions
+        ? [...CLASS_OPTIONS, ...FACADE_OPTIONS.keys()]
+        : [...CLASS_OPTIONS];
+
+      throw new TypeError(
+        `Sensitive: ${JSON.stringify(shown)} is not an option this class reads; it reads ` +
+          `${known.join(', ')}. An option nobody reads is a constraint the value would not have`
+      );
+    }
   }
 }
 
@@ -959,6 +979,14 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     }
 
     const bound = resolveBinding(new.target);
+
+    // Before anything reads an option or an observer hears of the value, so a
+    // misspelled key is what a caller is told about, and a refused value is
+    // never tracked.
+    if (options !== undefined && (options as unknown) !== DERIVED_CONSTRUCTION) {
+      refuseUnknownOptions(options, bound.binding.fromOptions !== undefined);
+    }
+
     this.#binding = bound.binding;
     this.#boundClass = bound.cls;
 
@@ -1038,8 +1066,6 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     if (options !== undefined) {
       const { fromOptions } = binding;
       let made = NO_SPECS;
-
-      refuseUnknownOptions(options, fromOptions !== undefined);
 
       if (fromOptions !== undefined) {
         ({ specs: made, registered } = fromOptions(options));
@@ -2492,6 +2518,15 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       );
     }
 
+    // Before the bytes are measured or a policy that reads the value decodes
+    // them, so a misspelled option costs neither a plaintext string nor the
+    // caller's buffer. The options are then copied with `ownOptions()`, which
+    // keeps an inherited or non-enumerable key that a spread would drop.
+    if ((options as unknown) !== undefined && (options as unknown) !== null) {
+      refuseUnknownOptions(options, bound.binding.fromOptions !== undefined);
+    }
+    const given = ownOptions(options);
+
     // Before construction, so a rejected buffer leaves no instance behind, and
     // a walk rather than a decode: `new TextDecoder('utf-8', { fatal: true })`
     // would validate by producing exactly the plaintext string this method
@@ -2522,7 +2557,7 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
       // sealing the empty string on the way past.
       const instance = Reflect.construct(
         Sensitive,
-        ['', klass, label, { ...options, sealed: false }],
+        ['', klass, label, { ...given, sealed: false }],
         bound.cls
       ) as Sensitive<C>;
 
@@ -2542,6 +2577,12 @@ export class Sensitive<C extends SensitivityClass = 'sensitive'> {
     label?: string,
     options?: ClassOptions
   ): Sensitive<C> | null {
+    // Checked before the early return, so a misspelled option is refused the
+    // first time the code runs, not the first time the value is present.
+    if ((options as unknown) !== undefined && (options as unknown) !== null) {
+      refuseUnknownOptions(options, resolveBinding(this).binding.fromOptions !== undefined);
+    }
+
     if (value == null || value === '') {
       return null;
     }

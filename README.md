@@ -427,8 +427,9 @@ class SensitiveString<C extends SensitivityClass = 'sensitive'> {
   // payload. An operation composing a longer label (concat, hash, hmac,
   // matchGroups, a template's label) refuses before it reads anything. An
   // option no class reads (a misspelled `ttl`, a `destination` for
-  // `destinations`) throws a TypeError naming it, since ignoring it would
-  // drop the constraint the caller asked for.
+  // `destinations`), own or inherited, throws a TypeError naming it, since
+  // ignoring it would drop the constraint the caller asked for; fromOptional()
+  // and fromBuffer() check before anything else, a missing value included.
   constructor(
     value: string,
     klass: C,
