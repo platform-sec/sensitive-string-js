@@ -496,7 +496,13 @@ types are there to prevent.
 
 Provider suites import the sweep harness from `@platform-sec/sensitive-string-secrets/testing`, which
 drives every entry point with a canary and asserts it appears in no message, no stack, no
-`JSON.stringify`, and no `cause` chain at any depth.
+`JSON.stringify`, no `cause` chain at any depth, and no own property of the error or of what it
+holds, non-enumerable and symbol-keyed ones included (`errorPropertyText`). The last check came
+late: AWS, Azure, `@kubernetes/client-node` and google-gax each keep a response body on a failed
+call's error where neither the message nor `JSON.stringify` reaches, and every provider sweep in
+this row passed while four of them rethrew such an error unchanged. The fakes the sweeps run on
+build their errors without those fields, so each of those packages also drives its real client
+against a local server.
 
 A sweep that passes proves nothing unless it can fail, so it has been checked against deliberate
 leaks rather than assumed to work. Putting the secret onto `ResolvedSecretRef.metadata` was caught in

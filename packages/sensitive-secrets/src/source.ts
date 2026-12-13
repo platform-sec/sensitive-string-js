@@ -82,6 +82,35 @@ function earliestExpiry(instances: readonly AnySensitive[]): string | undefined 
   return earliest?.toISOString();
 }
 
+/**
+ * The unwrapped leaves a load can hand a caller, out of every one it left
+ * unwrapped.
+ *
+ * `getJson` returns a declared field whatever its type, and an undeclared one
+ * only as a string in `extra.plain`; `getAll` returns no `raw` entry at all,
+ * only `plain`, which holds the same strings. Everything else in `raw` is a
+ * non-string leaf nobody declared, and that includes one a rule classified as
+ * a credential: `materialize` leaves an array or a number unwrapped whatever
+ * its class, so `{ "backup_codes": ["..."] }` read under
+ * `fallback: 'credential'` is in `raw` as plaintext. The cache holds a load for
+ * its whole TTL, so keeping the full map kept that array in memory, reachable
+ * from the source, for a minute after a read that never returned it.
+ */
+function servedRaw(
+  raw: ReadonlyMap<string, unknown>,
+  declared: readonly string[]
+): ReadonlyMap<string, unknown> {
+  const served = new Map<string, unknown>();
+
+  for (const [path, value] of raw) {
+    if (typeof value === 'string' || declared.includes(path)) {
+      served.set(path, value);
+    }
+  }
+
+  return served;
+}
+
 /** What a load produced, before it is shaped into the record a caller sees. */
 interface Loaded {
   readonly ref: ResolvedSecretRef;
@@ -373,7 +402,7 @@ export abstract class BaseSecretSource implements SecretSource {
 
         return {
           ref: result.ref,
-          materialized,
+          materialized: { ...materialized, raw: servedRaw(materialized.raw, declared) },
           instances: [...materialized.fields.values()],
         };
       },

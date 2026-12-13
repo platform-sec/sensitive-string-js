@@ -6,6 +6,7 @@ import {
   allStrings,
   assertNoCanary,
   assertNoCanaryInError,
+  errorPropertyText,
   errorText,
   recorder,
   safeJson,
@@ -40,6 +41,82 @@ describe('errorText', () => {
     });
 
     expect(errorText(deep)).toContain(CANARY);
+  });
+});
+
+describe('errorPropertyText', () => {
+  // The shapes the SDKs measured in this row keep a response on, none of
+  // which JSON.stringify or a renderer reaches.
+  it('reaches a non-enumerable property, as AWS keeps $responseBodyText', () => {
+    const error = new Error('Deserialization error');
+    Object.defineProperty(error, '$responseBodyText', { value: CANARY, enumerable: false });
+
+    expect(JSON.stringify(error)).not.toContain(CANARY);
+    expect(errorPropertyText(error)).toContain(CANARY);
+  });
+
+  it("reaches a nested response body, as Azure's RestError keeps response.bodyAsText", () => {
+    const error = new Error('parse failed');
+    Object.defineProperty(error, 'response', {
+      value: { status: 200, bodyAsText: `{"value":"${CANARY}"}` },
+      enumerable: false,
+    });
+
+    expect(errorPropertyText(error)).toContain(CANARY);
+  });
+
+  it('reaches a symbol-keyed property, as google-gax keeps a raw payload', () => {
+    const error = Object.assign(new Error('failed'), {
+      [Symbol('rawHttpResponsePayload')]: CANARY,
+    });
+
+    expect(errorPropertyText(error)).toContain(CANARY);
+  });
+
+  it('reads bytes, as a Buffer or a Uint8Array on an error holds them', () => {
+    const error = Object.assign(new Error('failed'), {
+      metadata: { internalRepr: new Map([['x', [new TextEncoder().encode(CANARY)]]]) },
+    });
+
+    expect(errorPropertyText(error)).toContain(CANARY);
+  });
+
+  it('does not call a getter, since reading one can have effects', () => {
+    let called = false;
+    const error = new Error('failed');
+    Object.defineProperty(error, 'lazy', {
+      get: () => {
+        called = true;
+
+        return CANARY;
+      },
+    });
+
+    expect(errorPropertyText(error)).not.toContain(CANARY);
+    expect(called).toBe(false);
+  });
+
+  it('is what the sweep checks besides the rendering', async () => {
+    const error = new Error('Deserialization error');
+    Object.defineProperty(error, '$response', {
+      value: { body: { collected: Buffer.from(CANARY) } },
+      enumerable: false,
+    });
+
+    expect(errorText(error)).not.toContain(CANARY);
+    expect(() => {
+      assertNoCanaryInError(CANARY, error, 'a client');
+    }).toThrow(CanaryLeakError);
+    await expect(
+      sweep(CANARY, [
+        {
+          name: 'a client',
+          run: () => {
+            throw error;
+          },
+        },
+      ])
+    ).rejects.toThrow(CanaryLeakError);
   });
 });
 

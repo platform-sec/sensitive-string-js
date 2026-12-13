@@ -143,6 +143,49 @@ describe('decodeBase64', () => {
     expect(() => decodeBase64('Qh==', REF)).toThrow(/did not survive a base64 round trip/);
   });
 
+  it("leaves neither the base64 nor the secret in RegExp's legacy statics", () => {
+    const encoded = Buffer.from(SHORT_CANARY).toString('base64');
+    const decoded = decodeBase64(encoded, REF);
+
+    // Read straight after the call, with no regular expression in between.
+    // With a match on `raw` inside decodeBase64, `RegExp.input` held the
+    // encoded secret for any code in the process to read.
+    const statics = RegExp as unknown as Record<string, unknown>;
+    const exposed = ['input', '$_', 'lastMatch', 'leftContext', 'rightContext']
+      .map((name) => String(statics[name]))
+      .join('\n');
+
+    expect(decoded).toBe(SHORT_CANARY);
+    expect(exposed).not.toContain(encoded.slice(0, 16));
+    expect(exposed).not.toContain(SHORT_CANARY);
+  });
+
+  it('accepts exactly what the base64 pattern it replaced accepted', () => {
+    const pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/;
+    const alphabet = ['A', 'z', '0', '+', '/', '=', '-', ' '];
+    const accepts = (candidate: string): boolean => {
+      try {
+        decodeBase64(candidate, REF);
+
+        return true;
+      } catch (error) {
+        return !/is not valid base64/.test((error as Error).message);
+      }
+    };
+
+    // Every string of up to five characters over an alphabet that has both
+    // legal characters and the near misses: padding, url-safe and space.
+    let candidates = [''];
+
+    for (let length = 0; length <= 5; length += 1) {
+      for (const candidate of candidates) {
+        expect(accepts(candidate), JSON.stringify(candidate)).toBe(pattern.test(candidate));
+      }
+
+      candidates = candidates.flatMap((prefix) => alphabet.map((unit) => prefix + unit));
+    }
+  });
+
   it('names the field without naming the content', () => {
     try {
       decodeBase64(`${SHORT_CANARY}!!`, REF, 'password');

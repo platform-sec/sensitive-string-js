@@ -10,12 +10,98 @@ import { BaseSecretSource } from './source.js';
  * The sweep is the test this layer exists for. It drives every entry point with
  * a canary in every position the provider accepts, forces each failure mode the
  * package can produce, and asserts the canary appears in no `error.message`, no
- * `JSON.stringify(error)`, no `error.stack`, and no `cause` chain at any depth.
+ * `JSON.stringify(error)`, no `error.stack`, no `cause` chain at any depth, and
+ * no own property of the error or of anything it holds, enumerable or not.
  *
  * The `cause` check is not incidental. The decode guard turns on not chaining
  * an error that would otherwise be chained by reflex, and a later contributor
  * restoring `cause` for good reasons must see a test fail.
  */
+
+/** How deep, and over how many objects, `ownPropertyText` follows an error's properties. */
+const OWN_PROPERTY_DEPTH = 8;
+const OWN_PROPERTY_BUDGET = 5_000;
+
+/**
+ * Every string held in the data properties reachable from a value: own keys,
+ * enumerable or not, symbol keys included, Map and Set entries, and the bytes
+ * of a typed array or an `ArrayBuffer` read as UTF-8.
+ *
+ * An SDK error keeps its response where neither `JSON.stringify` nor a
+ * renderer looks: AWS puts it on a non-enumerable `$response` and a failed
+ * parse's body on `$responseBodyText`, Azure's `RestError` keeps a
+ * non-enumerable `response` with `bodyAsText`, `@kubernetes/client-node`'s
+ * `ApiException` keeps `body`, and google-gax keeps a non-JSON body under a
+ * symbol key. A reporter that serializes an error's own properties, or a
+ * caller who logs `error.response`, still gets the secret. Getters are not
+ * called, since reading one can have effects; the SDK fields above are all
+ * data properties.
+ */
+function ownPropertyText(value: unknown, parts: string[], seen: Set<unknown>, depth: number): void {
+  if (typeof value === 'string') {
+    parts.push(value);
+
+    return;
+  }
+
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    seen.has(value) ||
+    depth > OWN_PROPERTY_DEPTH ||
+    seen.size >= OWN_PROPERTY_BUDGET
+  ) {
+    return;
+  }
+
+  seen.add(value);
+
+  if (ArrayBuffer.isView(value)) {
+    parts.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('utf8'));
+
+    return;
+  }
+
+  if (value instanceof ArrayBuffer) {
+    parts.push(Buffer.from(value).toString('utf8'));
+
+    return;
+  }
+
+  if (value instanceof Map || value instanceof Set) {
+    for (const entry of value instanceof Map ? value.entries() : value.values()) {
+      ownPropertyText(entry, parts, seen, depth + 1);
+    }
+  }
+
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === 'string') {
+      parts.push(key);
+    }
+
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+
+    if (descriptor !== undefined && 'value' in descriptor) {
+      ownPropertyText(descriptor.value, parts, seen, depth + 1);
+    }
+  }
+}
+
+/**
+ * Every string an error holds in its own properties and in what they hold,
+ * which is where an SDK keeps a response. See `ownPropertyText`.
+ *
+ * Separate from `errorText` because a property may hold caller text on
+ * purpose: `ReferenceRefusedError.path` is what a sender asked for, kept off
+ * the message so it stays out of rendered logs but still on the error for a
+ * handler that wants it. A secret has no such excuse, so the sweep checks both.
+ */
+export function errorPropertyText(error: unknown): string {
+  const parts: string[] = [];
+  ownPropertyText(error, parts, new Set(), 0);
+
+  return parts.join('\n');
+}
 
 /** Every string an error can be rendered as, including its whole cause chain. */
 export function errorText(error: unknown): string {
@@ -129,10 +215,12 @@ export function assertNoCanary(canary: string, value: unknown, where: string): v
  *
  * Kept separate from `assertNoCanary` because an error's `stack` and `cause`
  * chain are not reachable by walking own properties, and the cause chain is the
- * half the decode guard exists to keep empty.
+ * half the decode guard exists to keep empty. It also walks the error's own
+ * properties, non-enumerable and symbol-keyed ones included, through
+ * `errorPropertyText`.
  */
 export function assertNoCanaryInError(canary: string, error: unknown, where: string): void {
-  if (errorText(error).includes(canary)) {
+  if (errorText(error).includes(canary) || errorPropertyText(error).includes(canary)) {
     throw new CanaryLeakError(`Canary leaked in the error thrown by ${where}.`);
   }
 }

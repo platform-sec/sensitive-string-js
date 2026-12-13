@@ -60,14 +60,61 @@ export function asObject(parsed: unknown, ref: ResolvedSecretRef): Record<string
   return parsed as Record<string, unknown>;
 }
 
+/** Whether a UTF-16 code unit is in the standard base64 alphabet. */
+function inAlphabet(unit: number): boolean {
+  return (
+    (unit >= 0x41 && unit <= 0x5a) || // A-Z
+    (unit >= 0x61 && unit <= 0x7a) || // a-z
+    (unit >= 0x30 && unit <= 0x39) || // 0-9
+    unit === 0x2b || // +
+    unit === 0x2f // /
+  );
+}
+
+/** The length of a string without its trailing `=` padding. */
+function unpaddedLength(value: string): number {
+  let end = value.length;
+
+  while (end > 0 && value.charCodeAt(end - 1) === 0x3d) {
+    end -= 1;
+  }
+
+  return end;
+}
+
 /**
  * The standard base64 alphabet, padded or not, and nothing else.
  *
  * Padding is optional because encoders disagree about it and both forms decode
  * to the same bytes. A tail of one character is rejected here rather than by
- * the round trip, since no group of six-bit units can produce it.
+ * the round trip, since no group of six-bit units can produce it. Padding is
+ * accepted only where it completes the last group: `==` after two characters,
+ * `=` after three.
+ *
+ * A loop rather than a regular expression, because the input is the secret. A
+ * successful match records its subject in V8's legacy statics, so after
+ * `/^[A-Za-z0-9+/]*$/.test(raw)` the base64 of the secret stays readable as
+ * `RegExp.input` (and `RegExp.$_`, `RegExp.leftContext`) from any code in the
+ * process until the next successful match anywhere. Measured on Node 22.23.4
+ * through a Kubernetes Secret load, with the previous regular expression here.
  */
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/;
+function isBase64(raw: string): boolean {
+  const body = unpaddedLength(raw);
+  const padding = raw.length - body;
+  const tail = body % 4;
+
+  if (tail === 1 || padding > 2 || (padding > 0 && tail + padding !== 4)) {
+    return false;
+  }
+
+  for (let index = 0; index < body; index += 1) {
+    if (!inAlphabet(raw.charCodeAt(index))) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 /**
  * Decode base64, validating first.
@@ -78,11 +125,14 @@ const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3
  * alphabet and then checking the round trip catches both the wrong-encoding
  * case and the truncated case, and the failure names the field rather than its
  * content.
+ *
+ * No regular expression runs on `raw` or on its re-encoding, for the reason
+ * `isBase64` gives.
  */
 export function decodeBase64(raw: string, ref: ResolvedSecretRef, field?: string): string {
   const where = field === undefined ? '' : ` field '${field}'`;
 
-  if (!BASE64.test(raw)) {
+  if (!isBase64(raw)) {
     throw new SecretPayloadError(
       `Secret '${ref.path}' version '${ref.version}'${where} is not valid base64.`,
       ref.path,
@@ -91,8 +141,9 @@ export function decodeBase64(raw: string, ref: ResolvedSecretRef, field?: string
   }
 
   const buffer = Buffer.from(raw, 'base64');
+  const encoded = buffer.toString('base64');
 
-  if (buffer.toString('base64').replace(/=+$/, '') !== raw.replace(/=+$/, '')) {
+  if (encoded.slice(0, unpaddedLength(encoded)) !== raw.slice(0, unpaddedLength(raw))) {
     throw new SecretPayloadError(
       `Secret '${ref.path}' version '${ref.version}'${where} did not survive a base64 round trip.`,
       ref.path,
