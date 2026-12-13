@@ -72,6 +72,16 @@ export function buildWriteContext(input: WriteAttribution): RevealContext {
     reason: ambient.reason ?? attribution.reason ?? describeOperation(operation),
     tags: {
       sink,
+      // Stated as absent rather than left out. The child inherits the ambient
+      // tags, and an ambient `host` or `proxy` names the destination of some
+      // other request in the same scope, an outbound call the caller tagged,
+      // never this database: core's destination binding read it as this
+      // write's, and a value bound to that host was revealed into the column.
+      // No consumer here knows its connection's host, so the write states
+      // none, and a host-bound value refuses. A consumer that does know one
+      // passes it in `tags`, which is spread after this.
+      host: undefined,
+      proxy: undefined,
       operation,
       ...(klass === undefined ? {} : { klass }),
       ...(table === undefined ? {} : { table }),

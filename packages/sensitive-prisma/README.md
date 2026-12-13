@@ -190,7 +190,9 @@ first holds a registered class name, which is the one shape the check can misrea
 
 Every unwrap is one `reveal()` and one audit entry. An ambient context set with `withRevealContext()`
 is inherited, hook and tags included, and each reveal runs under a child context tagged with the
-model, the operation and the argument path.
+model, the operation and the argument path. Two ambient tags are not inherited: `host` and `proxy`,
+which core's destination binding reads as where the value is going, and which an ambient context
+sets for some other request, never for the database. The sink is always `prisma`.
 
 ```ts
 await withRevealContext(

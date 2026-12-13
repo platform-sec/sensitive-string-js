@@ -94,6 +94,12 @@ export function buildRevealContext(input: RevealAttribution): RevealContext {
     reason,
     tags: {
       sink: 'prisma',
+      // Stated as absent, as `sensitive-data`'s write context states them: an
+      // ambient `host` or `proxy` names some other request in the same scope,
+      // never this database, and core's destination binding would read it as
+      // this write's and reveal a value bound to that host into the argument.
+      host: undefined,
+      proxy: undefined,
       ...(model === undefined ? {} : { model }),
       ...(operation === undefined ? {} : { operation }),
     },

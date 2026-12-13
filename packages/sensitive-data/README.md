@@ -136,6 +136,13 @@ goes through `createChildContext`, which is the part that is easy to get wrong: 
 scratch drops the ambient `auditReveal` hook and the caller's own tags, silently, so the reveals an
 application thought it was recording stop arriving.
 
+The ambient tags are inherited with two exceptions, `host` and `proxy`, which the context states as
+absent. Core's destination binding reads them as where the value is going, and an ambient one names
+some other request in the same scope, such as an outbound call the caller tagged, never the database.
+So a value bound with `destinations: { hosts }` is refused by a column write, and a value bound with
+`destinations: { sinks: ['drizzle'] }` is revealed by Drizzle's writes and no others. A consumer that
+knows its connection's host can pass it in `tags`, which win.
+
 There is no refusal when no context is ambient. A row write happens on every request, and a package
 that turns a missing context into a failed signup gets removed. What does not depend on this at all
 is the redaction-marker refusal, which is what actually prevents corruption, and which lives in
