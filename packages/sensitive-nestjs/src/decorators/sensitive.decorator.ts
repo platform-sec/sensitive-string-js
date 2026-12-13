@@ -26,7 +26,9 @@ export type SensitiveFieldMap = ReadonlyMap<string, SensitiveFieldMetadata>;
  * `@Sensitive` registers no class-validator metadata. Under
  * `ValidationPipe({ whitelist: true })` a property carrying only `@Sensitive`
  * is stripped from the payload before the pipe ever sees it, so give every
- * sensitive property at least one class-validator decorator, or `@Allow()`.
+ * sensitive property a class-validator decorator that checks the type, such
+ * as `@IsString()`. `@Allow()` keeps the property but lets an object through,
+ * which the pipe then refuses with a 400.
  *
  * @param klass - Sensitivity class for the wrapped value
  * @param label - Audit label; defaults to the property name

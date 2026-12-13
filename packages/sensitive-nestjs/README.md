@@ -106,11 +106,21 @@ rather than in a footnotes section.
 
 class-validator decorators validate plain strings. `@IsEmail()` and `@MinLength(8)` on a wrapped
 value do not merely fail; with the pipes in the wrong order class-transformer tries to rebuild each
-`SensitiveString` and the request fails outright with a 500.
+`SensitiveString` and the request fails with a 500. The logged error is
+`SensitiveString expects a string value; received undefined`, which names the constructor rather
+than the pipe order.
+
+The wrong order is not always a 500. A DTO whose only sensitive fields sit in a nested DTO gets
+through: the transform pipe sees the plain body before class-transformer has built the nested
+class, wraps nothing, and the handler receives the nested secret as a plain string.
 
 Register both pipes through the same mechanism, either both in `useGlobalPipes` or both under
 `APP_PIPE`. The relative order of a `useGlobalPipes` pipe and an `APP_PIPE` pipe is an implementation
-detail of NestJS bootstrap, so mixing the two leaves the order undefined.
+detail of NestJS bootstrap. In NestJS 12 every `APP_PIPE` runs first, because providers are applied
+when the module compiles, so the common combination of `app.useGlobalPipes(new ValidationPipe())` in
+`main.ts` and `SensitiveTransformPipe` under `APP_PIPE` is the wrong order. A `ValidationPipe` given
+to `@UsePipes()` or `@Body()` runs after every global pipe, which is the wrong order too when
+`SensitiveTransformPipe` is global.
 
 ### 2. Turn off `validationError.value` and `validationError.target`
 
@@ -122,22 +132,33 @@ client:
 new ValidationPipe({ validationError: { target: false, value: false } })
 ```
 
-Nothing in this package can override that default from the outside, so it is part of the setup. For
-the same reason, avoid `$value` in a custom constraint message.
+Nothing in this package can override that default from the outside, so it is part of the setup.
+NestJS 12's `ValidationPipe` defaults `target` to `false`, but `value` stays on, and a default is
+not something to rely on across NestJS majors. The default exception factory sends only the constraint messages, so the
+leak needs a factory or filter that sends the `ValidationError` objects themselves, such as
+`exceptionFactory: (errors) => new BadRequestException(errors)`, which is a common one.
+
+Avoid `$value` in a custom constraint message. class-validator fills it from the value whatever
+`validationError` says, and the default factory sends it, so it leaks under the settings above.
 
 ### 3. Give every sensitive field a class-validator decorator
 
 `@Sensitive` registers no class-validator metadata. Under `whitelist: true` a property carrying only
 `@Sensitive` is stripped from the payload before the pipe ever sees it, and the handler receives
-`undefined`. Add a real validator, or `@Allow()`:
+`undefined`. Add a validator that checks the type:
 
 ```typescript
 export class TokenDto {
   @Sensitive('credential', 'refresh_token')
-  @Allow()
+  @IsString()
   refreshToken!: SensitiveString<'credential'>;
 }
 ```
+
+`@Allow()` keeps the field but checks nothing, so `{ "refreshToken": { "x": "<secret>" } }` gets past
+validation. `SensitiveTransformPipe` refuses that with a 400 naming the field rather than hand the
+handler a plain object holding the secret, but the client is told about it by this package instead
+of by your validator.
 
 ## What Gets Wrapped
 
@@ -158,11 +179,18 @@ Within that parameter it wraps:
 Neither can be populated by a request payload, and the only other symptom of either would be a field
 that is quietly never wrapped.
 
+It refuses, with a `BadRequestException` whose message names the property and never the value:
+
+- Any other value in a `@Sensitive` property, or in an array there: a number, a boolean, an object.
+  It is not coerced into a `"[object Object]"` credential, and it is not passed through either,
+  since a handler that logs its DTO would log whatever the structure holds. A `ValidationPipe`
+  with `@IsString()` on the field rejects these first; the refusal is for the setups where nothing
+  did (`@Allow()`, no validator under `whitelist: false`, no `ValidationPipe`)
+
 It leaves alone:
 
 - Values that are already `SensitiveString` instances, so running the pipe twice is safe
-- Non-string values, which stay as they are rather than becoming a `"[object Object]"` credential.
-  Rejecting the wrong type is `ValidationPipe`'s job
+- `null` and `undefined`, in a property or in an array
 - Nested plain objects. A nested DTO is discovered by its runtime class, so it needs
   `@Type(() => NestedDto)` and `transform: true` for class-transformer to build that class first,
   which is the same requirement class-validator's `@ValidateNested()` already has

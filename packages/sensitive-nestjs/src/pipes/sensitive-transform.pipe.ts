@@ -1,4 +1,9 @@
-import { Injectable, type ArgumentMetadata, type PipeTransform } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  type ArgumentMetadata,
+  type PipeTransform,
+} from '@nestjs/common';
 import {
   SensitiveString,
   isSensitiveStringValue,
@@ -128,12 +133,19 @@ function wrapTree(value: unknown, seen: WeakSet<object>, fallback?: SensitiveFie
  *
  * Only strings and arrays of strings are wrapped. Coercing with `String(value)`
  * would turn an object into a `"[object Object]"` credential and a number into
- * a credential that was never validated as one; rejecting the wrong type is
- * `ValidationPipe`'s job, and a value it let through unwrapped is visibly wrong
- * rather than silently mislabelled.
+ * a credential that was never validated as one.
  *
- * Values that are already `SensitiveString` instances are left alone, so
- * running the pipe twice does not double-wrap.
+ * Any other value is refused with a 400 rather than passed through.
+ * `ValidationPipe` with `@IsString()` rejects it first, but nothing guarantees
+ * that validator is there: under `@Allow()`, which checks no type, under
+ * `whitelist: false` with no validator on the field, or with no
+ * `ValidationPipe` at all, `{ "password": { "x": "<secret>" } }` would reach
+ * the handler as a plain object, and a handler that logs its DTO would log the
+ * secret. The message names the property and never the value.
+ *
+ * `null` and `undefined` are absent values and stay as they are. Values that
+ * are already `SensitiveString` instances are left alone, so running the pipe
+ * twice does not double-wrap.
  */
 function wrapFields(target: Record<string, unknown>, fields: SensitiveFieldMap): void {
   for (const [key, { klass, label }] of fields) {
@@ -144,7 +156,40 @@ function wrapFields(target: Record<string, unknown>, fields: SensitiveFieldMap):
     if (typeof current === 'string') {
       target[key] = wrap(current);
     } else if (Array.isArray(current)) {
-      target[key] = current.map((item: unknown) => (typeof item === 'string' ? wrap(item) : item));
+      target[key] = current.map((item: unknown) => {
+        if (typeof item === 'string') {
+          return wrap(item);
+        }
+
+        if (!isAbsentOrWrapped(item)) {
+          throw notAString(key);
+        }
+
+        return item;
+      });
+    } else if (!isAbsentOrWrapped(current)) {
+      throw notAString(key);
     }
   }
+}
+
+/**
+ * Whether a value in a sensitive field may stay as it is: absent, or wrapped
+ * already. A sensitive value of another bound class throws here, by name, as it
+ * does everywhere else in the walk.
+ */
+function isAbsentOrWrapped(value: unknown): boolean {
+  return (
+    value === null || value === undefined || isSensitiveStringValue(value, 'SensitiveTransformPipe')
+  );
+}
+
+/**
+ * The refusal for a sensitive field holding something other than a string.
+ *
+ * Worded like class-validator's `@IsString()` message, since that is the
+ * validator that should have caught it, and carrying the property name alone.
+ */
+function notAString(key: string): BadRequestException {
+  return new BadRequestException([`${key} must be a string or an array of strings`]);
 }

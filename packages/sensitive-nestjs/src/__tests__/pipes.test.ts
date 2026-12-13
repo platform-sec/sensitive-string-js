@@ -1,6 +1,7 @@
 import 'reflect-metadata';
-import type { ArgumentMetadata } from '@nestjs/common';
+import { BadRequestException, type ArgumentMetadata } from '@nestjs/common';
 import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { inspect } from 'node:util';
 import { describe, expect, test } from 'vitest';
 import { SensitiveTransformPipe } from '../pipes/sensitive-transform.pipe.js';
 import {
@@ -102,17 +103,45 @@ describe('SensitiveTransformPipe', () => {
   });
 
   // TEST-NEST-EDGE-005
-  test.each([
-    ['a number', 12345],
-    ['an object', { nested: true }],
-    ['null', null],
-    ['a boolean', true],
-  ])('leaves %s in a sensitive field untouched', (_name, value) => {
-    const dto = pipe.transform(login({ password: value }), meta(LoginDto)) as {
+  test('leaves null in a sensitive field untouched', () => {
+    const dto = pipe.transform(login({ password: null }), meta(LoginDto)) as {
       password: unknown;
     };
 
-    expect(dto.password).toEqual(value);
+    expect(dto.password).toBeNull();
+  });
+
+  // TEST-NEST-EDGE-005, changed: these were passed through unwrapped, and a
+  // handler that logged its DTO logged whatever secret the structure held.
+  test.each([
+    ['a number', 12345],
+    ['an object', { nested: CANARY }],
+    ['a boolean', true],
+  ])('refuses %s in a sensitive field, naming the field and not the value', (_name, value) => {
+    let thrown: unknown;
+
+    try {
+      pipe.transform(login({ password: value }), meta(LoginDto));
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(BadRequestException);
+
+    const response = (thrown as BadRequestException).getResponse();
+
+    expect(response).toMatchObject({
+      statusCode: 400,
+      message: ['password must be a string or an array of strings'],
+    });
+    expect(JSON.stringify(response)).not.toContain(CANARY);
+    expect(inspect(thrown, { depth: 10 })).not.toContain(CANARY);
+  });
+
+  test('refuses an object in a sensitive field of a plain root, as without ValidationPipe', () => {
+    const plain = { email: 'user@example.com', password: { nested: CANARY }, clientId: 'web' };
+
+    expect(() => pipe.transform(plain, meta(LoginDto))).toThrow(BadRequestException);
   });
 
   // TEST-NEST-EDGE-001
@@ -139,14 +168,35 @@ describe('SensitiveTransformPipe', () => {
     expect(dto.tokens[1]?.klass).toBe('credential');
   });
 
-  test('leaves non-string members of an array field untouched', () => {
+  test('refuses a non-string member of an array field', () => {
+    let thrown: unknown;
+
+    try {
+      pipe.transform(
+        Object.assign(new TokenBagDto(), { tokens: ['first', { nested: CANARY }] }),
+        meta(TokenBagDto)
+      );
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(BadRequestException);
+    expect((thrown as BadRequestException).getResponse()).toMatchObject({
+      message: ['tokens must be a string or an array of strings'],
+    });
+    expect(inspect(thrown, { depth: 10 })).not.toContain(CANARY);
+  });
+
+  test('leaves null and already-wrapped members of an array field as they are', () => {
+    const wrapped = new SensitiveString(CANARY, 'credential', 'tokens');
     const dto = pipe.transform(
-      Object.assign(new TokenBagDto(), { tokens: [CANARY, 42] }),
+      Object.assign(new TokenBagDto(), { tokens: ['first', null, wrapped] }),
       meta(TokenBagDto)
     ) as { tokens: unknown[] };
 
     expect(dto.tokens[0]).toBeInstanceOf(SensitiveString);
-    expect(dto.tokens[1]).toBe(42);
+    expect(dto.tokens[1]).toBeNull();
+    expect(dto.tokens[2]).toBe(wrapped);
   });
 
   // TEST-NEST-EDGE-002
