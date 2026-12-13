@@ -843,6 +843,90 @@ describe('a wrap config key nobody reads', () => {
     expect(String(thrown)).not.toContain(CANARY);
   });
 
+  it.each([['options'], ['label'], ['ttl']])(
+    'refuses %s written into the classification spec, naming it',
+    (name) => {
+      const spec = { fallback: 'credential', [name]: { ttl: 60_000 } } as unknown as {
+        fallback: 'credential';
+      };
+      let thrown: unknown;
+
+      try {
+        wrapSensitiveByClassification({ password: CANARY }, spec);
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(TypeError);
+      expect(String(thrown)).toContain('the spec');
+      expect(String(thrown)).toContain(`"${name}"`);
+      expect(String(thrown)).not.toContain(CANARY);
+    }
+  );
+
+  it('refuses a spec key the check does not read either', () => {
+    const spec = { fallback: 'credential', fileds: { password: 'plain' } } as unknown as {
+      fallback: 'credential';
+    };
+
+    expect(() => checkClassifiedFieldsWrapped({ password: CANARY }, spec)).toThrow(
+      /checkClassifiedFieldsWrapped: the spec.*"fileds"/
+    );
+  });
+
+  it('refuses in validateSensitiveFieldConfig what the wrap would refuse', () => {
+    const config = {
+      'creds.password': { klass: 'credential', ttl: 1 },
+    } as unknown as SensitiveFieldConfig;
+
+    expect(() => validateSensitiveFieldConfig({ creds: { password: CANARY } }, config)).toThrow(
+      /validateSensitiveFieldConfig: the entry for 'creds\.password'.*"ttl"/
+    );
+  });
+
+  it('takes an unknown key set to undefined as absent', () => {
+    const result = wrapSensitiveByPath({ a: CANARY }, {
+      a: { klass: 'credential', ttl: undefined },
+    } as unknown as SensitiveFieldConfig);
+    const classified = wrapSensitiveByClassification({ a: CANARY }, {
+      fallback: 'credential',
+      options: undefined,
+    } as unknown as { fallback: 'credential' });
+
+    expect(result.a).toBeInstanceOf(SensitiveString);
+    expect(classified.a).toBeInstanceOf(SensitiveString);
+  });
+
+  it('refuses a non-enumerable unknown key', () => {
+    const entry = Object.defineProperty({ klass: 'credential' }, 'ttl', {
+      value: 1,
+      enumerable: false,
+    });
+
+    expect(() =>
+      wrapSensitiveByPath({ a: CANARY }, { a: entry } as unknown as SensitiveFieldConfig)
+    ).toThrow(/"ttl"/);
+  });
+
+  it('reads each entry once, so the entry it checks is the entry it wraps by', () => {
+    let reads = 0;
+    const config = {
+      get a() {
+        reads += 1;
+        return reads === 1 ? { klass: 'credential' } : { klass: 'credential', ttl: 1 };
+      },
+    } as unknown as SensitiveFieldConfig;
+
+    expect(wrapSensitiveByPath({ a: CANARY }, config).a).toBeInstanceOf(SensitiveString);
+    expect(reads).toBe(1);
+  });
+
+  it('refuses a null entry as not an object', () => {
+    expect(() =>
+      wrapSensitiveByPath({ a: CANARY }, { a: null } as unknown as SensitiveFieldConfig)
+    ).toThrow(/the entry for 'a' must be an object or undefined/);
+  });
+
   it('still wraps with every key it reads', () => {
     const result = wrapSensitiveByClassification(
       { password: CANARY },

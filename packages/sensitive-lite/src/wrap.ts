@@ -261,6 +261,7 @@ const MAX_KEY_NAME = 64;
 /** What a path's entry and the classification wrap's options are read for. */
 const FIELD_KEYS: readonly string[] = ['klass', 'label', 'options'];
 const CLASSIFIED_KEYS: readonly string[] = ['label', 'options'];
+const SPEC_KEYS: readonly string[] = ['fields', 'rules', 'fallback'];
 
 /**
  * Refuse a key the wrap does not read, naming it, as the constructors refuse an
@@ -276,7 +277,7 @@ function refuseUnknownKeys(given: unknown, known: readonly string[], where: stri
   }
 
   if (given === null || typeof given !== 'object' || Array.isArray(given)) {
-    throw new TypeError(`${where} is an object or undefined`);
+    throw new TypeError(`${where} must be an object or undefined`);
   }
 
   for (
@@ -299,6 +300,18 @@ function refuseUnknownKeys(given: unknown, known: readonly string[], where: stri
         `${where}: ${JSON.stringify(shown)} is not a key it reads; it reads ${known.join(', ')}. ` +
           'A key nobody reads is a constraint the wrapped values would not have'
       );
+    }
+  }
+}
+
+/** {@link refuseUnknownKeys} for each object entry of a path config. */
+function refuseUnknownEntryKeys(
+  entries: readonly [string, SensitiveFieldConfig<object>[string]][],
+  where: string
+): void {
+  for (const [path, fieldConfig] of entries) {
+    if (typeof fieldConfig !== 'string') {
+      refuseUnknownKeys(fieldConfig, FIELD_KEYS, `${where}: the entry for '${path}'`);
     }
   }
 }
@@ -349,13 +362,10 @@ function wrapByPath<T extends object>(
   refuseInstanceRoot(obj, 'wrapSensitiveByPath');
   refuseListConfig(config, 'wrapSensitiveByPath');
 
-  // Every entry before anything is wrapped, so a misspelled key refuses the
-  // call rather than leaving half the payload wrapped in a clone.
-  for (const [path, fieldConfig] of Object.entries(config)) {
-    if (typeof fieldConfig !== 'string') {
-      refuseUnknownKeys(fieldConfig, FIELD_KEYS, `wrapSensitiveByPath: the entry for '${path}'`);
-    }
-  }
+  // Read once, so a getter on the config cannot show the check one entry and
+  // the wrap another, and checked whole before anything is wrapped.
+  const entries = Object.entries(config);
+  refuseUnknownEntryKeys(entries, 'wrapSensitiveByPath');
 
   // Deep clone to avoid mutating the original
   const result = deepClone(obj, 'wrapSensitiveByPath') as Record<string, unknown>;
@@ -374,7 +384,7 @@ function wrapByPath<T extends object>(
       }[]
     | undefined;
 
-  for (const [path, fieldConfig] of Object.entries(config)) {
+  for (const [path, fieldConfig] of entries) {
     const parts = path.split('.');
     const value = getByParts(result, parts);
 
@@ -667,6 +677,10 @@ function wrapByClassification<T extends object>(
   refuseUnknownKeys(options, CLASSIFIED_KEYS, 'wrapSensitiveByClassification: the options');
 
   const compiled = compileClassification(spec);
+  // The spec at the call site rather than in `compileClassification`, which
+  // other packages compile their own specs through: `{ fallback, options }`
+  // passed as the spec wrapped every value with no deadline and no label.
+  refuseUnknownKeys(spec, SPEC_KEYS, 'wrapSensitiveByClassification: the spec');
   // The clone is bounded too, so a payload nested thousands deep is refused
   // with the walk's TypeError rather than overflowing the stack first.
   const result = deepClone(obj, 'wrapSensitiveByClassification', MAX_CLASSIFIED_DEPTH) as
@@ -736,13 +750,15 @@ export function checkClassifiedFieldsWrapped(
   spec: ClassificationSpec
 ): { allWrapped: boolean; unwrappedPaths: string[] } {
   const unwrappedPaths: string[] = [];
+  const compiled = compileClassification(spec);
+  refuseUnknownKeys(spec, SPEC_KEYS, 'checkClassifiedFieldsWrapped: the spec');
 
   if (isContainer(obj)) {
     walkLeaves(
       'checkClassifiedFieldsWrapped',
       1,
       obj,
-      compileClassification(spec),
+      compiled,
       '',
       '',
       '',
@@ -829,6 +845,10 @@ export function validateSensitiveFieldConfig(
 ): { valid: boolean; missingPaths: string[]; unwrappablePaths: string[] } {
   const missingPaths: string[] = [];
   const unwrappablePaths: string[] = [];
+
+  // A typo is what this function is for, and a key the wrap would refuse is
+  // one: reported the way the wrap reports it.
+  refuseUnknownEntryKeys(Object.entries(config), 'validateSensitiveFieldConfig');
 
   for (const path of Object.keys(config)) {
     const value = getByPath(sampleObj, path);

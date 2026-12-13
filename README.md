@@ -2161,7 +2161,9 @@ sensitiveClassesIn(obj: unknown): Set<SensitivityClass>;
 // declared path is left alone and reported by validateSensitiveFieldConfig.
 // A key neither reads, `{ klass, ttl }` for `{ klass, options: { ttl } }` in a
 // path's entry or `{ ttl }` for `{ options: { ttl } }` as the classification
-// options, throws a TypeError naming it before anything is wrapped.
+// options, throws a TypeError naming it before anything is wrapped. So does a
+// spec key other than fields, rules and fallback, and validateSensitiveFieldConfig
+// throws where the wrap would.
 wrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig): T;
 unwrapSensitiveByPath<T extends object>(obj: T, config: SensitiveFieldConfig, ctx?: RevealContext): T;
 validateSensitiveFieldConfig(sample: unknown, config: SensitiveFieldConfig):

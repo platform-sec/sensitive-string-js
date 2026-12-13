@@ -10,4 +10,10 @@ is wrapped. `{ klass: 'credential', ttl: 60_000 }`, where `{ klass, options: { t
 or `{ ttl }` handed as the classification options, wrapped every value with no deadline. As for the
 constructor's options, every string key below `Object.prototype` is checked; a key set to
 `undefined` and `constructor` are taken as absent. The same holds for the pair `wrapFor()` makes
-for a class. A classification spec's own keys (`fields`, `rules`, `fallback`) are not checked.
+for a class. A classification spec is checked for its own keys (`fields`, `rules`, `fallback`) by
+`wrapSensitiveByClassification()` and `checkClassifiedFieldsWrapped()`, so `{ fallback, options }`
+passed as the spec is refused rather than wrapping with no deadline; the packages that compile a
+spec of their own (secrets, env, sops, typeorm) are unchanged. `validateSensitiveFieldConfig()`
+throws on the key the wrap would refuse, with the same message, rather than reporting the config
+valid. An entry that is `null` or another non-object is refused as one; each entry is read once, so
+the entry checked is the entry wrapped.
