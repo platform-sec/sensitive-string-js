@@ -10,6 +10,9 @@ key, so once the payload is consumed the worker holds no live string for it. Bef
 arrived unsealed, and a value whose protection was that it is held as ciphertext lost it at the
 boundary. **Breaking for a receiver made by `workerFor()` for a class with no sealing storage:** it
 refuses such a payload with `UnshareableConstraintError` (constraint `'sealed'`), before anything
-is rebuilt, and consumes it. A `sealed` field that is not a list of the payload's keys is refused
-as malformed. A receiver from an earlier version ignores the field and rebuilds the value unsealed,
-as before.
+is rebuilt, and consumes it unless `keepPayload` is set. A `sealed` field that is not a list of
+the payload's keys is refused as malformed. **Breaking across versions:** a payload that lists a
+sealed value is marked `__sensitiveWorkerPayload: 2`, which a receiver of 0.6 refuses as malformed
+rather than ignoring the field and rebuilding the value as a string, so a `fork` whose child runs
+an older install fails closed; a payload with nothing sealed is still marked 1 and crosses as
+before. This version reads both.

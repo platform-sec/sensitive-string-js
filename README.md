@@ -3186,7 +3186,8 @@ would be wrong about, all measured:
   callback returns. A sealed or `fromBuffer` value is decrypted into a string by
   `toWorkerPayload()`, which the payload holds in the sender until the caller drops it, and the
   worker rebuilds it sealed, so once the payload is consumed the worker holds no live string; a
-  receiving class with no sealing storage refuses it with `UnshareableConstraintError`.
+  receiving class with no sealing storage refuses it with `UnshareableConstraintError`, and a
+  receiver of 0.6, which cannot read the payload's `sealed` list, refuses a payload that has one.
   `workerData` and `postMessage` leave the same live copies. A heap snapshot or an attached
   debugger sees a live copy, and `/proc/<pid>/mem` can see one after collection: a process dump
   found up to six copies during the handoff of a 32-byte sealed value, and up to two after every

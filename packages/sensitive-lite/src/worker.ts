@@ -166,7 +166,12 @@ export type WorkerPayloadValues<T> = { readonly [K in keyof T]: SerializedSensit
  * plaintext once the instances have been rebuilt.
  */
 export interface WorkerPayload<T extends SensitiveValues<T> = AnySensitiveValues> {
-  readonly __sensitiveWorkerPayload: 1;
+  /**
+   * The format: 2 when `sealed` lists a value, 1 otherwise. A receiver of a
+   * version that predates `sealed` accepts 1 alone, so it refuses a payload
+   * holding a sealed value rather than rebuilding it as a string.
+   */
+  readonly __sensitiveWorkerPayload: 1 | 2;
   readonly values: WorkerPayloadValues<T>;
   readonly context?: PortableRevealContext;
   /** The authorizing context carried an `auditReveal` that could not cross. */
@@ -908,14 +913,16 @@ export function toWorkerPayload<T extends SensitiveValues<T>>(
   }
 
   const payload: {
-    __sensitiveWorkerPayload: 1;
+    __sensitiveWorkerPayload: 1 | 2;
     values: WorkerPayloadValues<T>;
     audited: boolean;
     context?: PortableRevealContext;
     data?: unknown;
     sealed?: readonly string[];
   } = {
-    __sensitiveWorkerPayload: 1,
+    // 2 when a value is sealed, which a receiver that cannot read `sealed`
+    // refuses: it would ignore the field and rebuild the value as a string.
+    __sensitiveWorkerPayload: sealed.length === 0 ? 1 : 2,
     values: serialized as WorkerPayloadValues<T>,
     audited,
   };
@@ -942,7 +949,7 @@ function requirePayload(payload: unknown): Record<string, unknown> {
     );
   }
 
-  if (payload[PAYLOAD_MARKER] !== 1) {
+  if (payload[PAYLOAD_MARKER] !== 1 && payload[PAYLOAD_MARKER] !== 2) {
     throw new MalformedWorkerPayloadError(
       `the object carries no ${PAYLOAD_MARKER} marker. Pass the object toWorkerPayload() ` +
         'returned, not one assembled by hand.'

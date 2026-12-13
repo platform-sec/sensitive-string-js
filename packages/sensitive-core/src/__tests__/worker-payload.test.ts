@@ -1214,7 +1214,7 @@ describe('fromWorkerPayload', () => {
       ['undefined', undefined],
       ['a string', '{}'],
       ['an empty object', {}],
-      ['a wrong marker', { __sensitiveWorkerPayload: 2 }],
+      ['a wrong marker', { __sensitiveWorkerPayload: 3 }],
       ['a true marker', { __sensitiveWorkerPayload: true }],
       ['an array', [1]],
       ['values as an array', { __sensitiveWorkerPayload: 1, values: [] }],
@@ -1435,10 +1435,26 @@ describe('a sealed value across the handoff', () => {
     expect(values.sealed.reveal({ name: 'test', tags: { sink: 'http' } })).toBe(CANARY);
   });
 
-  it('omits the field when nothing was sealed', () => {
+  it('omits the field when nothing was sealed, and keeps the format a receiver of 0.6 reads', () => {
     const payload = toWorkerPayload({ a: token() }, { context: { name: 'send' } });
 
     expect('sealed' in payload).toBe(false);
+    expect(payload.__sensitiveWorkerPayload).toBe(1);
+  });
+
+  it('marks a payload holding a sealed value as format 2, which a receiver of 0.6 refuses', () => {
+    // 0.6.1 refuses any marker but 1, so it cannot ignore `sealed` and rebuild
+    // the value as a string; this side reads both.
+    const sealed = new SensitiveString(CANARY, 'credential', 'api_key', { sealed: true });
+    const payload = toWorkerPayload({ sealed, plain: token() }, { context: { name: 'send' } });
+
+    expect(payload.__sensitiveWorkerPayload).toBe(2);
+
+    const { values } = fromWorkerPayload<{ sealed: SensitiveString<'credential'> }>(
+      crossed(payload)
+    );
+
+    expect(values.sealed.isSealed).toBe(true);
   });
 
   it('is refused by a class that cannot seal, before anything is rebuilt, and consumed', () => {
