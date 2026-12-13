@@ -9,6 +9,8 @@ import {
   formatFor,
   parseCiphertext,
 } from './derive.js';
+import type { DeriveOptions } from './derive.js';
+import { SopsSecretSource } from './source.js';
 import { enc } from './__tests__/fixtures.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
@@ -175,5 +177,16 @@ describe('parseCiphertext', () => {
       expect((error as Error).message).not.toContain(CANARY);
       expect((error as { cause?: unknown }).cause).toBeUndefined();
     }
+  });
+});
+
+describe('a DeriveOptions key nobody reads', () => {
+  it('is refused by deriveSpec and by the source when it is built', () => {
+    expect(() =>
+      deriveSpec({}, { encryptedAs: 'credential', fallback: 'plain' } as unknown as DeriveOptions)
+    ).toThrow(/deriveSpec options: "fallback" is not a key it reads/);
+    expect(
+      () => new SopsSecretSource({ derive: { allowDemotion: true, rule: [] } } as never)
+    ).toThrow(/SopsSecretSource derive: "rule"/);
   });
 });

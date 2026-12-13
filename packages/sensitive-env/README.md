@@ -77,6 +77,10 @@ before the event loop matters.
 
 There is no default, and this is the one option with no sensible one.
 
+A spec is read for `fields`, `rules`, `fallback` and `label`, and a rule for `pattern` and `klass`.
+Any other key, `{ fallback, options: { ttl } }` for instance, throws a `TypeError` naming it, since
+the load would otherwise go ahead without what the key seemed to ask for.
+
 `process.env` is the most mixed store this library meets. It holds `PATH`, `HOME`, `NODE_ENV`, `TZ`
 and several dozen names the runtime and the container platform put there, next to the two or three
 that are secret. Failing closed over that set is not conservative, it is broken, and it breaks in a

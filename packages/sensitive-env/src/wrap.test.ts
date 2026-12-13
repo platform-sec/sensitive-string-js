@@ -242,3 +242,31 @@ describe('assertSensitiveFlags path resolution', () => {
     }
   });
 });
+
+describe('an EnvSpec key nobody reads', () => {
+  it('is refused, naming it, rather than loading with no deadline', () => {
+    expect(() =>
+      wrapFlat({ DB_PASSWORD: CANARY }, {
+        fallback: 'credential',
+        options: { ttl: 1 },
+      } as never)
+    ).toThrow(/EnvSpec: "options" is not a key it reads; it reads fields, rules, fallback, label/);
+  });
+
+  it('takes a label function and an undefined key', () => {
+    const wrapped = wrapFlat(
+      { DB_PASSWORD: CANARY },
+      {
+        fallback: 'credential',
+        label: (name: string) => name.toLowerCase(),
+        rules: undefined,
+      } as never
+    );
+
+    const value = wrapped.fields.get('DB_PASSWORD');
+
+    expect(value).toBeInstanceOf(SensitiveString);
+    expect(value?.label).toBe('db_password');
+    expect(String(value)).not.toContain(CANARY);
+  });
+});

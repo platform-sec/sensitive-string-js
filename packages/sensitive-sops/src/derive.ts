@@ -27,7 +27,11 @@
 
 import { guardDecode, parsePayload } from '@platform-sec/sensitive-string-secrets';
 import type { ResolvedSecretRef } from '@platform-sec/sensitive-string-secrets';
-import { compileClassification, ownOptions } from '@platform-sec/sensitive-string-core';
+import {
+  compileClassification,
+  ownOptions,
+  refuseUnreadKeys,
+} from '@platform-sec/sensitive-string-core';
 import type { ClassificationSpec, FieldClass } from '@platform-sec/sensitive-string-core';
 
 /** The marker SOPS leaves in place of an encrypted scalar. */
@@ -177,6 +181,19 @@ export interface DeriveOptions {
   readonly allowDemotion?: boolean;
 }
 
+/** What `DeriveOptions` is read for. */
+const DERIVE_KEYS: readonly string[] = ['encryptedAs', 'rules', 'allowDemotion'];
+
+/**
+ * Refuse a key `DeriveOptions` is not read for, so a source refuses it when it
+ * is built rather than on its first read.
+ *
+ * @internal
+ */
+export function checkDeriveOptions(input: unknown, where: string): void {
+  refuseUnreadKeys(input, DERIVE_KEYS, where);
+}
+
 const ORDER: Readonly<Record<FieldClass, number>> = { plain: 0, sensitive: 1, credential: 2 };
 
 /**
@@ -193,6 +210,7 @@ export function deriveSpec(
 ): ClassificationSpec {
   // Own fields only. An inherited `encryptedAs`, `rules` or `allowDemotion`
   // would classify a value SOPS encrypted as plain.
+  checkDeriveOptions(input, 'deriveSpec options');
   const options = ownOptions(input);
   const encryptedAs = options.encryptedAs ?? 'credential';
   const fields: Record<string, FieldClass> = {};

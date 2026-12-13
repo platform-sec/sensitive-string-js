@@ -372,6 +372,10 @@ Both off by default, both worth turning on once a service is ready for them.
 const schema = defineSchema(spec, { strictWrites: true, strictContext: true });
 ```
 
+They go in the second argument. Written into the specification, `strictWrites` used to be dropped
+without a word; a specification key other than `fields`, `rules` and `fallback` now throws a
+`TypeError` naming it.
+
 `strictWrites` refuses a plain string on the write path. It is off by default because
 `find({ where: { email: 'ann@example.com' } })` with a literal hands `to()` a plain string and is an
 ordinary query; the default reports it once per path when core's development mode is on and passes it

@@ -1,4 +1,4 @@
-import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
+import { SensitiveString, ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
@@ -40,6 +40,11 @@ import type {
  * unversioned read in the process would fetch the version the attacker chose,
  * such as one retired by a rotation.
  */
+
+/** What each read's options are read for. */
+const GET_KEYS: readonly string[] = ['klass', 'label', 'ttl'];
+const MULTI_KEYS: readonly string[] = ['fields', 'rules', 'fallback', 'label', 'ttl'];
+
 export function normalizeRef(ref: SecretRef | string): SecretRef {
   const normalized = ownOptions(typeof ref === 'string' ? { path: ref } : ref);
 
@@ -180,6 +185,9 @@ export abstract class BaseSecretSource implements SecretSource {
     ref: SecretRef | string,
     input: GetOptions<C> = {}
   ): Promise<SecretRecord<C>> {
+    // `{ klass, options: { ttl } }` or `{ expiresIn }` fetched with no
+    // lifetime; refused before the provider is asked for anything.
+    refuseUnreadKeys(input, GET_KEYS, 'get() options');
     const options = ownOptions(input);
     const normalized = normalizeRef(ref);
     const klass = (options.klass ?? 'credential') as C;
@@ -264,6 +272,7 @@ export abstract class BaseSecretSource implements SecretSource {
     ref: SecretRef | string,
     input: GetJsonOptions<F>
   ): Promise<JsonSecretRecord<F>> {
+    refuseUnreadKeys(input, MULTI_KEYS, 'getJson() options');
     const options = ownOptions(input);
     const normalized = normalizeRef(ref);
     const label = options.label ?? this.deriveLabel(normalized);
@@ -319,6 +328,7 @@ export abstract class BaseSecretSource implements SecretSource {
   }
 
   async getAll(ref: SecretRef | string, input: GetAllOptions): Promise<MultiSecretRecord> {
+    refuseUnreadKeys(input, MULTI_KEYS, 'getAll() options');
     const options = ownOptions(input);
     const normalized = normalizeRef(ref);
     const label = options.label ?? this.deriveLabel(normalized);

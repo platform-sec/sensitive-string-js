@@ -68,6 +68,14 @@ describe('defineSchema', () => {
   });
 
   it('refuses an empty path', () => {
+    // `strictWrites` belongs to check(), and was dropped here without a word.
+    expect(() =>
+      defineSchema({
+        fields: {},
+        fallback: 'plain',
+        strictWrites: true,
+      } as unknown as DataSchemaSpec)
+    ).toThrow(/defineSchema\(\) specification: "strictWrites" is not a key it reads/);
     expect(() => defineSchema({ fields: { '': 'sensitive' }, fallback: 'plain' })).toThrow(
       TypeOrmConfigError
     );

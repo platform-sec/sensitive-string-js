@@ -1,4 +1,8 @@
-import { compileClassification, ownOptions } from '@platform-sec/sensitive-string-core';
+import {
+  compileClassification,
+  ownOptions,
+  refuseUnreadKeys,
+} from '@platform-sec/sensitive-string-core';
 import type {
   ClassificationRule,
   ClassificationSpec,
@@ -150,10 +154,22 @@ export function labelFor(spec: EnvSpec, name: string): string {
  * the plain half of the record, and an inherited `fallback` let a spec that
  * names none load. Anything that is not an object comes back as it is, so the
  * caller's own check still refuses it.
+ *
+ * A key the spec is not read for is refused: `{ fallback, options: { ttl } }`
+ * loaded every variable with no deadline, since an `EnvSpec` carries none.
  */
 export function ownSpec(spec: EnvSpec): EnvSpec {
-  return spec === null || typeof spec !== 'object' ? spec : ownOptions(spec);
+  if (spec === null || typeof spec !== 'object') {
+    return spec;
+  }
+
+  refuseUnreadKeys(spec, ENV_SPEC_KEYS, 'EnvSpec');
+
+  return ownOptions(spec);
 }
+
+/** What an `EnvSpec` is read for. */
+const ENV_SPEC_KEYS: readonly string[] = ['fields', 'rules', 'fallback', 'label'];
 
 /** An empty tally, so a report always has a number for every class. */
 export function emptyCounts(): Record<FieldClass, number> {

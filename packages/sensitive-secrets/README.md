@@ -77,6 +77,11 @@ interface SecretSource {
 }
 ```
 
+Each read refuses an option it does not read, before the provider is asked: `get` reads `klass`,
+`label` and `ttl`, and `getJson` and `getAll` read `fields`, `rules`, `fallback`, `label` and `ttl`.
+`{ klass, options: { ttl } }` throws a `TypeError` naming `options` rather than fetching with no
+lifetime.
+
 Three rules turn that from a type into a guarantee.
 
 **The provider response object never leaves the provider package.** A provider destructures the one

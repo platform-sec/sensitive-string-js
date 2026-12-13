@@ -559,3 +559,41 @@ describe('fields on getAll versus fields on getJson', () => {
     ).rejects.toThrow(/has no field 'missing'/);
   });
 });
+
+/**
+ * A key a read's options are not read for is a lifetime or a class the caller
+ * believes they set: `{ klass, options: { ttl } }` fetched with no lifetime.
+ */
+describe('an option a read does not read', () => {
+  it('is refused by get, getJson and getAll, naming it, before the provider is asked', async () => {
+    const source = FakeSecretSource.of({
+      'prod/token': { payload: { kind: 'string', value: CANARY } },
+    });
+
+    await expect(
+      source.get('prod/token', { klass: 'credential', options: { ttl: 1 } } as never)
+    ).rejects.toThrow(/get\(\) options: "options" is not a key it reads/);
+    await expect(
+      source.getJson('prod/token', { fields: {}, expiresIn: 1 } as never)
+    ).rejects.toThrow(/getJson\(\) options: "expiresIn"/);
+    await expect(
+      source.getAll('prod/token', { fallback: 'plain', options: { ttl: 1 } } as never)
+    ).rejects.toThrow(/getAll\(\) options: "options"/);
+    expect(source.calls).toEqual([]);
+  });
+
+  it('still reads with every key it reads', async () => {
+    const source = FakeSecretSource.of({
+      'prod/token': { payload: { kind: 'string', value: CANARY } },
+    });
+
+    const record = await source.get('prod/token', {
+      klass: 'credential',
+      label: 'token',
+      ttl: 60_000,
+    });
+
+    expect(record.value.label).toBe('token');
+    expect(String(record.value)).not.toContain(CANARY);
+  });
+});

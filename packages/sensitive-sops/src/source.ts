@@ -20,7 +20,7 @@ import type {
   WatchOptions,
 } from '@platform-sec/sensitive-string-secrets';
 
-import { deriveSpec, formatFor, parseCiphertext } from './derive.js';
+import { checkDeriveOptions, deriveSpec, formatFor, parseCiphertext } from './derive.js';
 import type { DeriveOptions, SopsFormat, YamlParser } from './derive.js';
 import { SopsError, checkVersion, decryptArgs, decryptContext, run } from './spawn.js';
 import type { RunOptions, SpawnResult } from './spawn.js';
@@ -117,6 +117,7 @@ export class SopsSecretSource extends BaseSecretSource {
     this.#includeStderr = options.includeStderr ?? true;
     this.#format = options.format;
     this.#yamlParse = options.yamlParse;
+    checkDeriveOptions(options.derive, 'SopsSecretSource derive');
     this.#derive = options.derive ?? {};
     this.#env = options.env;
 

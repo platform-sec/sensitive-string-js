@@ -82,6 +82,8 @@ await sops.deriveFor(path);                                       // just the sp
 
 Rules can promote a derived class. Demoting one needs `derive: { allowDemotion: true }`, because a
 spec quietly loosening what SOPS encrypted is the drift this derivation exists to prevent.
+`derive` is read for `encryptedAs`, `rules` and `allowDemotion`, and the source refuses any other key
+when it is built.
 
 An operator who left a genuine secret unencrypted in the file gets it classified `plain`. That is a
 true report of what the file says, and an argument for a lint rule rather than for a different

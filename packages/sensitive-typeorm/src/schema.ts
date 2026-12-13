@@ -1,4 +1,9 @@
-import { compileClassification, hasPolicy, ownOptions } from '@platform-sec/sensitive-string-core';
+import {
+  compileClassification,
+  hasPolicy,
+  ownOptions,
+  refuseUnreadKeys,
+} from '@platform-sec/sensitive-string-core';
 import type { CompiledClassification, FieldClass } from '@platform-sec/sensitive-string-core';
 import { TypeOrmCacheRefusedError, TypeOrmConfigError, TypeOrmDriftError } from './errors.js';
 import type { DriftFinding } from './errors.js';
@@ -118,9 +123,15 @@ function splitPath(path: string): { table: string | undefined; column: string } 
  * names none through the check that requires it. Both are set here, so core
  * never reads past the copy.
  */
+/** What a `DataSchemaSpec` is read for. */
+const SCHEMA_SPEC_KEYS: readonly string[] = ['fields', 'rules', 'fallback'];
+
 function ownSpec(spec: DataSchemaSpec): DataSchemaSpec {
   // Not an object: handed back for assertSpec to refuse with its own message.
   if (typeof spec !== 'object' || spec === null) return spec;
+  // `{ fields, fallback, strictWrites: true }` dropped the check option, which
+  // belongs to `check()`, and defined the schema as if it had not been given.
+  refuseUnreadKeys(spec, SCHEMA_SPEC_KEYS, 'defineSchema() specification');
   const own = ownOptions(spec);
   return Object.assign(own, { fields: own.fields ?? {}, rules: own.rules ?? [] });
 }
