@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-rollbar",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Rollbar integration for SensitiveString - composes transform and checkIgnore and extends the shipped scrub lists",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -36,8 +36,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.6.1",
-    "@platform-sec/sensitive-string-scrub": "^0.2.0",
+    "@platform-sec/sensitive-string-core": "^0.7.0",
+    "@platform-sec/sensitive-string-scrub": "^0.2.1",
     "rollbar": "^3.0.0"
   },
   "devDependencies": {

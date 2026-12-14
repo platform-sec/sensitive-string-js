@@ -1,5 +1,89 @@
 # @platform-sec/sensitive-string-zod
 
+## 0.3.0
+
+### Minor Changes
+
+- 37afea8: `zSensitiveDeserialize()` passes every key of a payload through to `SensitiveString.deserialize()`
+  instead of stripping the ones it does not list, so a field no guard kind owns is reported as an issue
+  rather than dropped. A payload from a sender with a constraint this side does not know, which the
+  schema used to accept without that constraint, now fails to parse.
+
+### Patch Changes
+
+- 0e5ec4c: The manifest no longer declares a `module` field. It named the CommonJS entry, which a bundler that
+  reads `module` takes for ESM. `exports`, `main` and `types` describe the package.
+- 3769925: The data-layer, configuration, hashing, decorator, Zod and testing packages read their options
+  and specs through `ownOptions()`, so an option the caller left out stays absent after a merge of
+  untrusted JSON has written `{"__proto__": {...}}` somewhere in the process. Before, the option was
+  read from `Object.prototype`:
+
+  - an inherited `refuse: false`, `detectUnwrapped: false` or `allowCachedPlaintext` turned a
+    parameter guard or a schema check off (Drizzle, Prisma, TypeORM);
+  - an inherited `keys` or `fields` returned a classified column or variable as plaintext;
+  - an inherited `tags.sink` satisfied a destination binding;
+  - an inherited `source`, `files` or `sensitiveDefault` loaded or defaulted secrets nobody named;
+  - an inherited bcrypt `rounds` or argon2 cost stored a weaker hash, and `needsRehash()` hid it;
+  - an inherited `value` or `customPattern` made a test's leak check pass.
+
+  Options passed as a class instance now keep their getters where these packages used to spread
+  them (TypeORM's `defineSchema()` defaults and `schema.column()`, `@Sensitive`). TypeORM's
+  `schema.spec` is the copy, envalid's validator specs have a null prototype, and
+  `zConditionalSensitive(null)` throws the configuration error.
+
+- 0e5ec4c: Source maps carry their TypeScript source inline, so a stack trace or a debugger mapped through
+  them shows the code. They used to name `../src` files the package does not ship.
+- 6c7b52c: Each package's range on another package of this repository starts at that package's current
+  version. A package released after a core patch that added a name it imports therefore requires
+  that patch. Before, the range kept its old floor until a release fell outside it, so the package
+  could be installed beside a core that lacked the name.
+- ad4d8ce: The tarballs no longer carry declaration maps (`*.d.ts.map`). They pointed at `src/*.ts` files that
+  no tarball ships, so an editor following one found nothing.
+
+  Packages that still set `"module": "./dist/index.js"` no longer do. The build is CommonJS, and a
+  bundler that read the field as ESM got CommonJS. Core and zod dropped it earlier.
+
+  Each build now empties `dist` first, so a file from an older build (for example a test fixture
+  from before a tsconfig excluded `src/__tests__`) cannot be packed.
+
+- 5fb98f7: `zSensitiveDeserialize()` reports a payload with an own `__proto__` key or an inherited field as an
+  issue. Zod's object schema copies neither into its output, so `deserialize()` never saw them to
+  refuse them, and the schema accepted a payload core refuses.
+- Updated dependencies [2e35f0f]
+- Updated dependencies [34b0231]
+- Updated dependencies [aa3af6d]
+- Updated dependencies [22de47f]
+- Updated dependencies [7772944]
+- Updated dependencies [0a9f2ae]
+- Updated dependencies [30a1109]
+- Updated dependencies [3220840]
+- Updated dependencies [9381298]
+- Updated dependencies [0e5ec4c]
+- Updated dependencies [0e5ec4c]
+- Updated dependencies [78d12cb]
+- Updated dependencies [b95727c]
+- Updated dependencies [134574e]
+- Updated dependencies [4413e53]
+- Updated dependencies [539f191]
+- Updated dependencies [1b38b64]
+- Updated dependencies [e63ff6e]
+- Updated dependencies [a491b5c]
+- Updated dependencies [5fb98f7]
+- Updated dependencies [5fb98f7]
+- Updated dependencies [5868297]
+- Updated dependencies [9377560]
+- Updated dependencies [ad4d8ce]
+- Updated dependencies [806b848]
+- Updated dependencies [431f3d6]
+- Updated dependencies [dd59297]
+- Updated dependencies [6be32d4]
+- Updated dependencies [d256bc6]
+- Updated dependencies [2ef7e92]
+- Updated dependencies [8082cf7]
+- Updated dependencies [c1cd07e]
+- Updated dependencies [4327c52]
+  - @platform-sec/sensitive-string-core@0.7.0
+
 ## 0.2.1
 
 ### Patch Changes

@@ -1,5 +1,112 @@
 # @platform-sec/sensitive-string-llm
 
+## 0.2.1
+
+### Patch Changes
+
+- 0a2bdca: Four marker checks looked only for the default `[REDACTED:` shape. A deployment that registered a
+  policy rendering its own marker, or a class bound with such a policy, could therefore stringify a
+  value into a marker that passed every one of them. Each check now also uses
+  `containsRedactionMarker()`, which derives the marker from every registered and bound policy:
+
+  - `toChildEnv()` and `carriesRedactionMarker()` in sensitive-env;
+  - the `sendToExternal()` refusal and `hasRedactionMarker()` in sensitive-llm;
+  - the `markersSeen` count in sensitive-scrub's report, which counts a custom marker once per
+    string;
+  - `findMarker()` in sensitive-http's `/testing`, so a "no marker" assertion fails on one.
+
+  A policy whose marker depends on the value is found only if it declares a `markerPattern`.
+
+- 6c7b52c: Each package's range on another package of this repository starts at that package's current
+  version. A package released after a core patch that added a name it imports therefore requires
+  that patch. Before, the range kept its old floor until a release fell outside it, so the package
+  could be installed beside a core that lacked the name.
+- b501764: The scrubbing, APM, LLM and metrics integrations read their options through `ownOptions()`, so an
+  option the caller left out stays absent after a merge of untrusted JSON has written
+  `{"__proto__": {...}}` somewhere in the process. Before, the option was read from
+  `Object.prototype`:
+
+  - an inherited `onMatch: 'observe'` or `allowKeys` let an `authorization` header through every
+    error reporter;
+  - an inherited `onError` that Bugsnag rejected dropped the scrubber along with the caller's
+    callbacks;
+  - an inherited `captureHeaders` or tracer `_config` made dd-trace capture headers nobody named;
+  - an inherited `sink`, `reason` or `tags.host` satisfied `sendToExternal()`'s required checks;
+  - an inherited `key` minted an LLM entity handle under a key the attacker knows;
+  - an inherited `port` or `trackReveals` redirected or silenced the metrics.
+
+  The Datadog integration reads the tracer's private state one field at a time, so none of the
+  tracer's getters run. `meteredContext()` now reads `auditReveal` once, when the context is built.
+
+- ad4d8ce: The tarballs no longer carry declaration maps (`*.d.ts.map`). They pointed at `src/*.ts` files that
+  no tarball ships, so an editor following one found nothing.
+
+  Packages that still set `"module": "./dist/index.js"` no longer do. The build is CommonJS, and a
+  bundler that read the field as ESM got CommonJS. Core and zod dropped it earlier.
+
+  Each build now empties `dist` first, so a file from an older build (for example a test fixture
+  from before a tsconfig excluded `src/__tests__`) cannot be packed.
+
+- 431f3d6: A field on `Object.prototype` no longer loosens a check. A merge of untrusted JSON that writes
+  `{"__proto__": {...}}` puts a field on every object in the process, and checks that read a field
+  usually left out took it as stated:
+
+  - `sink`, `host` and `principal` let a reveal through a destination binding when the reveal
+    context's `tags` did not state them, and `tags` did when the context had none.
+  - `allowMask` and `allowPartialQueries` allowed masking and partial queries for a class whose
+    policy did not set them, and `allowRenewal` made a credential renewable, since the built-in
+    `credential` policy does not set it either.
+  - `sealed: false` turned `sealByDefault` off for a value built with any options object.
+  - `region` and `datacenter` satisfied an environment restriction when the environment info stated
+    neither, and `setEnvironmentInfo()` took an inherited field as the caller's.
+  - `allowUnaudited` let `fromWorkerPayload()` accept an audited payload with no hook, and a
+    payload with no `context` (or a context with no `tags`) took the inherited one.
+  - In `@platform-sec/sensitive-string-llm`, `advisory` and `allowSendToExternal` let
+    `sendToExternal()` send a value whose policy said nothing about external sinks.
+
+  Each is now read as absent when only `Object.prototype` has it. A field from anywhere else in the
+  prototype chain still counts, so a policy written as a class with getters reads as before.
+
+  Pollution that adds a constraint still adds it. A value's wire form is decoded with every
+  enumerable field counted, inherited ones included, so after such a merge `deserialize()` refuses
+  every payload for a field no kind owns, and an inherited `revoked` revokes. A field one of the
+  built-in guard kinds reads, already on `Object.prototype` when core loads, stops it from loading.
+
+- Updated dependencies [2e35f0f]
+- Updated dependencies [34b0231]
+- Updated dependencies [aa3af6d]
+- Updated dependencies [22de47f]
+- Updated dependencies [7772944]
+- Updated dependencies [0a9f2ae]
+- Updated dependencies [30a1109]
+- Updated dependencies [3220840]
+- Updated dependencies [9381298]
+- Updated dependencies [0e5ec4c]
+- Updated dependencies [0e5ec4c]
+- Updated dependencies [78d12cb]
+- Updated dependencies [b95727c]
+- Updated dependencies [134574e]
+- Updated dependencies [4413e53]
+- Updated dependencies [539f191]
+- Updated dependencies [1b38b64]
+- Updated dependencies [e63ff6e]
+- Updated dependencies [a491b5c]
+- Updated dependencies [5fb98f7]
+- Updated dependencies [5fb98f7]
+- Updated dependencies [5868297]
+- Updated dependencies [9377560]
+- Updated dependencies [ad4d8ce]
+- Updated dependencies [806b848]
+- Updated dependencies [431f3d6]
+- Updated dependencies [dd59297]
+- Updated dependencies [6be32d4]
+- Updated dependencies [d256bc6]
+- Updated dependencies [2ef7e92]
+- Updated dependencies [8082cf7]
+- Updated dependencies [c1cd07e]
+- Updated dependencies [4327c52]
+  - @platform-sec/sensitive-string-core@0.7.0
+
 ## 0.2.0
 
 ### Minor Changes

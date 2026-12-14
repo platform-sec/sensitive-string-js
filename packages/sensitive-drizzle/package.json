@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-drizzle",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Drizzle ORM integration for SensitiveString - classified columns are declared in the schema and read back wrapped, writes unwrap through an audited reveal, and the parameter paths the column never sees are refused",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -70,9 +70,9 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.6.1",
-    "@platform-sec/sensitive-string-data": "^0.2.0",
-    "@platform-sec/sensitive-string-scrub": "^0.2.0",
+    "@platform-sec/sensitive-string-core": "^0.7.0",
+    "@platform-sec/sensitive-string-data": "^0.2.1",
+    "@platform-sec/sensitive-string-scrub": "^0.2.1",
     "drizzle-orm": ">=0.30.0 <1"
   },
   "peerDependenciesMeta": {
