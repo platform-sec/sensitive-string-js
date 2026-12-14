@@ -44,8 +44,10 @@ const EXISTING = '@platform-sec/existing-package';
 const UNSEEN = '@platform-sec/unseen-package';
 
 // Records one JSON line per call. A dry run reports the tarball's own
-// integrity, as npm does; anything else is refused, as an upload with no
-// usable credential is.
+// integrity keyed by package name, as npm 11 does (the name is in the fake
+// tarball's text); STUB_REPORT_SHAPE=flat prints npm 10's unkeyed report, and
+// STUB_REPORT_SHAPE=other-version a keyed report of another version. Anything
+// else is refused, as an upload with no usable credential is.
 const STUB_NPM = `#!/usr/bin/env node
 const { appendFileSync, readFileSync } = require('node:fs');
 const { createHash } = require('node:crypto');
@@ -53,8 +55,12 @@ const args = process.argv.slice(2);
 appendFileSync(process.env.STUB_LOG, JSON.stringify({ args, env: process.env }) + '\\n');
 if (args.includes('--dry-run')) {
   const bytes = readFileSync(args[1]);
+  const name = bytes.toString('utf8').replace('not a tarball: ', '');
   const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
-  process.stdout.write(JSON.stringify({ integrity, entryCount: 1 }));
+  const version = process.env.STUB_REPORT_SHAPE === 'other-version' ? '0.9.0' : '1.0.0';
+  const report = { id: name + '@' + version, name, version, integrity, entryCount: 1 };
+  const flat = process.env.STUB_REPORT_SHAPE === 'flat';
+  process.stdout.write(JSON.stringify(flat ? report : { [name]: report }));
   process.exit(0);
 }
 process.stderr.write('npm error code E404 stub refusal\\n');
@@ -227,6 +233,21 @@ describe('publish-release-bundle token routing', () => {
     expect(run.output).toContain(
       `${UNSEEN}@1.0.0 would upload the packed tarball (1 files) through first publication`
     );
+  });
+
+  // npm 11 keys the output by name, and the first dry run on it read
+  // `undefined` for the integrity. It failed, as it should: a report the
+  // script cannot read must fail the dry run, never pass it.
+  it.each(['flat', 'other-version'])('fails a dry run whose npm report is %s', (shape) => {
+    const run = publish(bundle([EXISTING]), {
+      dryRun: true,
+      statuses: { [EXISTING]: 200 },
+      env: { STUB_REPORT_SHAPE: shape },
+    });
+
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain(`npm's publish report does not describe ${EXISTING}@1.0.0`);
+    expect(run.output).not.toContain('would upload the packed tarball');
   });
 
   it('fails closed when the registry cannot say whether a name exists', () => {

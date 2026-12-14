@@ -197,6 +197,25 @@ async function npmPublish(tarball, entry, { dryRun, firstPublication }) {
   return JSON.parse(stdout);
 }
 
+/**
+ * The part of npm's `publish --json` output about one version. npm 11, the
+ * version the workflow pins, keys the output by package name; npm 10 printed
+ * the report itself, with no key. Only the pinned shape is read, and only a
+ * report whose `id` is the version asked about, so output of any other shape
+ * fails the check instead of passing it with nothing compared.
+ */
+function publishReport(output, entry) {
+  const key = `${entry.name}@${entry.version}`;
+  const report =
+    output !== null && typeof output === 'object' && Object.hasOwn(output, entry.name)
+      ? output[entry.name]
+      : undefined;
+  if (report === null || typeof report !== 'object' || report.id !== key) {
+    return undefined;
+  }
+  return report;
+}
+
 /** git's environment: everything but the first-publication token, which is npm's alone. */
 function gitEnvironment() {
   const env = { ...process.env };
@@ -263,11 +282,17 @@ async function main() {
           : 'trusted publishing';
 
         if (options.dryRun) {
-          const report = await npmPublish(tarball, entry, {
+          const output = await npmPublish(tarball, entry, {
             dryRun: true,
             firstPublication: false,
           });
-          if (report.integrity !== expected) {
+          const report = publishReport(output, entry);
+          if (report === undefined) {
+            problems.push(
+              `${key}: npm's publish report does not describe ${key}, so what it would ` +
+                `upload is unknown (top-level keys: ${JSON.stringify(Object.keys(output ?? {}))})`
+            );
+          } else if (report.integrity !== expected) {
             problems.push(
               `${key}: npm would upload ${report.integrity} (${report.entryCount} files), ` +
                 `not the packed tarball ${expected}`
