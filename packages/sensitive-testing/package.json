@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-testing",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Test secrets, leak assertions, matchers, and audit mocks for SensitiveString",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -56,7 +56,7 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.6.1"
+    "@platform-sec/sensitive-string-core": "^0.7.0"
   },
   "devDependencies": {
     "@platform-sec/sensitive-string-core": "workspace:*",

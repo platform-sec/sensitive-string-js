@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-datadog",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Datadog APM integration for SensitiveString - scrubs span tags through dd-trace plugin hooks and generates the header capture and query obfuscator configuration",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -37,8 +37,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.6.1",
-    "@platform-sec/sensitive-string-scrub": "^0.2.0",
+    "@platform-sec/sensitive-string-core": "^0.7.0",
+    "@platform-sec/sensitive-string-scrub": "^0.2.1",
     "dd-trace": "^6.0.0"
   },
   "devDependencies": {

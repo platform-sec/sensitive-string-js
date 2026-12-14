@@ -1,5 +1,145 @@
 # @platform-sec/sensitive-string-secrets
 
+## 0.3.0
+
+### Minor Changes
+
+- e534f2e: The secret sources read the provider response fields that choose or loosen what they return as
+  absent when only `Object.prototype` has them. These are fields that are legitimately missing at
+  times. Before, a merge of untrusted JSON that wrote `{"__proto__": {...}}` anywhere in the process
+  supplied the missing field for every response:
+
+  - an AWS secret stored as binary was returned as a polluted `SecretString`, wrapped as the
+    credential;
+  - an empty Kubernetes Secret gained a polluted `data` map;
+  - Vault, Infisical, GCP, OCI and Key Vault took a polluted value or secret map when the response
+    had none;
+  - a polluted `renewable` or `lease_duration` loosened a Vault lease, and a polluted
+    `nanos` or `seconds` moved a GCP deadline later.
+
+  `responseField(target, key)` is exported from sensitive-secrets for a custom source to read its
+  responses the same way. A field on a class prototype below `Object.prototype` still counts, so a
+  protobuf message or SDK model reads as before. An OCI response with no secret bundle, and a Vault
+  response whose `wrap_info` is `null`, now throw `SecretPayloadError` instead of a `TypeError`.
+
+- b8af583: **Breaking for code that passed a key nobody reads.** The packages that compile a classification
+  spec of their own now refuse a key they do not read, with a `TypeError` naming it, as core's wrap
+  does: an `EnvSpec` reads `fields`, `rules`, `fallback` and `label`; `defineSchema()`'s specification
+  reads `fields`, `rules` and `fallback` (`{ ..., strictWrites: true }` there was dropped, since the
+  option belongs to the second argument); a secret source's `get()` reads `klass`, `label` and `ttl`,
+  and `getJson()` and `getAll()` read `fields`, `rules`, `fallback`, `label` and `ttl`, refused
+  before the provider is asked; and SOPS `derive` reads `encryptedAs`, `rules` and `allowDemotion`,
+  refused when the source is built. `{ klass, options: { ttl } }` or `{ fallback, options: { ttl } }`
+  loaded or fetched with no lifetime and no error before. A rule carrying a key other than `pattern`
+  and `klass` is refused through core's compiler in each of them.
+
+### Patch Changes
+
+- 78d12cb: The integrations refuse a sensitive value that is not a `SensitiveString`, such as a value of a
+  class from `createSensitive()` or `bindSensitive()`, or one from another copy of the library,
+  instead of taking it for plain data. Before, such a value failed their `instanceof SensitiveString`
+  test and went on without an error: sensitive-data's parameter guard let it reach the driver,
+  which bound its redaction marker; a TypeORM column stored the marker; sensitive-http sent its
+  `klass` and `label` as a request body, or a custom marker as a header; sensitive-envalid left the
+  variable out of the child's environment; sensitive-prisma passed it on in the query arguments; and
+  the NestJS pipe walked into it as an object.
+  The value never left as plaintext. Drizzle, kdf, the decorators and `put()` already refused it,
+  under messages that named the wrong problem. Each now throws `NotSensitiveStringError`, or
+  `ForeignCopyError` for another copy's value. sensitive-data's `findUnsafeParameter` and
+  `redactParameters` and sensitive-env's `carriesRedactionMarker` treat any sensitive value as
+  they treat a `SensitiveString`, since they refuse or censor rather than reveal.
+
+  Core exports the check they use, `isSensitiveStringValue(value, operation)`, and
+  `NotSensitiveStringError`. Lite's `isSensitiveValue(value, operation)`, which answers for a value
+  of any class and refuses another copy's, is public and exported from both roots.
+
+- 6c7b52c: Each package's range on another package of this repository starts at that package's current
+  version. A package released after a core patch that added a name it imports therefore requires
+  that patch. Before, the range kept its old floor until a release fell outside it, so the package
+  could be installed beside a core that lacked the name.
+- ad4d8ce: The tarballs no longer carry declaration maps (`*.d.ts.map`). They pointed at `src/*.ts` files that
+  no tarball ships, so an editor following one found nothing.
+
+  Packages that still set `"module": "./dist/index.js"` no longer do. The build is CommonJS, and a
+  bundler that read the field as ESM got CommonJS. Core and zod dropped it earlier.
+
+  Each build now empties `dist` first, so a file from an older build (for example a test fixture
+  from before a tsconfig excluded `src/__tests__`) cannot be packed.
+
+- 98b9030: The secret sources read their options, references and classification specs through `ownOptions()`,
+  so an option the caller left out stays absent after a merge of untrusted JSON has written
+  `{"__proto__": {...}}` somewhere in the process. Before, the option was read from
+  `Object.prototype`:
+
+  - an inherited `endpoint` sent the source's token to another host (Doppler, Infisical, Vault);
+  - an inherited `binary` or `env.PATH` ran another program with `SOPS_AGE_KEY` set;
+  - an inherited `fallback`, `fields` or `rules` left a secret field plain;
+  - an inherited `allowRenewal`, `staleOnError` or `lifetime` kept a secret past its expiry;
+  - an inherited `version`, `namespace`, `project` or `vaultId` read a different secret.
+
+  `normalizeRef()` now returns a null-prototype object, so a custom provider that calls
+  `ref.hasOwnProperty()` on it should use `Object.hasOwn()`. An unknown Kubernetes secret type now
+  throws a `TypeError` naming the type.
+
+  Responses from a provider's SDK or API are still read as they arrive.
+
+- b036749: Two copies of secret material that outlived a load are gone, and the sweep sees where SDKs keep a
+  response.
+
+  - `decodeBase64` and `decodeBase64Map` validated the encoded secret with a regular expression, and a
+    successful match leaves its subject in V8's legacy statics: after a Kubernetes Secret load,
+    `RegExp.input` (also `RegExp.$_` and `RegExp.leftContext`) held the base64 of the last value
+    decoded, readable by any code in the process until the next successful match anywhere. The
+    validation is now a loop and accepts exactly what the pattern accepted.
+  - The cache kept every unwrapped leaf of a bulk load for its TTL, including the ones no call can
+    return. `materialize` leaves an array or a number unwrapped whatever its class, so
+    `{ "backup_codes": ["..."] }` read with `getAll(ref, { fallback: 'credential' })` stayed in the
+    cache as plaintext for a minute after a read that never handed it out. A cache entry now keeps an
+    unwrapped leaf only if it is a string or a field `getJson` declared, which is everything either
+    call returns.
+  - `assertNoCanaryInError`, and so `sweep`, now also walk an error's own properties, non-enumerable
+    and symbol-keyed ones included, through the new `errorPropertyText` in `/testing`. AWS, Azure,
+    `@kubernetes/client-node` and google-gax all keep a response body on an error where
+    `JSON.stringify` and the message do not reach.
+
+- 0e5ec4c: Each subpath's types resolve under TypeScript's node10 resolution, the default of a project that
+  sets only `"module": "commonjs"`, through a `typesVersions` map. Such a project could not import a
+  subpath's types before, and a consumer of vault lost the type it imports from `secrets/write`.
+- Updated dependencies [2e35f0f]
+- Updated dependencies [34b0231]
+- Updated dependencies [aa3af6d]
+- Updated dependencies [22de47f]
+- Updated dependencies [7772944]
+- Updated dependencies [0a9f2ae]
+- Updated dependencies [30a1109]
+- Updated dependencies [3220840]
+- Updated dependencies [9381298]
+- Updated dependencies [0e5ec4c]
+- Updated dependencies [0e5ec4c]
+- Updated dependencies [78d12cb]
+- Updated dependencies [b95727c]
+- Updated dependencies [134574e]
+- Updated dependencies [4413e53]
+- Updated dependencies [539f191]
+- Updated dependencies [1b38b64]
+- Updated dependencies [e63ff6e]
+- Updated dependencies [a491b5c]
+- Updated dependencies [5fb98f7]
+- Updated dependencies [5fb98f7]
+- Updated dependencies [5868297]
+- Updated dependencies [9377560]
+- Updated dependencies [ad4d8ce]
+- Updated dependencies [806b848]
+- Updated dependencies [431f3d6]
+- Updated dependencies [dd59297]
+- Updated dependencies [6be32d4]
+- Updated dependencies [d256bc6]
+- Updated dependencies [2ef7e92]
+- Updated dependencies [8082cf7]
+- Updated dependencies [c1cd07e]
+- Updated dependencies [4327c52]
+  - @platform-sec/sensitive-string-core@0.7.0
+
 ## 0.2.0
 
 ### Minor Changes
