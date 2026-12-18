@@ -162,9 +162,7 @@ describe("SensitiveString's options", () => {
       for (const options of [new Getter(), hidden, proxied]) {
         const Cls = make();
 
-        expect(() => new Cls(CANARY, 'sensitive', 'o', options as unknown as ClassOptions)).toThrow(
-          /'maxReveals'/
-        );
+        expect(() => new Cls(CANARY, 'sensitive', 'o', options)).toThrow(/'maxReveals'/);
       }
     });
 

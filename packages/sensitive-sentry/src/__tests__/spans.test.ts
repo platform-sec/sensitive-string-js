@@ -238,7 +238,7 @@ describe('span streaming', () => {
     };
 
     expect(hook?._streamed).toBe(true);
-    expect(Object.keys(hook as object)).not.toContain('_streamed');
+    expect(Object.keys(hook)).not.toContain('_streamed');
   });
 
   it('carries a caller"s marker through', () => {

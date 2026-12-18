@@ -41,12 +41,12 @@
     "@sentry/node": "^10.0.0"
   },
   "devDependencies": {
-    "@opentelemetry/core": "^2.12.0",
+    "@opentelemetry/core": "^2.12.2",
     "@platform-sec/sensitive-string-core": "workspace:*",
     "@platform-sec/sensitive-string-scrub": "workspace:*",
     "@platform-sec/sensitive-string-testing": "workspace:*",
-    "@sentry/node": "^10.78.0",
-    "@types/node": "^22.20.5",
+    "@sentry/node": "^10.78.2",
+    "@types/node": "^22.20.8",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   }

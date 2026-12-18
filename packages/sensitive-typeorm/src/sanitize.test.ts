@@ -41,7 +41,7 @@ describe('sanitizeQueryFailedError', () => {
     const safe = sanitizeQueryFailedError(raw);
 
     expect(inspect(safe)).not.toContain(CANARY);
-    expect(JSON.stringify(safe, Object.getOwnPropertyNames(safe as object))).not.toContain(CANARY);
+    expect(JSON.stringify(safe, Object.getOwnPropertyNames(safe))).not.toContain(CANARY);
     expect((safe as { stack?: string }).stack ?? '').not.toContain(CANARY);
     expect(safe).toBeInstanceOf(QueryFailedError);
     expect(safe).toBeInstanceOf(Error);

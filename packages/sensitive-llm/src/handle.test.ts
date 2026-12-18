@@ -142,9 +142,9 @@ describe('entityHandle', () => {
       const audited: string[] = [];
 
       withRevealContext({ name: 'r', auditReveal: (v) => audited.push(v.klass) }, () => {
-        expect(() =>
-          entityHandle(new SensitiveString(CANARY, 'sensitive'), options as never)
-        ).toThrow(RangeError);
+        expect(() => entityHandle(new SensitiveString(CANARY, 'sensitive'), options)).toThrow(
+          RangeError
+        );
       });
 
       expect(audited).toEqual([]);
