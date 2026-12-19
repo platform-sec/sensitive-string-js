@@ -1,9 +1,8 @@
+import type { SensitiveString, SensitivityClass } from '@platform-sec/sensitive-string-core';
 import type {
   ClassificationRule,
   FieldClass,
-  SensitiveString,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
 
 /**
  * How one variable is classified, and where the classification comes from.

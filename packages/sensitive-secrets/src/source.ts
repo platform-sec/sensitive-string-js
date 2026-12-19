@@ -1,9 +1,9 @@
 import { SensitiveString, ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
+import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
 
 import { allSpec, jsonSpec } from './classify.js';
 import { SecretCache, cacheKey, refPrefix } from './cache.js';

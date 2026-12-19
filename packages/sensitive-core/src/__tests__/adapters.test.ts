@@ -12,12 +12,8 @@ import { Writable } from 'node:stream';
 import { serialize } from 'bson';
 import winston from 'winston';
 import { describe, expect, it } from 'vitest';
-import {
-  SensitiveBsonError,
-  sensitiveFormat,
-  SensitiveString,
-  type SensitivityClass,
-} from '../index.js';
+import { SensitiveBsonError, SensitiveString, type SensitivityClass } from '../index.js';
+import { sensitiveFormat } from '../entry/winston.js';
 import { createSensitive } from '@platform-sec/sensitive-string-lite';
 import { Sensitive } from '../../../sensitive-lite/src/sensitive-string.js';
 

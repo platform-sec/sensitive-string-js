@@ -1,10 +1,6 @@
-import {
-  containsRedactionMarker,
-  SensitiveString,
-  redactCopy,
-  sensitiveClassesIn,
-  type SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, type SensitivityClass } from '@platform-sec/sensitive-string-core';
+import { redactCopy, sensitiveClassesIn } from '@platform-sec/sensitive-string-core/redact';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 
 import { denied, isUrlPosition, scrubUrl } from './deny.js';
 import type { PayloadKind, ResolvedScrubPolicy, ScrubReport } from './types.js';

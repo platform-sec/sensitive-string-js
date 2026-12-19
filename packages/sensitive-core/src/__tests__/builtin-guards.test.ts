@@ -21,8 +21,6 @@ import {
   EnvironmentRestrictedError,
   setEnvironmentInfo,
   UnserializableRestrictionError,
-  UnshareableConstraintError,
-  toWorkerPayload,
   UnknownWireFieldError,
   GuardRefusal,
   SensitiveString,
@@ -38,6 +36,7 @@ import {
   type SensitivityPolicy,
   type RevealContext,
 } from '../index.js';
+import { UnshareableConstraintError, toWorkerPayload } from '../entry/worker.js';
 import {
   renewGuard,
   createSensitive,

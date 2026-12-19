@@ -1,9 +1,10 @@
-import { compileClassification, ownOptions } from '@platform-sec/sensitive-string-core';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+import { compileClassification } from '@platform-sec/sensitive-string-core/classification';
 import type {
   ClassificationSpec,
   CompiledClassification,
   FieldClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
 
 import type { GetAllOptions, GetJsonOptions, FieldMap } from './types.js';
 

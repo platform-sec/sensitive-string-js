@@ -15,14 +15,10 @@
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  SensitiveString,
-  checkClassifiedFieldsWrapped,
-  sensitiveTemplate,
-  withRevealContext,
-  wrapSensitiveByClassification,
-  type ClassificationSpec,
-} from '../index.js';
+import { SensitiveString, withRevealContext } from '../index.js';
+import { type ClassificationSpec } from '../entry/classification.js';
+import { sensitiveTemplate } from '../entry/template.js';
+import { checkClassifiedFieldsWrapped, wrapSensitiveByClassification } from '../entry/wrap.js';
 import { Revocations } from '@platform-sec/sensitive-string-lite/revocation';
 import {
   MAX_CLASSIFIED_DEPTH,

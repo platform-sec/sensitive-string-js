@@ -2,11 +2,10 @@ import { inspect } from 'node:util';
 
 import {
   SensitiveString,
-  containsSensitive,
-  safeStringify,
   withRevealContext,
   type AuditContext,
 } from '@platform-sec/sensitive-string-core';
+import { containsSensitive, safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { sensitiveExtension } from '../extension.js';

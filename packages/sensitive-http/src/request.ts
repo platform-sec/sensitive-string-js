@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 
-import { ownOptions, redactCopy } from '@platform-sec/sensitive-string-core';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+import { redactCopy } from '@platform-sec/sensitive-string-core/redact';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 import { isAuthHeader, isStrippedAcrossOrigins } from './auth.js';

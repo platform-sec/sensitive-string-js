@@ -5,7 +5,7 @@ import {
   type ExecutionContext,
   type NestInterceptor,
 } from '@nestjs/common';
-import { redactCopy } from '@platform-sec/sensitive-string-core';
+import { redactCopy } from '@platform-sec/sensitive-string-core/redact';
 import { map, type Observable } from 'rxjs';
 
 /**

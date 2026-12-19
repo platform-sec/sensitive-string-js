@@ -1,8 +1,5 @@
-import {
-  SensitiveString,
-  containsRedactionMarker,
-  ownOptions,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import { TypeOrmMarkerReadError } from './errors.js';
 import type { HydrateRawOptions } from './types.js';

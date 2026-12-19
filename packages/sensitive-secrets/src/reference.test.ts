@@ -1,18 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   SensitiveString,
-  containsSensitive,
   getCurrentRevealContext,
-  isSensitiveValueReference,
-  redactInStructure,
-  safeStringify,
   withAuditedReveals,
 } from '@platform-sec/sensitive-string-core';
-import type {
-  RevealContext,
-  SensitiveValueReference,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+import {
+  containsSensitive,
+  redactInStructure,
+  safeStringify,
+} from '@platform-sec/sensitive-string-core/redact';
+import { isSensitiveValueReference } from '@platform-sec/sensitive-string-core/reference';
+import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
+import type { SensitiveValueReference } from '@platform-sec/sensitive-string-core/reference';
 
 import { ReferenceRefusedError } from './errors.js';
 import { createReferenceResolver, fieldReference, toReference } from './reference.js';

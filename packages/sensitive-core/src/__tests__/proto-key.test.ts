@@ -13,14 +13,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import {
-  SensitiveString,
-  redactCopy,
-  redactInStructure,
-  safeStringify,
-  unwrapSensitiveByPath,
-  wrapSensitiveByPath,
-} from '../index.js';
+import { SensitiveString } from '../index.js';
+import { redactCopy, redactInStructure, safeStringify } from '../entry/redact.js';
+import { unwrapSensitiveByPath, wrapSensitiveByPath } from '../entry/wrap.js';
 
 const CANARY = 'PROTO_KEY_CANARY_7b3e1d';
 

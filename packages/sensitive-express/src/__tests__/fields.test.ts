@@ -1,4 +1,4 @@
-import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 import { describe, expect, it } from 'vitest';
 import { compileNameFields, compilePathFields } from '../fields.js';
 import { sensitiveBody } from '../body.js';

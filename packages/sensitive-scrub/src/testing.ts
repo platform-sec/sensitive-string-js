@@ -69,9 +69,13 @@ export function findCoreImports(dir: string): CoreImport[] {
   return found;
 }
 
-/** A named import from core, in either the value or the type position. */
+/**
+ * A named import from core's root or one of its subpaths, in either the value
+ * or the type position. A subpath counts: `safeLog` and the walks moved off the
+ * root, and an import the pattern did not see would pass the invariant unread.
+ */
 const CORE_IMPORT =
-  /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'@platform-sec\/sensitive-string-core'/g;
+  /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?'/g;
 
 function sourceFiles(dir: string, prefix = ''): string[] {
   const files: string[] = [];

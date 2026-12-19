@@ -12,20 +12,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ClearedSensitiveValueError,
   clearAllSensitiveValues,
-  containsSensitive,
-  deterministicRedaction,
   getMemoryHygiene,
   registerPolicy,
+  SensitiveString,
+  setMemoryHygiene,
+  withRevealContext,
+} from '../index.js';
+import { deterministicRedaction } from '../entry/deterministic.js';
+import {
+  containsSensitive,
   redactCopy,
   redactInStructure,
   safeLog,
   safeStringify,
-  SensitiveString,
   sensitiveClassesIn,
-  setMemoryHygiene,
-  st,
-  withRevealContext,
-} from '../index.js';
+} from '../entry/redact.js';
+import { st } from '../entry/template.js';
 import type { RevealDetails, SensitivityClass } from '../index.js';
 import { resetMemoryHygiene, resetPolicies } from '../testing.js';
 

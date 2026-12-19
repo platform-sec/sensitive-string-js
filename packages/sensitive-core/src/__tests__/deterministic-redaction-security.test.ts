@@ -17,17 +17,9 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { inspect } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  createDeterministicRedactor,
-  deterministicRedaction,
-  getPolicy,
-  MIN_DERIVED_TOKEN_LENGTH,
-  redactCopy,
-  redactInStructure,
-  registerPolicy,
-  safeStringify,
-  SensitiveString,
-} from '../index.js';
+import { getPolicy, MIN_DERIVED_TOKEN_LENGTH, registerPolicy, SensitiveString } from '../index.js';
+import { createDeterministicRedactor, deterministicRedaction } from '../entry/deterministic.js';
+import { redactCopy, redactInStructure, safeStringify } from '../entry/redact.js';
 import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';

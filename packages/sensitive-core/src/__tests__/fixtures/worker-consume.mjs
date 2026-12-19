@@ -21,11 +21,10 @@ import { inspect } from 'node:util';
 import { parentPort, workerData } from 'node:worker_threads';
 import {
   SensitiveString,
-  fromWorkerPayload,
   getCurrentRevealContext,
   getRegisteredClasses,
-  withWorkerPayload,
 } from '@platform-sec/sensitive-string-core';
+import { fromWorkerPayload, withWorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 const data = workerData?.data ?? {};
 

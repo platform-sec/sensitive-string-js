@@ -1,9 +1,6 @@
 import * as Sentry from '@sentry/node';
-import {
-  SensitiveString,
-  redactCopy,
-  redactInStructure,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { redactCopy, redactInStructure } from '@platform-sec/sensitive-string-core/redact';
 import { createCanary, expectNoCanary } from '@platform-sec/sensitive-string-scrub/testing';
 import { describe, expect, it } from 'vitest';
 

@@ -27,12 +27,12 @@
 
 import { guardDecode, parsePayload } from '@platform-sec/sensitive-string-secrets';
 import type { ResolvedSecretRef } from '@platform-sec/sensitive-string-secrets';
-import {
-  compileClassification,
-  ownOptions,
-  refuseUnreadKeys,
-} from '@platform-sec/sensitive-string-core';
-import type { ClassificationSpec, FieldClass } from '@platform-sec/sensitive-string-core';
+import { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
+import { compileClassification } from '@platform-sec/sensitive-string-core/classification';
+import type {
+  ClassificationSpec,
+  FieldClass,
+} from '@platform-sec/sensitive-string-core/classification';
 
 /** The marker SOPS leaves in place of an encrypted scalar. */
 export const ENC_MARKER = /^ENC\[[A-Za-z0-9_]+,/;

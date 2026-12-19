@@ -65,7 +65,7 @@ scrubber and stops reading their prompts. See [What this does not do](#what-this
 ## Quick start
 
 ```ts
-import { st } from '@platform-sec/sensitive-string-core';
+import { st } from '@platform-sec/sensitive-string-core/template';
 import { createPromptScrubber, sendToExternal } from '@platform-sec/sensitive-string-llm';
 
 // Once, at setup. The factory resolves the policy and the content paths.

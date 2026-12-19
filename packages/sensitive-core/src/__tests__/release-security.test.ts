@@ -15,11 +15,11 @@ import {
   getPolicy,
   registerPolicy,
   SensitiveString,
-  st,
-  toWorkerPayload,
   UnreleasedSensitiveValueError,
   withRevealContext,
 } from '../index.js';
+import { st } from '../entry/template.js';
+import { toWorkerPayload } from '../entry/worker.js';
 import type { RevealContext } from '../index.js';
 import { resetPolicies } from '../testing.js';
 

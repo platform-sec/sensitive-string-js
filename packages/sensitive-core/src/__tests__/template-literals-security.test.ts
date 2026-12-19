@@ -1,7 +1,8 @@
 import * as util from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerPolicy, SensitiveString, sensitiveTemplate, st } from '../index.js';
+import { registerPolicy, SensitiveString } from '../index.js';
+import { sensitiveTemplate, st } from '../entry/template.js';
 import type { ISensitiveString, RevealContext } from '../index.js';
 import { resetPolicies } from '../testing.js';
 

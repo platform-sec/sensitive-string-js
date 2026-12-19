@@ -24,9 +24,8 @@ import {
   UnknownWireFieldError,
   UnserializableGuardError,
   refuseUnreadKeys,
-  wrapSensitiveByPath,
-  type SensitiveFieldConfig,
 } from '../index.js';
+import { wrapSensitiveByPath, type SensitiveFieldConfig } from '../entry/wrap.js';
 import {
   bindSensitive,
   createSensitive,

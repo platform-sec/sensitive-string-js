@@ -1,11 +1,11 @@
 import {
-  containsRedactionMarker,
   createChildContext,
   getPolicy,
   ownOptions,
   SensitiveString,
   type SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 
 import type { SendToExternalOptions } from './types.js';
 

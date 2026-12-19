@@ -1,14 +1,11 @@
-import {
-  compileClassification,
-  ownOptions,
-  refuseUnreadKeys,
-} from '@platform-sec/sensitive-string-core';
+import { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
+import { compileClassification } from '@platform-sec/sensitive-string-core/classification';
 import type {
   ClassificationRule,
   ClassificationSpec,
   CompiledClassification,
   FieldClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
 
 import type { EnvSpec } from './types.js';
 

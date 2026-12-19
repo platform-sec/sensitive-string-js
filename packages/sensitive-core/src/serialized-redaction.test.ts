@@ -1,18 +1,17 @@
 import { Writable } from 'node:stream';
 import winston from 'winston';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SensitiveString, registerPolicy } from './index.js';
 import {
-  SensitiveString,
   containsSensitive,
   createSensitiveSerializer,
   redactCopy,
   redactInStructure,
-  registerPolicy,
   safeLog,
   safeStringify,
   sensitiveClassesIn,
-  sensitiveFormat,
-} from './index.js';
+} from './entry/redact.js';
+import { sensitiveFormat } from './entry/winston.js';
 import { carriesSerializedMarker } from '../../sensitive-lite/src/serialized.js';
 import { resetPolicies } from './testing.js';
 

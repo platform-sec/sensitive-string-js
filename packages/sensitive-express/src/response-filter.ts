@@ -1,4 +1,4 @@
-import { redactCopy } from '@platform-sec/sensitive-string-core';
+import { redactCopy } from '@platform-sec/sensitive-string-core/redact';
 import type { RequestHandler, Response } from 'express';
 
 /** Marks a response whose `json` and `jsonp` this package already replaced. */

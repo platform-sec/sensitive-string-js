@@ -22,14 +22,13 @@ import {
   SensitiveString,
   UnreleasedSensitiveValueError,
   UnserializableGuardError,
-  UnshareableConstraintError,
   getPolicy,
   pruneRevocations,
   registerPolicy,
   revokeByLabel,
   setEnvironmentInfo,
-  toWorkerPayload,
 } from '../index.js';
+import { UnshareableConstraintError, toWorkerPayload } from '../entry/worker.js';
 import {
   GUARD_SLOTS,
   defineGuard,

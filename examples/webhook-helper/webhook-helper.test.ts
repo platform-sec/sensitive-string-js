@@ -15,13 +15,12 @@ import {
   parsePspWebhookPayload,
 } from './webhook-helper';
 import type { PspWebhookPayload } from './webhook-helper';
+import { SensitiveString, withRevealContext } from '@platform-sec/sensitive-string-core';
+import { safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import {
-  SensitiveString,
   validateSensitiveFieldConfig,
   checkSensitiveFieldsWrapped,
-  safeStringify,
-  withRevealContext,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/wrap';
 
 /**
  * Sample webhook payload matching the PSP_SENSITIVE_FIELDS structure.

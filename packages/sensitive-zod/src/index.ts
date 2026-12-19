@@ -111,9 +111,5 @@ export type {
   SerializedSensitiveString,
   RevealContext,
 } from '@platform-sec/sensitive-string-core';
-export {
-  withRevealContext,
-  getCurrentRevealContext,
-  safeLog,
-  redactInStructure,
-} from '@platform-sec/sensitive-string-core';
+export { withRevealContext, getCurrentRevealContext } from '@platform-sec/sensitive-string-core';
+export { safeLog, redactInStructure } from '@platform-sec/sensitive-string-core/redact';

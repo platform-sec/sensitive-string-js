@@ -1,9 +1,8 @@
+import { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
 import {
   checkSensitiveFieldsWrapped,
-  ownOptions,
-  refuseUnreadKeys,
   wrapSensitiveByPath,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/wrap';
 import type { FastifyContextConfig, FastifyInstance, FastifyRequest } from 'fastify';
 import { compilePathFields, mergeFields, type CompiledFields } from './fields.js';
 

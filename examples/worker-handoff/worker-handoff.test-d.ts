@@ -1,15 +1,12 @@
 import { expectTypeOf } from 'vitest';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import {
-  SensitiveString,
   fromWorkerPayload,
   toWorkerPayload,
   withWorkerPayload,
-} from '@platform-sec/sensitive-string-core';
-import type {
-  RevealDetails,
-  WorkerHandoffAuditDetails,
-  WorkerPayload,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/worker';
+import type { RevealDetails, WorkerHandoffAuditDetails } from '@platform-sec/sensitive-string-core';
+import type { WorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 /**
  * The type claims the handoff makes, checked by `pnpm typecheck` and collected

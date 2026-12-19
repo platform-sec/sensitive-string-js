@@ -8,9 +8,9 @@ import {
   RevocationList,
   RevokedSensitiveValueError,
   SensitiveString,
-  st,
   withRevealContext,
 } from '../index.js';
+import { st } from '../entry/template.js';
 import type {
   RevealContext,
   RevealDetails,

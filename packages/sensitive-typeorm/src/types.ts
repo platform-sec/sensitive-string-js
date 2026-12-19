@@ -1,8 +1,8 @@
+import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import type {
   ClassificationSpec,
   FieldClass,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
 
 /**
  * TypeORM's `ValueTransformer`, restated structurally.

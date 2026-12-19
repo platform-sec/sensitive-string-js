@@ -1,4 +1,5 @@
-import { SensitiveString, type SensitiveFieldConfig } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { type SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 import http from 'node:http';
 import { describe, expect, test } from 'vitest';
 import { sensitivePlugin } from '../plugin.js';

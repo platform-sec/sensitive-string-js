@@ -5,9 +5,9 @@ import {
   registerPolicy,
   RenewalNotAllowedError,
   SensitiveString,
-  st,
   withRevealContext,
 } from './index.js';
+import { st } from './entry/template.js';
 import type { RevealDetails } from './index.js';
 import { resetPolicies } from './testing.js';
 

@@ -1,4 +1,4 @@
-import { redactCopy } from '@platform-sec/sensitive-string-core';
+import { redactCopy } from '@platform-sec/sensitive-string-core/redact';
 import type { FastifyInstance } from 'fastify';
 
 /**

@@ -2,9 +2,9 @@ import {
   registerPolicy,
   getPolicy,
   SensitiveString,
-  st,
   type SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
+import { st } from '@platform-sec/sensitive-string-core/template';
 import {
   createCanary,
   expectCanaryPresent,

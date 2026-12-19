@@ -1,5 +1,5 @@
 import { probeKeys, probeProperty } from './probe.js';
-import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 
 /**
  * The convict read-side recipe's one piece of code.

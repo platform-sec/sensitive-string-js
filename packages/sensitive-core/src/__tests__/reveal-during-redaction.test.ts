@@ -15,13 +15,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   RevealDuringRedactionError,
   SensitiveString,
-  createSensitiveSerializer,
-  redactInStructure,
   registerPolicy,
-  safeLog,
-  safeStringify,
   withRevealContext,
 } from '../index.js';
+import {
+  createSensitiveSerializer,
+  redactInStructure,
+  safeLog,
+  safeStringify,
+} from '../entry/redact.js';
 import { resetPolicies } from '../testing.js';
 
 const CANARY = 'REVEAL_IN_TOJSON_CANARY_3d7f';

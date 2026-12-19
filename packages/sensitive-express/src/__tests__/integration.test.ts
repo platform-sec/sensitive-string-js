@@ -1,9 +1,9 @@
 import {
   SensitiveString,
   getCurrentRevealContext,
-  safeStringify,
   type RevealContext,
 } from '@platform-sec/sensitive-string-core';
+import { safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';

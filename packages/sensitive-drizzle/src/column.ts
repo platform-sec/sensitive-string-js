@@ -1,12 +1,12 @@
 import {
   SensitiveString,
-  containsRedactionMarker,
   isSensitiveStringValue,
   getCurrentRevealContext,
   getDevModeConfig,
   hasPolicy,
   ownOptions,
 } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 import { buildWriteContext } from '@platform-sec/sensitive-string-data';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 import {

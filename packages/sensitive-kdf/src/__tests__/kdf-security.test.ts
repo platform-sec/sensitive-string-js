@@ -9,12 +9,8 @@
 
 import { describe, expect, it } from 'vitest';
 import * as util from 'node:util';
-import {
-  SensitiveString,
-  containsSensitive,
-  safeStringify,
-  withRevealContext,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, withRevealContext } from '@platform-sec/sensitive-string-core';
+import { containsSensitive, safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import { createTestSecret, expectNotLeaked } from '@platform-sec/sensitive-string-testing';
 
 import { hashForStorage, verifyHash } from '../index.js';

@@ -26,11 +26,10 @@ import {
   SensitiveString,
   SensitiveStringError,
   UnknownWireFieldError,
-  fromWorkerPayload,
   setEnvironmentInfo,
-  toWorkerPayload,
   type RevealContext,
 } from '../index.js';
+import { fromWorkerPayload, toWorkerPayload } from '../entry/worker.js';
 import {
   createSensitive,
   defineGuard,

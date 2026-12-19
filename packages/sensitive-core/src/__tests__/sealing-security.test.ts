@@ -62,15 +62,13 @@ vi.mock('node:crypto', async (importOriginal) => {
 import { randomBytes } from 'node:crypto';
 import {
   destroySealingKey,
-  redactCopy,
-  redactInStructure,
-  safeStringify,
   SealedValueIntegrityError,
   SealingKeyDestroyedError,
   SensitiveString,
   setEnvironmentInfo,
-  st,
 } from '../index.js';
+import { redactCopy, redactInStructure, safeStringify } from '../entry/redact.js';
+import { st } from '../entry/template.js';
 import { isSealed } from '../../../sensitive-lite/src/sealed-storage.js';
 import { additionalData, openBox, sealBytes } from '../../../sensitive-lite/src/sealing.js';
 import type { SensitivityClass } from '../../../sensitive-lite/src/types.js';

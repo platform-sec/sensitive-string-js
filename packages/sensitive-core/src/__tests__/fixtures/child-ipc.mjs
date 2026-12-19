@@ -9,7 +9,7 @@
  *
  * See `worker-consume.mjs` for why this imports the package by name.
  */
-import { withWorkerPayload } from '@platform-sec/sensitive-string-core';
+import { withWorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 process.on('message', (message) => {
   try {

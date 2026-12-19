@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  SensitiveString,
-  deterministicRedaction,
-  registerPolicy,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, registerPolicy } from '@platform-sec/sensitive-string-core';
+import { deterministicRedaction } from '@platform-sec/sensitive-string-core/deterministic';
 import { LeakageDetectedError, expectNotLeaked, expectRedacted } from './assertions.js';
 import { UnreadableSecretError } from './canary.js';
 import { createExpiredSecret, createTestSecret } from './create-test-secret.js';

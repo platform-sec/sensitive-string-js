@@ -3,12 +3,11 @@ import {
   isSensitiveStringValue,
   ownOptions,
 } from '@platform-sec/sensitive-string-core';
+import type { SensitiveStringOptions, SensitivityClass } from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
-  SensitiveStringOptions,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
 
 import { SecretPayloadError } from './errors.js';
 import { fieldLabel } from './label.js';

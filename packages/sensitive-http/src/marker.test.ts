@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  SensitiveString,
-  deterministicRedaction,
-  registerPolicy,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, registerPolicy } from '@platform-sec/sensitive-string-core';
+import { deterministicRedaction } from '@platform-sec/sensitive-string-core/deterministic';
 
 import { MarkerLeakError } from './errors.js';
 import { BASE64_NEEDLES, assertNoMarker, containsMarker, markerMatchers } from './marker.js';

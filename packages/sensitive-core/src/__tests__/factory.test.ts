@@ -13,11 +13,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   registerPolicy,
   SensitiveString,
-  toWorkerPayload,
-  st,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import { st } from '../entry/template.js';
+import { toWorkerPayload } from '../entry/worker.js';
 import {
   createSensitive,
   type Sensitive as SensitiveType,

@@ -848,13 +848,13 @@ function unshareableConstraints(
 
 /**
  * `toWorkerPayload()` with the context required and never read from the
- * ambient store: pass `undefined` to state that there is none. The root's
- * `toWorkerPayload` is this with a missing context filled from the ambient
- * one, and documents what both do. Values of any class are accepted, since
- * sending builds nothing.
+ * ambient store: pass `undefined` to state that there is none. Core's
+ * `toWorkerPayload`, from its `/worker` subpath, is this with a missing context
+ * filled from the ambient one, and documents what both do. Values of any class
+ * are accepted, since sending builds nothing.
  *
- * Not exported from the package root, which has the facade's function under
- * this name; lite's own entry point will export it.
+ * Lite's `/worker` entry point exports it; core's `/worker` has the facade's
+ * function under this name.
  */
 export function toWorkerPayload<T extends SensitiveValues<T>>(
   values: T,
@@ -1146,8 +1146,8 @@ function receive<T extends SensitiveValues<T>>(
     requireWireObject(values[key], key, bound.binding),
   ]);
 
-  // The hook given and no other. `fromWorkerPayload` at the package root fills
-  // it from the ambient context's before calling here; one made by
+  // The hook given and no other. Core's `fromWorkerPayload` (its `/worker`
+  // subpath) fills it from the ambient context's before calling here; one made by
   // `workerFor()` reads no ambient context, so its caller passes the hook.
   const hook = options.auditReveal;
 

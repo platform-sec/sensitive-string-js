@@ -13,12 +13,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   getPolicy,
   SensitiveString,
-  toWorkerPayload,
   UnknownWireFieldError,
   UnserializableGuardError,
-  UnshareableConstraintError,
   type RevealContext,
 } from '../index.js';
+import { toWorkerPayload, UnshareableConstraintError } from '../entry/worker.js';
 import { budgetGuardKind, budgetGuard } from '@platform-sec/sensitive-string-lite/budget';
 import {
   createSensitive,

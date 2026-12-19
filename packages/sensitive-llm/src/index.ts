@@ -37,7 +37,7 @@
  *
  * @example
  * ```ts
- * import { st } from '@platform-sec/sensitive-string-core';
+ * import { st } from '@platform-sec/sensitive-string-core/template';
  * import { createPromptScrubber, sendToExternal } from '@platform-sec/sensitive-string-llm';
  *
  * const scrub = createPromptScrubber();

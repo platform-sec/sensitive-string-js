@@ -1,7 +1,8 @@
 import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import safeRegex from 'safe-regex2';
-import { patterns, SensitiveString } from './index.js';
+import { SensitiveString } from './index.js';
+import { patterns } from './entry/patterns.js';
 import { resetPolicies } from './testing.js';
 
 const CANARY = 'REGEX_CANARY_user@example.test';

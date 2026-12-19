@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  DestinationRestrictedError,
-  SensitiveString,
-  withRevealContext,
-  wrapSensitiveByPath,
-  unwrapSensitiveByPath,
-} from './index.js';
+import { DestinationRestrictedError, SensitiveString, withRevealContext } from './index.js';
+import { wrapSensitiveByPath, unwrapSensitiveByPath } from './entry/wrap.js';
 import type { DestinationBinding, RevealContext } from './index.js';
 
 const VALUE = 'DESTINATION_CANARY_9b2f';

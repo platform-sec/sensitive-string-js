@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Core's root loads only what `SensitiveString` itself loads, 63 modules where it loaded 86. The
+  structure walks (`safeLog`, `safeStringify` and the rest), the bulk wrapping, the template tags,
+  the worker handoff, classification, the redaction-marker checks, the reference format,
+  deterministic redaction, the winston format and `patterns` moved to subpaths of core named as
+  lite's are (`/redact`, `/wrap`, `/template`, `/worker`, `/classification`, `/redaction-marker`,
+  `/reference`, `/deterministic`, `/winston`, `/patterns`), each loaded only when imported. Every
+  name behaves as before; only its import path changed.
 - `zSensitiveDeserialize()` passes every key of a payload through to `deserialize()` instead of
   stripping the ones it does not list, so a field no guard kind owns is reported as an issue rather
   than dropped before core could refuse it. A payload carrying a constraint the receiving side does

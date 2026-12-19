@@ -20,10 +20,10 @@ import {
   RevealLimitExceededError,
   RevokedSensitiveValueError,
   SensitiveString,
-  deterministicRedaction,
   observeRedactions,
   registerPolicy,
 } from '@platform-sec/sensitive-string-core';
+import { deterministicRedaction } from '@platform-sec/sensitive-string-core/deterministic';
 import type { RedactionEvent } from '@platform-sec/sensitive-string-core';
 import { createMetricsCollector } from '../collector.js';
 import type { MetricsCollector } from '../collector.js';
@@ -547,7 +547,7 @@ function coreImports(dir: string): string[] {
 
     const source = readFileSync(path, 'utf8');
     const pattern =
-      /import(?:\s+type)?\s*\{([^}]*)\}\s*from\s*'@platform-sec\/sensitive-string-core'/g;
+      /import(?:\s+type)?\s*\{([^}]*)\}\s*from\s*'@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?'/g;
 
     for (const match of source.matchAll(pattern)) {
       for (const name of (match[1] ?? '').split(',')) {

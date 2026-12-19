@@ -1,20 +1,22 @@
 import {
-  REFERENCE_VERSION,
   SENSITIVITY_PRECEDENCE,
-  carriesReferenceMarker,
   createChildContext,
   hasPolicy,
-  isSensitiveValueReference,
   ownOptions,
-  referenceFormatVersion,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
+import {
+  REFERENCE_VERSION,
+  carriesReferenceMarker,
+  isSensitiveValueReference,
+  referenceFormatVersion,
+} from '@platform-sec/sensitive-string-core/reference';
 import type {
   RevealContext,
   SensitiveString,
-  SensitiveValueReference,
   SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
+import type { SensitiveValueReference } from '@platform-sec/sensitive-string-core/reference';
 
 import { ReferenceRefusedError, SecretPayloadError } from './errors.js';
 import type { ReferenceRefusal } from './errors.js';

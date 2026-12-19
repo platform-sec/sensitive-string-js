@@ -1,9 +1,9 @@
 import type {
   RevealContext,
-  SensitiveFieldConfig,
   SensitiveString,
   SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 import type { Request } from 'express';
 
 /**

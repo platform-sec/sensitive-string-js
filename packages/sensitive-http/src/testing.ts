@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
 
-import { redactionMatchers } from '@platform-sec/sensitive-string-core';
+import { redactionMatchers } from '@platform-sec/sensitive-string-core/redaction-marker';
 
 /**
  * The recording server the client suites assert against.
