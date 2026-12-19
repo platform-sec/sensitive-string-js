@@ -47,13 +47,17 @@ export function findCoreImports(dir: string): CoreImport[] {
     const text = readFileSync(join(dir, file), 'utf8');
 
     for (const match of text.matchAll(CORE_IMPORT)) {
-      const clause = match[1];
+      const [, defaultBinding, clause] = match;
 
-      // A namespace import or an `export *` brings in every name, so it is
-      // reported as `*`, which no allowlist holds: it needs a decision of its
-      // own rather than passing for having no named binding.
-      if (clause === undefined) {
+      // A default binding, a namespace import, an `export *`, a side-effect
+      // import, a `require()` and an `import()` each reach the whole module, so
+      // each is reported as `*`, which no allowlist holds: it needs a decision
+      // of its own rather than passing for having no named binding.
+      if (defaultBinding !== undefined || clause === undefined) {
         found.push({ file, name: '*' });
+      }
+
+      if (clause === undefined) {
         continue;
       }
 
@@ -74,14 +78,17 @@ export function findCoreImports(dir: string): CoreImport[] {
 }
 
 /**
- * An import or re-export from core's root or one of its subpaths, in either
- * the value or the type position: a named clause (group 1), a namespace import,
- * an `export *`, or a dynamic `import()`, with either quote. A subpath counts:
- * `safeLog` and the walks moved off the root, and an import the pattern did not
- * see would pass the invariant unread.
+ * An import, re-export or `require()` of core's root or one of its subpaths,
+ * in either the value or the type position, with either quote: a default
+ * binding (group 1), a named clause (group 2), a namespace import, an
+ * `export *`, a side-effect import, `import x = require()`, `require()` or
+ * `import()`. A subpath counts: `safeLog` and the walks moved off the root, and
+ * an import the pattern did not see would pass the invariant unread. A comment
+ * between `import(` and the specifier, or a template literal there, is not
+ * seen.
  */
 const CORE_IMPORT =
-  /(?:(?:import|export)\s+(?:type\s+)?(?:\{([^}]*)\}|\*(?:\s+as\s+\w+)?)\s+from\s+|\bimport\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\2/g;
+  /(?:(?:import|export)\s+(?:type\s+)?(?:([\w$]+)\s*(?:,\s*)?)?(?:\{([^}]*)\}|\*(?:\s+as\s+[\w$]+)?)?\s*from\s*|\bimport\s+(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|\b(?:import|require)\s*\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\3/g;
 
 function sourceFiles(dir: string, prefix = ''): string[] {
   const files: string[] = [];

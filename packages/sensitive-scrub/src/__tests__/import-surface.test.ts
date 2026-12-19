@@ -63,7 +63,7 @@ describe('core import surface', () => {
     expect(imports.map((entry) => entry.name)).toContain('SensitiveString');
   });
 
-  it('sees every form an import from core can take', () => {
+  it('sees named, default, namespace, side-effect, re-exported, required and dynamic imports', () => {
     const dir = mkdtempSync(join(tmpdir(), 'scrub-imports-'));
 
     try {
@@ -76,6 +76,10 @@ describe('core import surface', () => {
           "export { redactInStructure } from '@platform-sec/sensitive-string-core/redact';",
           "export * from '@platform-sec/sensitive-string-core/wrap';",
           "const later = import('@platform-sec/sensitive-string-core/worker');",
+          "import walks, { redactCopy } from '@platform-sec/sensitive-string-core/redact';",
+          "import '@platform-sec/sensitive-string-core/redact';",
+          "const required = require('@platform-sec/sensitive-string-core/redact');",
+          "import legacy = require('@platform-sec/sensitive-string-core');",
         ].join('\n')
       );
 
@@ -84,6 +88,11 @@ describe('core import surface', () => {
         'RevealContext',
         '*',
         'redactInStructure',
+        '*',
+        '*',
+        '*',
+        'redactCopy',
+        '*',
         '*',
         '*',
       ]);

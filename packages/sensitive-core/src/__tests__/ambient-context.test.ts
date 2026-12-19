@@ -455,14 +455,15 @@ describe('only the facade reaches the ambient store', () => {
 
   /**
    * The modules a source file loads at runtime: every `import` and
-   * `export ... from` but the type-only ones, and every dynamic `import()`.
-   * Matched at the start of a line, so an example inside a doc comment, which
-   * starts with ` * `, is not one.
+   * `export ... from` but the type-only ones, matched at the start of a line so
+   * an example inside a doc comment, which starts with ` * `, is not one; and
+   * every `import()`, `require()` and call of a call's result (a
+   * `createRequire()` result) whose one argument is a string.
    */
   function runtimeImports(source: string): string[] {
     const found: string[] = [];
     const statement = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?(['"])([^'"]+)\1/gm;
-    const dynamic = /\bimport\(\s*(['"])([^'"]+)\1\s*\)/g;
+    const dynamic = /(?:\b(?:import|require)|\))\s*\(\s*(['"])([^'"]+)\1\s*\)/g;
 
     for (const match of source.matchAll(statement)) {
       found.push(match[2]!);
@@ -499,6 +500,9 @@ describe('only the facade reaches the ambient store', () => {
       './c.js',
       './d.js',
     ]);
+    expect(
+      runtimeImports("require('./e.js');\ncreateRequire(__filename)('node:async_hooks');")
+    ).toEqual(['./e.js', 'node:async_hooks']);
     expect(liteModules).toContain('sensitive-string.ts');
     expect(liteModules).toContain('entry/worker.ts');
   });

@@ -529,9 +529,13 @@ describe('the collector never reads the value it counts', () => {
           "import { safeLog } from '@platform-sec/sensitive-string-core/redact';",
           "import * as walks from '@platform-sec/sensitive-string-core/redact';",
           'export { st } from "@platform-sec/sensitive-string-core/template";',
+          "import { safeLog as log } from '@platform-sec/sensitive-string-core/redact';",
+          "import walk, { redactCopy } from '@platform-sec/sensitive-string-core/redact';",
+          "import '@platform-sec/sensitive-string-core/redact';",
+          "const r = require('@platform-sec/sensitive-string-core/redact');",
         ].join('\n')
       )
-    ).toEqual(['safeLog', '*', 'st']);
+    ).toEqual(['safeLog', '*', 'st', 'safeLog', '*', 'redactCopy', '*', '*']);
   });
 });
 
@@ -549,7 +553,12 @@ function coreImports(dir: string): string[] {
   for (const entry of readdirSync(dir)) {
     const path = `${dir}/${entry}`;
 
+    // A subdirectory of shipped source is read too, so a module moved into
+    // one is not dropped from the check; the tests and benchmarks are not.
     if (statSync(path).isDirectory()) {
+      if (entry !== '__tests__' && entry !== '__benchmarks__') {
+        found.push(...coreImports(path));
+      }
       continue;
     }
 
@@ -565,25 +574,28 @@ function coreImports(dir: string): string[] {
 
 /**
  * The core names one source text imports or re-exports, from the root or a
- * subpath. A namespace import, an `export *` or a dynamic `import()` is `*`,
- * which no allowlist holds.
+ * subpath. A default binding, a namespace import, an `export *`, a side-effect
+ * import, `require()` or `import()` is `*`, which no allowlist holds; an alias
+ * is reported by the name it imports.
  */
 function coreNamesIn(source: string): string[] {
   const found: string[] = [];
   const pattern =
-    /(?:(?:import|export)(?:\s+type)?\s*(?:\{([^}]*)\}|\*(?:\s+as\s+\w+)?)\s*from\s*|\bimport\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\2/g;
+    /(?:(?:import|export)\s+(?:type\s+)?(?:([\w$]+)\s*(?:,\s*)?)?(?:\{([^}]*)\}|\*(?:\s+as\s+[\w$]+)?)?\s*from\s*|\bimport\s+(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|\b(?:import|require)\s*\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\3/g;
 
-  for (const match of source.matchAll(pattern)) {
-    if (match[1] === undefined) {
+  for (const [, defaultBinding, clause] of source.matchAll(pattern)) {
+    if (defaultBinding !== undefined || clause === undefined) {
       found.push('*');
-      continue;
     }
 
-    for (const name of match[1].split(',')) {
-      const trimmed = name.trim().replace(/^type\s+/, '');
+    for (const binding of (clause ?? '').split(',')) {
+      const name = binding
+        .replace(/^\s*type\s+/, '')
+        .split(/\s+as\s+/)[0]
+        ?.trim();
 
-      if (trimmed !== '') {
-        found.push(trimmed);
+      if (name !== undefined && name !== '') {
+        found.push(name);
       }
     }
   }
