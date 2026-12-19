@@ -1258,9 +1258,9 @@ export interface WorkerFor {
 
 /**
  * The receiving side made for a class: every value is rebuilt under `cls`, and
- * a class `cls`'s policies do not know is refused. `fromWorkerPayload` at the
- * package root is the one made for `SensitiveString`. Sending builds nothing,
- * so `toWorkerPayload` needs no class.
+ * a class `cls`'s policies do not know is refused. Core's `fromWorkerPayload`,
+ * from its `/worker` subpath, is the one made for `SensitiveString`. Sending
+ * builds nothing, so `toWorkerPayload` needs no class.
  *
  * Made for a class, `fromWorkerPayload` reads no ambient context: its audit
  * hook is the `auditReveal` option and nothing else, so an audited payload with

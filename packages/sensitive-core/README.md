@@ -17,8 +17,9 @@ class, `createSensitive()`, the guards and their kinds are imported from lite.
 
 The root exports only what loads with `SensitiveString` anyway: the class and the base it extends,
 the context functions, the process-wide configuration it reads, the keyed derivation, the brand
-checks, `ownOptions` and the errors. The names that would load more are subpaths, loaded only when
-imported:
+checks, `ownOptions`, `refuseUnreadKeys` and the errors but the handoff's (on `/worker`) and
+`DeterministicRedactionNotAllowedError` (on `/deterministic`). The names that would load more are
+subpaths, loaded only when imported:
 
 | Subpath | What it holds |
 | --- | --- |

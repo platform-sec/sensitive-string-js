@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Core's root loads only what `SensitiveString` itself loads, 63 modules where it loaded 86. The
+- Core's root loads what `SensitiveString` loads and three modules more (the root, the brand check
+  and lite's `/derive` entry), 63 modules where it loaded 86. The
   structure walks (`safeLog`, `safeStringify` and the rest), the bulk wrapping, the template tags,
   the worker handoff, classification, the redaction-marker checks, the reference format,
   deterministic redaction, the winston format and `patterns` moved to subpaths of core named as

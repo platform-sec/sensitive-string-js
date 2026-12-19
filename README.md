@@ -2737,7 +2737,8 @@ feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budg
 Core works the same way. Its root exports only what loads with `SensitiveString` anyway: the class
 and the base it extends, the context functions, the process-wide configuration it reads (policies,
 environment, revocation, sealing, development mode, memory hygiene, redaction observers), the keyed
-derivation, the brand checks, `ownOptions` and the errors. The names that would load more are
+derivation, the brand checks, `ownOptions`, `refuseUnreadKeys` and the errors but the handoff's and
+deterministic redaction's. The names that would load more are
 subpaths of core, named as lite's are: `/redact` (`safeLog`, `safeStringify` and the other
 structure walks), `/wrap`, `/classification`, `/template` (`st`), `/worker`, `/redaction-marker`,
 `/reference`, `/deterministic`, `/winston` and `/patterns`.
@@ -3074,8 +3075,8 @@ an instance knows a path and not which store it is in. Minting takes the record.
 
 A reference carries no secret material, so every redaction walk emits it as it is and
 `containsSensitive()` answers false for one: being able to see which secret a job refers to is the
-point of passing references at all. `@platform-sec/sensitive-string-core` exports the format and the
-`isSensitiveValueReference()` guard; minting and resolving live in
+point of passing references at all. `@platform-sec/sensitive-string-core/reference` exports the
+format and the `isSensitiveValueReference()` guard; minting and resolving live in
 `@platform-sec/sensitive-string-secrets`, which is the layer that knows the store, the version and
 the credentials. Full documentation is in [that package's
 README](packages/sensitive-secrets/README.md#references-send-a-pointer-not-a-value).
