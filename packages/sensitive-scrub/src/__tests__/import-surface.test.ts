@@ -63,7 +63,7 @@ describe('core import surface', () => {
     expect(imports.map((entry) => entry.name)).toContain('SensitiveString');
   });
 
-  it('sees named, default, namespace, side-effect, re-exported, required and dynamic imports', () => {
+  it('sees named, default, namespace, side-effect, re-exported, required and dynamic imports, spaced or not', () => {
     const dir = mkdtempSync(join(tmpdir(), 'scrub-imports-'));
 
     try {
@@ -80,6 +80,10 @@ describe('core import surface', () => {
           "import '@platform-sec/sensitive-string-core/redact';",
           "const required = require('@platform-sec/sensitive-string-core/redact');",
           "import legacy = require('@platform-sec/sensitive-string-core');",
+          "import {\n  // the 'walks' } here\n  sensitiveClassesIn,\n} from '@platform-sec/sensitive-string-core/redact';",
+          "import{safeStringify}from'@platform-sec/sensitive-string-core/redact';",
+          "import'@platform-sec/sensitive-string-core/wrap';",
+          "const made = createRequire(__filename)('@platform-sec/sensitive-string-core/redact');",
         ].join('\n')
       );
 
@@ -93,6 +97,10 @@ describe('core import surface', () => {
         '*',
         'redactCopy',
         '*',
+        '*',
+        '*',
+        'sensitiveClassesIn',
+        'safeStringify',
         '*',
         '*',
       ]);

@@ -13,6 +13,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { runtimeImports } from './module-imports.js';
 import {
   getPolicy,
   registerPolicy,
@@ -453,27 +454,6 @@ describe('only the facade reaches the ambient store', () => {
     'index.ts',
   ]);
 
-  /**
-   * The modules a source file loads at runtime: every `import` and
-   * `export ... from` but the type-only ones, matched at the start of a line so
-   * an example inside a doc comment, which starts with ` * `, is not one; and
-   * every `import()`, `require()` and call of a call's result (a
-   * `createRequire()` result) whose one argument is a string.
-   */
-  function runtimeImports(source: string): string[] {
-    const found: string[] = [];
-    const statement = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?(['"])([^'"]+)\1/gm;
-    const dynamic = /(?:\b(?:import|require)|\))\s*\(\s*(['"])([^'"]+)\1\s*\)/g;
-
-    for (const match of source.matchAll(statement)) {
-      found.push(match[2]!);
-    }
-    for (const match of source.matchAll(dynamic)) {
-      found.push(match[2]!);
-    }
-    return found;
-  }
-
   const sourcesIn = (dir: string): string[] =>
     readdirSync(dir).filter(
       (file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('.d.ts')
@@ -503,6 +483,11 @@ describe('only the facade reaches the ambient store', () => {
     expect(
       runtimeImports("require('./e.js');\ncreateRequire(__filename)('node:async_hooks');")
     ).toEqual(['./e.js', 'node:async_hooks']);
+    expect(
+      runtimeImports(
+        "import {\n  // the 'ambient' one\n  a,\n} from './f.js';\n  import{b}from'./g';\n/** import { c } from './h.js'; */"
+      )
+    ).toEqual(['./f.js', './g']);
     expect(liteModules).toContain('sensitive-string.ts');
     expect(liteModules).toContain('entry/worker.ts');
   });
@@ -530,11 +515,20 @@ describe('only the facade reaches the ambient store', () => {
     'index.ts',
   ];
 
+  // The store is reachable four ways: `context.js` itself, written with or
+  // without its extension; the root, which re-exports it; the package's own
+  // name, which resolves to the root or a subpath; and `global-state.js`, whose
+  // `Symbol.for` singleton holds the store.
+  const reachesStore = (specifier: string): boolean =>
+    /^\.\/(?:context|index|global-state)(?:\.js)?$/.test(specifier) ||
+    specifier === 'node:async_hooks' ||
+    specifier === '@platform-sec/sensitive-string-core' ||
+    specifier.startsWith('@platform-sec/sensitive-string-core/');
+
   it('only the facade modules that fill a context import the store', () => {
-    const readers = sourcesIn(SRC).filter((file) => {
-      const imports = runtimeImports(readFileSync(join(SRC, file), 'utf8'));
-      return imports.includes('./context.js') || imports.includes('node:async_hooks');
-    });
+    const readers = sourcesIn(SRC).filter((file) =>
+      runtimeImports(readFileSync(join(SRC, file), 'utf8')).some(reachesStore)
+    );
 
     expect(readers.sort()).toEqual(STORE_READERS);
   });

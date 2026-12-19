@@ -21,7 +21,11 @@ import { join } from 'node:path';
 export interface CoreImport {
   /** The file, relative to the directory that was scanned. */
   readonly file: string;
-  /** One imported binding, `type` prefixes stripped. */
+  /**
+   * One imported binding, `type` prefixes stripped, or `*` for a form that
+   * reaches the whole module: a default or namespace binding, `export *`, a
+   * side-effect import, `require()` or `import()`.
+   */
   readonly name: string;
 }
 
@@ -61,7 +65,7 @@ export function findCoreImports(dir: string): CoreImport[] {
         continue;
       }
 
-      for (const binding of clause.split(',')) {
+      for (const binding of clause.replace(COMMENT, '').split(',')) {
         const name = binding
           .replace(/^\s*type\s+/, '')
           .split(/\s+as\s+/)[0]
@@ -79,16 +83,25 @@ export function findCoreImports(dir: string): CoreImport[] {
 
 /**
  * An import, re-export or `require()` of core's root or one of its subpaths,
- * in either the value or the type position, with either quote: a default
- * binding (group 1), a named clause (group 2), a namespace import, an
- * `export *`, a side-effect import, `import x = require()`, `require()` or
- * `import()`. A subpath counts: `safeLog` and the walks moved off the root, and
- * an import the pattern did not see would pass the invariant unread. A comment
- * between `import(` and the specifier, or a template literal there, is not
- * seen.
+ * in either the value or the type position: a default binding (group 1), a
+ * named clause (group 2, comments allowed inside it), a namespace import,
+ * `export *`, a side-effect import, `import x = require()`, `require()`,
+ * `import()` and a call of a call's result (`createRequire(f)(...)`), with any
+ * quote and with or without spaces between the tokens. A subpath counts:
+ * `safeLog` and the walks moved off the root, and an import the pattern did
+ * not see would pass the invariant unread.
+ *
+ * It reads text, not syntax, because this module ships without a parser. Not
+ * seen: a comment outside the braces (between `import` and `{`, between `}`
+ * and `from`, or between a call's parenthesis and the specifier), a specifier
+ * built at runtime, and a `require` held in a variable and called later. An import inside a
+ * string or a comment is reported, which fails closed.
  */
 const CORE_IMPORT =
-  /(?:(?:import|export)\s+(?:type\s+)?(?:([\w$]+)\s*(?:,\s*)?)?(?:\{([^}]*)\}|\*(?:\s+as\s+[\w$]+)?)?\s*from\s*|\bimport\s+(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|\b(?:import|require)\s*\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\3/g;
+  /(?:(?:import|export)(?:\s+type)?(?:\s+([\w$]+)\s*,?)?\s*(?:\{((?:[^}/]|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*)\}|\*(?:\s*as\s+[\w$]+)?)?\s*from\s*|\bimport\s*(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|(?:\b(?:import|require)|\))\s*\(\s*)(['"`])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\3/g;
+
+/** A block or line comment, removed from a clause before its names are read. */
+const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 
 function sourceFiles(dir: string, prefix = ''): string[] {
   const files: string[] = [];

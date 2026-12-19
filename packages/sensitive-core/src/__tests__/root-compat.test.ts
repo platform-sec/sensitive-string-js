@@ -16,6 +16,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { runtimeImports } from './module-imports.js';
 import * as core from '../index.js';
 import * as testing from '../testing.js';
 import * as classification from '../entry/classification.js';
@@ -430,37 +431,38 @@ describe('the root exports added in 0.7.0', () => {
 
 describe('the root loads nothing SensitiveString does not', () => {
   const CORE_SRC = join(__dirname, '..');
-  const LITE = join(__dirname, '../../../sensitive-lite');
-  const LITE_NAME = '@platform-sec/sensitive-string-lite';
+
+  /** Each package a source may name, by name, and its directory. */
+  const PACKAGES: ReadonlyArray<readonly [string, string]> = [
+    ['@platform-sec/sensitive-string-lite', join(__dirname, '../../../sensitive-lite')],
+    ['@platform-sec/sensitive-string-core', join(__dirname, '../..')],
+  ];
 
   /**
    * The module a specifier names, as an absolute source path: a relative one
-   * against the importing file, and lite's name through its `exports` map
-   * mapped back from `dist` to `src`, which is how the tests load lite too.
+   * against the importing file, with or without its extension, and lite's or
+   * core's own name through that package's `exports` map, mapped back from
+   * `dist` to `src`, which is how the tests load lite too. Core's own name
+   * counts: a module that imported a core subpath by name would load it.
    */
   function resolveSpecifier(from: string, specifier: string): string | undefined {
     if (specifier.startsWith('.')) {
-      return join(dirname(from), specifier).replace(/\.js$/, '.ts');
+      return join(dirname(from), specifier).replace(/(?:\.js)?$/, '.ts');
     }
-    if (specifier === LITE_NAME || specifier.startsWith(`${LITE_NAME}/`)) {
-      const key = `.${specifier.slice(LITE_NAME.length)}`;
-      const target = (
-        JSON.parse(readFileSync(join(LITE, 'package.json'), 'utf8')) as {
-          exports: Record<string, { default: string }>;
-        }
-      ).exports[key]?.default;
-      return target === undefined
-        ? undefined
-        : join(LITE, target.replace(/^\.\/dist\//, 'src/').replace(/\.js$/, '.ts'));
+    for (const [packageName, directory] of PACKAGES) {
+      if (specifier === packageName || specifier.startsWith(`${packageName}/`)) {
+        const key = `.${specifier.slice(packageName.length)}`;
+        const target = (
+          JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
+            exports: Record<string, { default: string }>;
+          }
+        ).exports[key]?.default;
+        return target === undefined
+          ? undefined
+          : join(directory, target.replace(/^\.\/dist\//, 'src/').replace(/\.js$/, '.ts'));
+      }
     }
     return undefined;
-  }
-
-  /** Static imports and re-exports, `type`-only ones excepted, and dynamic ones. */
-  function importsOf(source: string): string[] {
-    const statement = /^(?:import|export)\s+(?!type\s)(?:[^;'"]*?\sfrom\s+)?(['"])([^'"]+)\1/gm;
-    const dynamic = /\b(?:import|require)\s*\(\s*(['"])([^'"]+)\1/g;
-    return [...source.matchAll(statement), ...source.matchAll(dynamic)].map((match) => match[2]!);
   }
 
   function closure(root: string): Set<string> {
@@ -470,7 +472,7 @@ describe('the root loads nothing SensitiveString does not', () => {
     for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
       if (!seen.has(file)) {
         seen.add(file);
-        for (const specifier of importsOf(readFileSync(file, 'utf8'))) {
+        for (const specifier of runtimeImports(readFileSync(file, 'utf8'))) {
           const target = resolveSpecifier(file, specifier);
           if (target !== undefined) {
             pending.push(target);

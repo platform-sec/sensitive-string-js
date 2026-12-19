@@ -15,6 +15,7 @@ import { createSocket } from 'node:dgram';
 import type { Socket } from 'node:dgram';
 import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import * as ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   RevealLimitExceededError,
@@ -533,19 +534,33 @@ describe('the collector never reads the value it counts', () => {
           "import walk, { redactCopy } from '@platform-sec/sensitive-string-core/redact';",
           "import '@platform-sec/sensitive-string-core/redact';",
           "const r = require('@platform-sec/sensitive-string-core/redact');",
+          "import {\n  // the 'walks' } here\n  redactInStructure,\n} from '@platform-sec/sensitive-string-core/redact';",
+          "import{safeStringify}from'@platform-sec/sensitive-string-core/redact';",
+          "/** import { containsSensitive } from '@platform-sec/sensitive-string-core/redact'; */",
         ].join('\n')
       )
-    ).toEqual(['safeLog', '*', 'st', 'safeLog', '*', 'redactCopy', '*', '*']);
+    ).toEqual([
+      'safeLog',
+      '*',
+      'st',
+      'safeLog',
+      '*',
+      'redactCopy',
+      '*',
+      '*',
+      'redactInStructure',
+      'safeStringify',
+    ]);
   });
 });
 
 /**
  * Every name shipped source imports from core, tests excluded.
  *
- * Deliberately crude: a regex over the import statements rather than a parse,
- * which is enough because this package has a handful of files and one import
- * style. A name it cannot see is a name in a file written differently, which
- * is a reason to widen the list here rather than to loosen the pattern.
+ * Read with the TypeScript parser: a pattern over the text missed a default
+ * import, a comment inside a clause and a statement with no spaces, each of
+ * which compiles. A name it cannot see now is one reached without naming
+ * core's package in a literal, which no reading of the text can follow.
  */
 function coreImports(dir: string): string[] {
   const found: string[] = [];
@@ -574,31 +589,64 @@ function coreImports(dir: string): string[] {
 
 /**
  * The core names one source text imports or re-exports, from the root or a
- * subpath. A default binding, a namespace import, an `export *`, a side-effect
- * import, `require()` or `import()` is `*`, which no allowlist holds; an alias
- * is reported by the name it imports.
+ * subpath, `type`-only ones included. A default binding, a namespace import,
+ * an `export *`, a side-effect import, `import x = require()`, `require()` and
+ * `import()` are `*`, which no allowlist holds; an alias is reported by the
+ * name it imports.
  */
 function coreNamesIn(source: string): string[] {
+  const file = ts.createSourceFile('module.ts', source, ts.ScriptTarget.Latest, false);
+  const fromCore = (node: ts.Node | undefined): boolean =>
+    node !== undefined &&
+    ts.isStringLiteralLike(node) &&
+    /^@platform-sec\/sensitive-string-core(?:\/|$)/.test(node.text);
   const found: string[] = [];
-  const pattern =
-    /(?:(?:import|export)\s+(?:type\s+)?(?:([\w$]+)\s*(?:,\s*)?)?(?:\{([^}]*)\}|\*(?:\s+as\s+[\w$]+)?)?\s*from\s*|\bimport\s+(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|\b(?:import|require)\s*\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\3/g;
 
-  for (const [, defaultBinding, clause] of source.matchAll(pattern)) {
-    if (defaultBinding !== undefined || clause === undefined) {
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && fromCore(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+
+      if (clause === undefined || clause.name !== undefined) {
+        found.push('*');
+      }
+      if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
+        found.push('*');
+      }
+      if (bindings !== undefined && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          found.push((element.propertyName ?? element.name).text);
+        }
+      }
+    } else if (ts.isExportDeclaration(node) && fromCore(node.moduleSpecifier)) {
+      const clause = node.exportClause;
+
+      if (clause !== undefined && ts.isNamedExports(clause)) {
+        for (const element of clause.elements) {
+          found.push((element.propertyName ?? element.name).text);
+        }
+      } else {
+        found.push('*');
+      }
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      fromCore(node.moduleReference.expression)
+    ) {
+      found.push('*');
+    } else if (
+      ts.isCallExpression(node) &&
+      fromCore(node.arguments[0]) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require') ||
+        ts.isCallExpression(node.expression))
+    ) {
       found.push('*');
     }
 
-    for (const binding of (clause ?? '').split(',')) {
-      const name = binding
-        .replace(/^\s*type\s+/, '')
-        .split(/\s+as\s+/)[0]
-        ?.trim();
+    ts.forEachChild(node, visit);
+  };
 
-      if (name !== undefined && name !== '') {
-        found.push(name);
-      }
-    }
-  }
-
+  visit(file);
   return found;
 }
