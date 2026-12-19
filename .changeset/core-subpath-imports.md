@@ -14,7 +14,6 @@
 '@platform-sec/sensitive-string-zod': patch
 ---
 
-Imports the structure walks, the bulk wrapping, classification, the template tags, the
-redaction-marker checks and the reference format from core's subpaths (`/redact`, `/wrap`,
-`/classification`, `/template`, `/redaction-marker`, `/reference`), which core's root no longer
-exports. Needs core 0.8.0.
+Imports the names core's root no longer exports from the core subpaths that hold them, each package
+from the ones it uses (`/redact`, `/wrap`, `/classification`, `/template`, `/redaction-marker` or
+`/reference`). Needs core 0.8.0.

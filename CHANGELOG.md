@@ -102,8 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sealing, development mode, memory hygiene, the redaction observers, the builders made for a class,
   the registry, the walkers and the adapters. Core's root exported every name it exported in 0.6.1
   (until the walks and builders moved to subpaths of core, above),
-  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`,
-  `DuplicateCopyError` and `ForeignCopyError`, and the type `CopyBrand`.
+  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`
+  (now on `/template`), `DuplicateCopyError` and `ForeignCopyError`, and the type `CopyBrand`.
   The names the entries below add for a class of one's own (`Sensitive`, `createSensitive()`,
   `bindSensitive()`, `defineGuard()`, the kinds, the guards, the observers, `sealedStorage`,
   `templateFor()`, `wrapFor()`, `workerFor()`) are imported from lite, not from core. The two
