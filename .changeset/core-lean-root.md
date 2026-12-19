@@ -21,8 +21,8 @@ and load only when imported:
 | `/patterns`         | `patterns`                                                                                                                                                                                     |
 
 This breaks an import of a moved name from the root. Each name keeps its behaviour, including the
-ambient context: the `/wrap` and `/worker` functions fill a missing one themselves, and the
-`/template` tags read through each value's `reveal()`, which fills it. Change the import path:
+ambient context: `unwrapSensitiveByPath` and the `/worker` functions fill a missing one
+themselves, and the `/template` tags read through each value's `reveal()`, which fills it. Change the import path:
 `import { safeLog } from '@platform-sec/sensitive-string-core'` becomes `import { safeLog } from
 '@platform-sec/sensitive-string-core/redact'`. A project on `"module": "commonjs"` without
 `exports` support finds each subpath's types through `typesVersions`.

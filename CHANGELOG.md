@@ -160,7 +160,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workerFor()` returns `fromWorkerPayload` alone, with no ambient hook forwarded and no
   `withWorkerPayload`, since installing an ambient context reaches no value of such a class.
   `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and core's
-  functions made for it import the ambient store. `SensitiveString`'s behaviour is unchanged.
+  functions made for it that take a context import the ambient store. `SensitiveString`'s behaviour is unchanged.
 
 - Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and
   `releasedBy` out of the gate into guards of the reserved `revocation`, `ttl`, `budget`,
