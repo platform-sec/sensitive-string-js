@@ -49,7 +49,11 @@ export function findCoreImports(dir: string): CoreImport[] {
     for (const match of text.matchAll(CORE_IMPORT)) {
       const clause = match[1];
 
+      // A namespace import or an `export *` brings in every name, so it is
+      // reported as `*`, which no allowlist holds: it needs a decision of its
+      // own rather than passing for having no named binding.
       if (clause === undefined) {
+        found.push({ file, name: '*' });
         continue;
       }
 
@@ -70,12 +74,14 @@ export function findCoreImports(dir: string): CoreImport[] {
 }
 
 /**
- * A named import from core's root or one of its subpaths, in either the value
- * or the type position. A subpath counts: `safeLog` and the walks moved off the
- * root, and an import the pattern did not see would pass the invariant unread.
+ * An import or re-export from core's root or one of its subpaths, in either
+ * the value or the type position: a named clause (group 1), a namespace import,
+ * an `export *`, or a dynamic `import()`, with either quote. A subpath counts:
+ * `safeLog` and the walks moved off the root, and an import the pattern did not
+ * see would pass the invariant unread.
  */
 const CORE_IMPORT =
-  /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?'/g;
+  /(?:(?:import|export)\s+(?:type\s+)?(?:\{([^}]*)\}|\*(?:\s+as\s+\w+)?)\s+from\s+|\bimport\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\2/g;
 
 function sourceFiles(dir: string, prefix = ''): string[] {
   const files: string[] = [];

@@ -521,6 +521,18 @@ describe('the collector never reads the value it counts', () => {
     expect(imported).toContain('observeRedactions');
     expect(imported).toContain('trackedInstanceCount');
   });
+
+  it('sees an import from a core subpath, which shipped source has none of yet', () => {
+    expect(
+      coreNamesIn(
+        [
+          "import { safeLog } from '@platform-sec/sensitive-string-core/redact';",
+          "import * as walks from '@platform-sec/sensitive-string-core/redact';",
+          'export { st } from "@platform-sec/sensitive-string-core/template";',
+        ].join('\n')
+      )
+    ).toEqual(['safeLog', '*', 'st']);
+  });
 });
 
 /**
@@ -545,20 +557,36 @@ function coreImports(dir: string): string[] {
       continue;
     }
 
-    const source = readFileSync(path, 'utf8');
-    const pattern =
-      /import(?:\s+type)?\s*\{([^}]*)\}\s*from\s*'@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?'/g;
+    found.push(...coreNamesIn(readFileSync(path, 'utf8')));
+  }
 
-    for (const match of source.matchAll(pattern)) {
-      for (const name of (match[1] ?? '').split(',')) {
-        const trimmed = name.trim().replace(/^type\s+/, '');
+  return [...new Set(found)].sort();
+}
 
-        if (trimmed !== '') {
-          found.push(trimmed);
-        }
+/**
+ * The core names one source text imports or re-exports, from the root or a
+ * subpath. A namespace import, an `export *` or a dynamic `import()` is `*`,
+ * which no allowlist holds.
+ */
+function coreNamesIn(source: string): string[] {
+  const found: string[] = [];
+  const pattern =
+    /(?:(?:import|export)(?:\s+type)?\s*(?:\{([^}]*)\}|\*(?:\s+as\s+\w+)?)\s*from\s*|\bimport\(\s*)(['"])@platform-sec\/sensitive-string-core(?:\/[a-z-]+)?\2/g;
+
+  for (const match of source.matchAll(pattern)) {
+    if (match[1] === undefined) {
+      found.push('*');
+      continue;
+    }
+
+    for (const name of match[1].split(',')) {
+      const trimmed = name.trim().replace(/^type\s+/, '');
+
+      if (trimmed !== '') {
+        found.push(trimmed);
       }
     }
   }
 
-  return [...new Set(found)].sort();
+  return found;
 }

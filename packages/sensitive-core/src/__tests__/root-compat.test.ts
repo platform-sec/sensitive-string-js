@@ -1,15 +1,17 @@
 /**
  * Core's root is `SensitiveString`, what its members and errors name, and the
- * process-wide configuration it reads, and it loads nothing `SensitiveString`
- * does not load itself. The builders and walks that used to come with it are
+ * process-wide configuration it reads, and beyond itself, the brand check and
+ * lite's re-exporting entries it loads nothing `SensitiveString` does not load
+ * itself. The builders and walks that used to come with it are
  * subpaths of core, loaded only when imported.
  *
  * Every name 0.6.1 exported is still exported, of the same kind, from exactly
  * one entry point: the root, `@platform-sec/sensitive-string-core/testing` for
  * the five resets of the process-wide state (a reset in application code is an
  * import a review can see), or the subpath named below. The list is the
- * published 0.6.1 tarball's runtime exports, taken once. A type has no runtime
- * name, so the type surface is not covered here.
+ * published 0.6.1 tarball's runtime exports, taken once. The names 0.7.0 added
+ * stay on the root, and the two lists together are the root's whole runtime
+ * surface. A type has no runtime name, so the type surface is not covered here.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -379,6 +381,50 @@ describe('the root exports of 0.6.1', () => {
     const liteTesting = (await import(join(liteEntries, 'testing.ts'))) as Record<string, unknown>;
 
     expect(Object.keys(liteTesting).sort()).toEqual([...MOVED_TO_TESTING].sort());
+  });
+});
+
+/**
+ * The runtime names 0.7.0's root added to 0.6.1's, taken once from the
+ * published tarball. Each stays on the root.
+ */
+const ADDED_IN_0_7_0: Readonly<Record<string, string>> = {
+  DuplicateCopyError: 'function',
+  ForeignCopyError: 'function',
+  GuardRefusal: 'function',
+  NotSensitiveStringError: 'function',
+  Sensitive: 'function',
+  UnknownWireFieldError: 'function',
+  UnserializableGuardError: 'function',
+  isSensitiveStringValue: 'function',
+  isSensitiveValue: 'function',
+  ownOptions: 'function',
+  refuseUnreadKeys: 'function',
+};
+
+describe('the root exports added in 0.7.0', () => {
+  it('are each on the root, of the kind each had, and on no subpath', () => {
+    const entries: Record<string, unknown>[] = [...Object.values(SUBPATHS), testing];
+    const wrong = Object.entries(ADDED_IN_0_7_0).filter(
+      ([name, kind]) =>
+        typeof (core as Record<string, unknown>)[name] !== kind ||
+        entries.some((entry) => name in entry)
+    );
+
+    expect(wrong).toEqual([]);
+  });
+
+  // With the 0.6.1 pins this fixes the root's whole runtime surface: a name
+  // added to it is a module the root may now load, and is decided here.
+  it('with the 0.6.1 names that stayed, are all the root exports', () => {
+    const expected = [
+      ...EXPORTED_IN_0_6_1.filter(
+        (name) => !MOVED_TO_TESTING.has(name) && MOVED_TO_SUBPATH[name] === undefined
+      ),
+      ...Object.keys(ADDED_IN_0_7_0),
+    ].sort();
+
+    expect(Object.keys(core).sort()).toEqual(expected);
   });
 });
 

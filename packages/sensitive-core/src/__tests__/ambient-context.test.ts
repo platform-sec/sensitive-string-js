@@ -461,14 +461,14 @@ describe('only the facade reaches the ambient store', () => {
    */
   function runtimeImports(source: string): string[] {
     const found: string[] = [];
-    const statement = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?'([^']+)'/gm;
-    const dynamic = /\bimport\(\s*'([^']+)'\s*\)/g;
+    const statement = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?(['"])([^'"]+)\1/gm;
+    const dynamic = /\bimport\(\s*(['"])([^'"]+)\1\s*\)/g;
 
     for (const match of source.matchAll(statement)) {
-      found.push(match[1]!);
+      found.push(match[2]!);
     }
     for (const match of source.matchAll(dynamic)) {
-      found.push(match[1]!);
+      found.push(match[2]!);
     }
     return found;
   }
@@ -495,6 +495,10 @@ describe('only the facade reaches the ambient store', () => {
     expect(runtimeImports("import type { A } from './a.js';\nimport { B } from './b.js';")).toEqual(
       ['./b.js']
     );
+    expect(runtimeImports('import { C } from "./c.js";\nawait import("./d.js");')).toEqual([
+      './c.js',
+      './d.js',
+    ]);
     expect(liteModules).toContain('sensitive-string.ts');
     expect(liteModules).toContain('entry/worker.ts');
   });
@@ -509,6 +513,27 @@ describe('only the facade reaches the ambient store', () => {
       expect(imports).not.toContain('node:async_hooks');
     }
   );
+
+  // The facade's modules may import one another, so the check above does not
+  // reach between them. Of them, only these read the store: the brand check
+  // and the template tags take no context, and a facade module that started
+  // reading the ambient one would pass every other assertion here.
+  const STORE_READERS = [
+    'context.ts',
+    'facade-worker.ts',
+    'facade-wrap.ts',
+    'facade.ts',
+    'index.ts',
+  ];
+
+  it('only the facade modules that fill a context import the store', () => {
+    const readers = sourcesIn(SRC).filter((file) => {
+      const imports = runtimeImports(readFileSync(join(SRC, file), 'utf8'));
+      return imports.includes('./context.js') || imports.includes('node:async_hooks');
+    });
+
+    expect(readers.sort()).toEqual(STORE_READERS);
+  });
 
   // A subpath entry only re-exports: lite's names, or the facade's functions
   // made for SensitiveString. It may not reach the store or the class itself,

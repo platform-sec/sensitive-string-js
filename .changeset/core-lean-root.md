@@ -15,8 +15,8 @@
 '@platform-sec/sensitive-string-zod': patch
 ---
 
-Core's root loads only what `SensitiveString` itself loads: 63 modules and about 7,000 lines of
-code, where it loaded 86 and 9,200. The builders and the structure walks moved off the root to
+Core's root loads what `SensitiveString` loads and three modules more (the root, the brand check
+and lite's `/derive` entry): 63 modules and about 7,000 lines of code, where it loaded 86 and 9,200. The builders and the structure walks moved off the root to
 subpaths of core, named as lite's are, and load only when imported:
 
 | Subpath             | Names                                                                                                                                                                                          |
@@ -28,7 +28,7 @@ subpaths of core, named as lite's are, and load only when imported:
 | `/worker`           | `toWorkerPayload`, `fromWorkerPayload`, `withWorkerPayload`, the seven handoff errors and their types                                                                                          |
 | `/redaction-marker` | `containsRedactionMarker`, `redactionMatchers`, `MARKER_PREFIX`                                                                                                                                |
 | `/reference`        | `REFERENCE_VERSION`, `carriesReferenceMarker`, `isSensitiveValueReference`, `referenceFormatVersion`, `SensitiveValueReference`                                                                |
-| `/deterministic`    | `deterministicRedaction`, `createDeterministicRedactor`, `DeterministicRedactionNotAllowedError`, `DeterministicRedactorOptions`                                                                                               |
+| `/deterministic`    | `deterministicRedaction`, `createDeterministicRedactor`, `DeterministicRedactionNotAllowedError`, `DeterministicRedactorOptions`                                                               |
 | `/winston`          | `sensitiveFormat` and its types                                                                                                                                                                |
 | `/patterns`         | `patterns`                                                                                                                                                                                     |
 
@@ -39,3 +39,7 @@ functions fill from the ambient store. Change the import path: `import { safeLog
 `exports` support finds each subpath's types through `typesVersions`.
 
 The integrations import these names from the subpaths, and need a core with them.
+
+Scrub's `findCoreImports()` sees an import from a core subpath, and also a namespace import, an
+`export ... from` and a dynamic `import()`, which it reports as the name `*` so that no allowlist
+passes one.

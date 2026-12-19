@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findCoreImports } from '../testing.js';
 
@@ -59,6 +61,35 @@ describe('core import surface', () => {
 
     expect(imports.map((entry) => entry.name)).toContain('redactCopy');
     expect(imports.map((entry) => entry.name)).toContain('SensitiveString');
+  });
+
+  it('sees every form an import from core can take', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scrub-imports-'));
+
+    try {
+      writeFileSync(
+        join(dir, 'walk.ts'),
+        [
+          "import { safeLog } from '@platform-sec/sensitive-string-core/redact';",
+          'import type { RevealContext } from "@platform-sec/sensitive-string-core";',
+          "import * as walks from '@platform-sec/sensitive-string-core/redact';",
+          "export { redactInStructure } from '@platform-sec/sensitive-string-core/redact';",
+          "export * from '@platform-sec/sensitive-string-core/wrap';",
+          "const later = import('@platform-sec/sensitive-string-core/worker');",
+        ].join('\n')
+      );
+
+      expect(findCoreImports(dir).map((entry) => entry.name)).toEqual([
+        'safeLog',
+        'RevealContext',
+        '*',
+        'redactInStructure',
+        '*',
+        '*',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('skips tests, which may import what shipped source may not', () => {
