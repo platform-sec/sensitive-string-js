@@ -5,9 +5,9 @@
  * Every interpolation is read through the value's own `reveal()`, which on a
  * `SensitiveString` fills a missing context from the ambient store, so the tag
  * needs no fill of its own, and it accepts only values bound to the registry.
- * The `facade-*.ts` modules, `facade.ts`, `context.ts` and `index.ts` are the
- * only ones that may import the ambient store, which
- * `__tests__/ambient-context.test.ts` pins.
+ * Only `facade.ts`, `facade-wrap.ts`, `facade-worker.ts`, `context.ts` and
+ * `index.ts` may import the ambient store, and this module is not one of them,
+ * which `__tests__/ambient-context.test.ts` pins.
  */
 import { SensitiveString } from './facade.js';
 import {

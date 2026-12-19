@@ -2734,8 +2734,8 @@ feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budg
 `/mask`), `/sealing`, `/dev-mode`, `/hygiene`, `/redaction-observer`, the builders made for a class
 (`/template`, `/wrap`, `/worker`), the adapters (`/winston`, `/bson`) and the rest.
 
-Core works the same way. Its root exports only what loads with `SensitiveString` anyway: the class
-and the base it extends, the context functions, the process-wide configuration it reads (policies,
+Core works the same way. Its root loads what `SensitiveString` loads and three small modules more
+(itself, the brand check and lite's `/derive` entry), and exports the class and the base it extends, the context functions, the process-wide configuration it reads (policies,
 environment, revocation, sealing, development mode, memory hygiene, redaction observers), the keyed
 derivation, the brand checks, `ownOptions`, `refuseUnreadKeys` and the errors but the handoff's and
 deterministic redaction's. The names that would load more are

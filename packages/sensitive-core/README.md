@@ -15,7 +15,8 @@ class, `createSensitive()`, the guards and their kinds are imported from lite.
 
 ## Entry points
 
-The root exports only what loads with `SensitiveString` anyway: the class and the base it extends,
+The root loads what `SensitiveString` loads and three small modules more (itself, the brand check
+and lite's `/derive` entry), and exports the class and the base it extends,
 the context functions, the process-wide configuration it reads, the keyed derivation, the brand
 checks, `ownOptions`, `refuseUnreadKeys` and the errors but the handoff's (on `/worker`) and
 `DeterministicRedactionNotAllowedError` (on `/deterministic`). The names that would load more are

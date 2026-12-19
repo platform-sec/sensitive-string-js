@@ -100,7 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises itself, and nothing ambient: no policy registry, no reveal context, no process-global switch. Each feature is a subpath
   loaded only when imported: the six guards and their kinds, the operations as functions of a value,
   sealing, development mode, memory hygiene, the redaction observers, the builders made for a class,
-  the registry, the walkers and the adapters. Core's root exports every name it exported in 0.6.1,
+  the registry, the walkers and the adapters. Core's root exported every name it exported in 0.6.1
+  (until the walks and builders moved to subpaths of core, above),
   plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`,
   `DuplicateCopyError` and `ForeignCopyError`, and the type `CopyBrand`.
   The names the entries below add for a class of one's own (`Sensitive`, `createSensitive()`,
@@ -150,15 +151,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passes and no other, so neither an audit hook nor a policy sees a context `withRevealContext()`
   set unless the call passes it, or a `SensitiveString` member passes it on: `equals()` reads
   its other operand under the context it filled. `SensitiveString` fills a missing context from the ambient one in
-  every member, `clear()`, `renew()` and `revoke()` included, and so do the root functions that take
-  a context: `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
+  every member, `clear()`, `renew()` and `revoke()` included, and so do core's functions that take
+  a context (from `/worker` and `/wrap` now): `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
   `withWorkerPayload()` and `unwrapSensitiveByPath()`, whatever the class of the values they are
   handed. `renewGuard()` takes what it is given, on a `SensitiveString` too. A tag from
   `templateFor()` has only its configured form, `templateFor(cls)({ ctx })`, with `ctx` required,
   and refuses the direct form and options without `ctx` at runtime too;
   `workerFor()` returns `fromWorkerPayload` alone, with no ambient hook forwarded and no
   `withWorkerPayload`, since installing an ambient context reaches no value of such a class.
-  `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and the root's
+  `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and core's
   functions made for it import the ambient store. `SensitiveString`'s behaviour is unchanged.
 
 - Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and

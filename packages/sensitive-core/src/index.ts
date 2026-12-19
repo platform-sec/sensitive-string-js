@@ -12,8 +12,8 @@
  * - AsyncLocalStorage context propagation
  * - An explicit handoff across worker threads and child processes
  *
- * The root loads what `SensitiveString` itself needs and nothing more. The
- * rest is a subpath, loaded only when imported: `/redact` (`safeLog`,
+ * The root loads what `SensitiveString` loads, itself, the brand check and
+ * lite's `/derive` entry, and nothing more. The rest is a subpath, loaded only when imported: `/redact` (`safeLog`,
  * `safeStringify` and the other structure walks), `/wrap`, `/classification`,
  * `/template` (`st`), `/worker`, `/redaction-marker`, `/reference`,
  * `/deterministic`, `/winston` and `/patterns`.
