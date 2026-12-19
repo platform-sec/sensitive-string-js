@@ -5,12 +5,16 @@
  * read as the compiler reads them, and an example in a doc comment is never
  * one.
  *
- * Counted: every `import` and `export ... from` that is not `type`-only (a
- * side-effect import included), `import x = require()`, and every `import()`,
- * `require()` and call of a call's result (a `createRequire()` result called
- * in place) whose one argument is a string literal. Not counted: a `typeof
- * import()` type, and a `require` held in a variable and called later, which
- * no reading of the text can follow.
+ * Counted: every `import` and `export ... from` whose clause is not `type`
+ * (a side-effect import included, and `import { type A }`, which the compiler
+ * may drop: counting it errs toward a failure), `import x = require()`, and
+ * every `import()`, `require()` and call of a call's result (a
+ * `createRequire()` result called in place) whose first argument is a string
+ * literal, `import(specifier, options)` included. Not counted: a `typeof
+ * import()` type; a `require` reached as a property (`module.require`,
+ * `require.call`) or held in a variable and called later; and a module reached
+ * without its specifier, such as a `Symbol.for` global, which no reading of
+ * the imports can follow.
  */
 import * as ts from 'typescript';
 
@@ -39,7 +43,7 @@ export function runtimeImports(source: string): string[] {
       ) {
         found.push(node.moduleReference.expression.text);
       }
-    } else if (ts.isCallExpression(node) && node.arguments.length === 1) {
+    } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
       const [argument] = node.arguments;
       const callee = node.expression;
 
@@ -59,4 +63,17 @@ export function runtimeImports(source: string): string[] {
 
   visit(file);
   return found;
+}
+
+/**
+ * Whether every statement of a source is an `export ... from`: a module that
+ * only re-exports runs no code of its own, so what it costs and what it reads
+ * are the modules it names.
+ */
+export function onlyReexports(source: string): boolean {
+  const file = ts.createSourceFile('module.ts', source, ts.ScriptTarget.Latest, false);
+
+  return file.statements.every(
+    (statement) => ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined
+  );
 }

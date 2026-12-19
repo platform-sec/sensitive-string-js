@@ -13,7 +13,8 @@
  * stay on the root, and the two lists together are the root's whole runtime
  * surface. A type has no runtime name, so the type surface is not covered here.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runtimeImports } from './module-imports.js';
@@ -514,6 +515,43 @@ describe('the root loads nothing SensitiveString does not', () => {
       'sensitive-core/src/index.ts',
     ]);
   });
+
+  // The closure above reads the source's imports, and follows neither a
+  // builtin (`node:`), which Node loads with itself, nor a module reached
+  // without a specifier. The built root is what a consumer loads: each entry
+  // is required in a fresh process, which waits for a dynamic import to land
+  // before it reads `require.cache`. It reads `dist`, which `pnpm verify` and
+  // CI build before the tests, and is skipped where there is none.
+  const DIST = join(__dirname, '../../dist');
+  const loadedBy = (entry: string): string[] =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `require(${JSON.stringify(entry)}); setTimeout(() => process.stdout.write(JSON.stringify(Object.keys(require.cache))), 200);`,
+        ],
+        { encoding: 'utf8' }
+      )
+    ) as string[];
+
+  it.skipIf(!existsSync(join(DIST, 'index.js')))(
+    "built, loads three modules beyond the facade's, a dynamic import included",
+    () => {
+      const facadeLoads = new Set(loadedBy(join(DIST, 'facade.js')));
+      const extra = loadedBy(join(DIST, 'index.js'))
+        .filter((file) => !facadeLoads.has(file))
+        .map(name)
+        .sort();
+
+      expect(facadeLoads.size).toBeGreaterThan(50);
+      expect(extra).toEqual([
+        'sensitive-core/dist/facade-functions.js',
+        'sensitive-core/dist/index.js',
+        'sensitive-lite/dist/entry/derive.js',
+      ]);
+    }
+  );
 
   it.each(Object.keys(SUBPATHS))('/%s loads a module the root does not', (subpath) => {
     const root = closure(join(CORE_SRC, 'index.ts'));

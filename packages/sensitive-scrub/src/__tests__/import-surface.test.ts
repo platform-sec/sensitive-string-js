@@ -84,6 +84,7 @@ describe('core import surface', () => {
           "import{safeStringify}from'@platform-sec/sensitive-string-core/redact';",
           "import'@platform-sec/sensitive-string-core/wrap';",
           "const made = createRequire(__filename)('@platform-sec/sensitive-string-core/redact');",
+          "import { safeLog as liteLog } from '@platform-sec/sensitive-string-lite/redact';",
         ].join('\n')
       );
 
@@ -103,6 +104,7 @@ describe('core import surface', () => {
         'safeStringify',
         '*',
         '*',
+        'safeLog',
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

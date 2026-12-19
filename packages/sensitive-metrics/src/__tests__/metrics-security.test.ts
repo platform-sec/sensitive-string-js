@@ -2,10 +2,8 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -13,7 +11,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { createSocket } from 'node:dgram';
 import type { Socket } from 'node:dgram';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import * as ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -515,7 +513,15 @@ describe('the collector never reads the value it counts', () => {
       'SensitivityClass',
     ]);
 
-    const imported = coreImports(resolve(process.cwd(), 'packages/sensitive-metrics/src'));
+    const packageDir = resolve(process.cwd(), 'packages/sensitive-metrics');
+    const imported = coreImports(packageDir);
+
+    expect(shippedSources(packageDir).map((file) => file.slice(packageDir.length + 1))).toContain(
+      'src/collector.ts'
+    );
+    expect(shippedSources(packageDir).filter((file) => /\.test\.ts$|__tests__/.test(file))).toEqual(
+      []
+    );
 
     expect(imported.filter((name) => !allowed.has(name))).toEqual([]);
     // An empty pass is impossible: the walk has to have found the real ones.
@@ -555,40 +561,65 @@ describe('the collector never reads the value it counts', () => {
 });
 
 /**
- * Every name shipped source imports from core, tests excluded.
+ * The source files the package's build compiles, which is what ships: the
+ * files its tsconfig includes, and every file one of them imports, wherever it
+ * sits. A file is chosen by what the compiler would emit rather than by its
+ * folder, since `exclude` does not keep out a file an included one imports.
+ */
+function shippedSources(packageDir: string): string[] {
+  const configPath = join(packageDir, 'tsconfig.json');
+  const config = ts.parseJsonConfigFileContent(
+    ts.readConfigFile(configPath, (path) => ts.sys.readFile(path)).config,
+    ts.sys,
+    packageDir
+  );
+  const seen = new Set<string>();
+  const pending = [...config.fileNames];
+
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    if (seen.has(file)) {
+      continue;
+    }
+    seen.add(file);
+
+    const { importedFiles } = ts.preProcessFile(readFileSync(file, 'utf8'), true, true);
+
+    for (const { fileName } of importedFiles) {
+      if (!fileName.startsWith('.')) {
+        continue;
+      }
+      const base = resolve(dirname(file), fileName).replace(/\.js$/, '');
+      const target = [`${base}.ts`, join(base, 'index.ts')].find((path) => existsSync(path));
+
+      if (target !== undefined) {
+        pending.push(target);
+      }
+    }
+  }
+
+  return [...seen].sort();
+}
+
+/**
+ * Every name the shipped source imports from core or lite.
  *
  * Read with the TypeScript parser: a pattern over the text missed a default
  * import, a comment inside a clause and a statement with no spaces, each of
- * which compiles. A name it cannot see now is one reached without naming
- * core's package in a literal, which no reading of the text can follow.
+ * which compiles. Lite counts as core: its subpaths carry the same names, and
+ * it resolves from every package in the workspace. A name it cannot see now is
+ * one reached without naming either package in a literal, which no reading of
+ * the text can follow.
  */
-function coreImports(dir: string): string[] {
-  const found: string[] = [];
-
-  for (const entry of readdirSync(dir)) {
-    const path = `${dir}/${entry}`;
-
-    // A subdirectory of shipped source is read too, so a module moved into
-    // one is not dropped from the check; the tests and benchmarks are not.
-    if (statSync(path).isDirectory()) {
-      if (entry !== '__tests__' && entry !== '__benchmarks__') {
-        found.push(...coreImports(path));
-      }
-      continue;
-    }
-
-    if (!entry.endsWith('.ts') || entry.endsWith('.test.ts')) {
-      continue;
-    }
-
-    found.push(...coreNamesIn(readFileSync(path, 'utf8')));
-  }
+function coreImports(packageDir: string): string[] {
+  const found = shippedSources(packageDir).flatMap((file) =>
+    coreNamesIn(readFileSync(file, 'utf8'))
+  );
 
   return [...new Set(found)].sort();
 }
 
 /**
- * The core names one source text imports or re-exports, from the root or a
+ * The names one source text imports or re-exports from core or lite, root or
  * subpath, `type`-only ones included. A default binding, a namespace import,
  * an `export *`, a side-effect import, `import x = require()`, `require()` and
  * `import()` are `*`, which no allowlist holds; an alias is reported by the
@@ -599,7 +630,7 @@ function coreNamesIn(source: string): string[] {
   const fromCore = (node: ts.Node | undefined): boolean =>
     node !== undefined &&
     ts.isStringLiteralLike(node) &&
-    /^@platform-sec\/sensitive-string-core(?:\/|$)/.test(node.text);
+    /^@platform-sec\/sensitive-string-(?:core|lite)(?:\/|$)/.test(node.text);
   const found: string[] = [];
 
   const visit = (node: ts.Node): void => {
