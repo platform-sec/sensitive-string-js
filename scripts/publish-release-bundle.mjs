@@ -159,9 +159,16 @@ async function registryVersion(name, version) {
   return response.json();
 }
 
-/** Wait out registry propagation, which took about a minute on the first release. */
+/**
+ * Wait out registry propagation. npm serves a version some minutes after it
+ * accepts the upload (a new name shows only a `0.0.0-stage` placeholder in
+ * between): on 2026-12-18 that took from 1.3 to 6.2 minutes across nine
+ * packages, so the five minutes this used to allow failed a release whose
+ * upload had succeeded. Twenty minutes leaves room for a slow day without
+ * hiding a version that never lands.
+ */
 async function awaitRegistryVersion(name, version) {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
     const record = await registryVersion(name, version);
     if (record !== null) return record;
     await new Promise((resolve) => setTimeout(resolve, 10_000));
