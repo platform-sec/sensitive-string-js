@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-lite",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "The base class of sensitive strings, with no ambient state: explicit reveal contexts, guards and redaction, and every feature on its own entry point",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

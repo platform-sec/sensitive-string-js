@@ -1,5 +1,15 @@
 # @platform-sec/sensitive-string-newrelic
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [5008279]
+- Updated dependencies [2483778]
+- Updated dependencies [add9d92]
+  - @platform-sec/sensitive-string-core@0.8.0
+  - @platform-sec/sensitive-string-scrub@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes

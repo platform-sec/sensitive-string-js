@@ -1,5 +1,21 @@
 # @platform-sec/sensitive-string-llm
 
+## 0.3.0
+
+### Minor Changes
+
+- 2483778: Imports the names core's root no longer exports from the core subpaths that hold them, each package
+  from the ones it uses (`/redact`, `/wrap`, `/classification`, `/template`, `/redaction-marker` or
+  `/reference`). Needs core 0.8.0.
+
+### Patch Changes
+
+- Updated dependencies [5008279]
+- Updated dependencies [2483778]
+- Updated dependencies [add9d92]
+  - @platform-sec/sensitive-string-core@0.8.0
+  - @platform-sec/sensitive-string-scrub@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes

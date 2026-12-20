@@ -1,5 +1,12 @@
 # @platform-sec/sensitive-string-decorators
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [5008279]
+  - @platform-sec/sensitive-string-core@0.8.0
+
 ## 0.1.2
 
 ### Patch Changes

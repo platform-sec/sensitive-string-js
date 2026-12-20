@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-prisma",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Prisma integration for SensitiveString - configured columns read back wrapped, and every write unwraps through an audited reveal",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,8 +39,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-data": "^0.2.1",
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-data": "^0.3.0",
     "@prisma/client": "^7.0.0"
   },
   "devDependencies": {

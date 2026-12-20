@@ -37,7 +37,7 @@ import { frameFile } from './library-files.js';
  * This package's version, kept equal to its manifest's by
  * `scripts/source-versions.mjs`, which `pnpm release:check` runs.
  */
-export const LITE_VERSION = '0.7.0';
+export const LITE_VERSION = '0.8.0';
 
 /** The key, on `globalThis` and on the class's prototype. */
 export const COPY_KEY = Symbol.for('@platform-sec/sensitive-string-lite/copy');

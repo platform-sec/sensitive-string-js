@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-llm",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Prompt scrubbing, an audited external-sink gate, and keyed entity handles for sending data to a language model",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -38,8 +38,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-scrub": "^0.2.1"
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-scrub": "^0.3.0"
   },
   "devDependencies": {
     "@platform-sec/sensitive-string-core": "workspace:*",
