@@ -1,17 +1,17 @@
 ---
-'@platform-sec/sensitive-string-data': patch
-'@platform-sec/sensitive-string-drizzle': patch
-'@platform-sec/sensitive-string-env': patch
-'@platform-sec/sensitive-string-express': patch
-'@platform-sec/sensitive-string-fastify': patch
-'@platform-sec/sensitive-string-http': patch
-'@platform-sec/sensitive-string-llm': patch
-'@platform-sec/sensitive-string-nestjs': patch
-'@platform-sec/sensitive-string-scrub': patch
-'@platform-sec/sensitive-string-secrets': patch
-'@platform-sec/sensitive-string-sops': patch
-'@platform-sec/sensitive-string-typeorm': patch
-'@platform-sec/sensitive-string-zod': patch
+'@platform-sec/sensitive-string-data': minor
+'@platform-sec/sensitive-string-drizzle': minor
+'@platform-sec/sensitive-string-env': minor
+'@platform-sec/sensitive-string-express': minor
+'@platform-sec/sensitive-string-fastify': minor
+'@platform-sec/sensitive-string-http': minor
+'@platform-sec/sensitive-string-llm': minor
+'@platform-sec/sensitive-string-nestjs': minor
+'@platform-sec/sensitive-string-scrub': minor
+'@platform-sec/sensitive-string-secrets': minor
+'@platform-sec/sensitive-string-sops': minor
+'@platform-sec/sensitive-string-typeorm': minor
+'@platform-sec/sensitive-string-zod': minor
 ---
 
 Imports the names core's root no longer exports from the core subpaths that hold them, each package
