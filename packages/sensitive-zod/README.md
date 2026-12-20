@@ -302,7 +302,8 @@ A class mismatch, an unregistered class, and a malformed payload are all reporte
 
 ## Re-exports
 
-For convenience, this package re-exports commonly used items from `@platform-sec/sensitive-string-core`:
+For convenience, this package re-exports commonly used items from `@platform-sec/sensitive-string-core`
+(`safeLog` and `redactInStructure` from its `/redact` subpath):
 
 - `SensitiveString`
 - `SensitivityClass`

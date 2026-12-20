@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { SensitiveString } from '../index.js';
 import {
-  SensitiveString,
   containsSensitive,
   createSensitiveSerializer,
   redactCopy,
@@ -9,7 +9,7 @@ import {
   safeLog,
   safeStringify,
   sensitiveClassesIn,
-} from '../index.js';
+} from '../entry/redact.js';
 
 /**
  * Every redaction walk, driven with objects that refuse to answer.

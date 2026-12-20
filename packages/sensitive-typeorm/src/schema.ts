@@ -1,10 +1,9 @@
-import {
-  compileClassification,
-  hasPolicy,
-  ownOptions,
-  refuseUnreadKeys,
-} from '@platform-sec/sensitive-string-core';
-import type { CompiledClassification, FieldClass } from '@platform-sec/sensitive-string-core';
+import { hasPolicy, ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
+import { compileClassification } from '@platform-sec/sensitive-string-core/classification';
+import type {
+  CompiledClassification,
+  FieldClass,
+} from '@platform-sec/sensitive-string-core/classification';
 import { TypeOrmCacheRefusedError, TypeOrmConfigError, TypeOrmDriftError } from './errors.js';
 import type { DriftFinding } from './errors.js';
 import { hydrateRawRows } from './raw.js';

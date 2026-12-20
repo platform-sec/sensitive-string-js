@@ -8,8 +8,8 @@
  * never reads an ambient one, so code written against it states the missing
  * context where review sees it; this class keeps today's signatures, and
  * today's fallback, for the code already written against them. This file and
- * the root functions made for this class (`facade-functions.ts`) are the only
- * readers of the ambient store.
+ * the functions made for this class that take a context (`facade-wrap.ts`,
+ * `facade-worker.ts`) are the only readers of the ambient store.
  *
  * The operations are members here and nowhere else: the base carries none of
  * them, and a class from `createSensitive()` calls them as functions of the

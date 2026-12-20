@@ -18,9 +18,9 @@ import {
   RenewalNotAllowedError,
   SensitiveString,
   setMemoryHygiene,
-  st,
   withRevealContext,
 } from './index.js';
+import { st } from './entry/template.js';
 import type { RevealDetails } from './index.js';
 import { trackedInstanceCount } from '../../sensitive-lite/src/hygiene.js';
 import { resetMemoryHygiene, resetPolicies } from './testing.js';

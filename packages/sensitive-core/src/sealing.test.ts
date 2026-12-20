@@ -10,9 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createDeterministicRedactor,
   destroySealingKey,
-  fromWorkerPayload,
   getPolicy,
   getSealing,
   registerPolicy,
@@ -22,10 +20,11 @@ import {
   SealingUnavailableError,
   SensitiveString,
   setSealing,
-  st,
-  toWorkerPayload,
   type SensitivityClass,
 } from './index.js';
+import { createDeterministicRedactor } from './entry/deterministic.js';
+import { st } from './entry/template.js';
+import { fromWorkerPayload, toWorkerPayload } from './entry/worker.js';
 import { sealingRingState, setSealingLimits } from '../../sensitive-lite/src/sealing.js';
 import { resetPolicies, resetSealing } from './testing.js';
 

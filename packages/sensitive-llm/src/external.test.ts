@@ -2,13 +2,13 @@ import {
   getPolicy,
   registerPolicy,
   SensitiveString,
-  st,
   withRevealContext,
   type RevealContext,
   type RevealDetails,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '@platform-sec/sensitive-string-core';
+import { st } from '@platform-sec/sensitive-string-core/template';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ExternalSendNotAllowedError, RedactedMarkerError, sendToExternal } from './external.js';

@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { SensitiveString, containsSensitive } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { containsSensitive } from '@platform-sec/sensitive-string-core/redact';
 import convict from 'convict';
 import dotenv from 'dotenv';
 import dotenvExpand from 'dotenv-expand';

@@ -1,15 +1,14 @@
+import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
 import {
-  SensitiveString,
-  ownOptions,
   validateSensitiveFieldConfig,
   wrapSensitiveByPath,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/wrap';
+import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import type {
   CompiledClassification,
   FieldClass,
-  SensitiveFieldConfig,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/classification';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 
 import { compileEnvSpec, emptyCounts, labelFor, ownSpec } from './classify.js';
 import { probeKeys, probeProperty } from './probe.js';

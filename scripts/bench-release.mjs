@@ -264,7 +264,19 @@ function rows(email, token) {
 
 /** Run one operation in this process and print nanoseconds per call. */
 function measure(packageDir, name) {
-  const core = createRequire(path.join(packageDir, 'package.json'))('./dist/index.js');
+  const load = createRequire(path.join(packageDir, 'package.json'));
+  // A release whose root is not the whole API has the rest on subpaths, each a
+  // file in dist/entry; an older one has none, and its root holds every name.
+  const entries = path.join(packageDir, 'dist/entry');
+  const core = Object.assign(
+    {},
+    load('./dist/index.js'),
+    ...(existsSync(entries)
+      ? readdirSync(entries)
+          .filter((file) => file.endsWith('.js'))
+          .map((file) => load(`./dist/entry/${file}`))
+      : [])
+  );
   const operation = OPERATIONS[name];
 
   if (operation === undefined) {

@@ -6,11 +6,10 @@ import {
   SensitiveString,
   RevokedSensitiveValueError,
   getCurrentRevealContext,
-  redactInStructure,
-  safeStringify,
   setMemoryHygiene,
   withRevealContext,
 } from '@platform-sec/sensitive-string-core';
+import { redactInStructure, safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import type {
   AuditContext,
   ISensitiveString,

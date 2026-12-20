@@ -13,6 +13,29 @@ pnpm add @platform-sec/sensitive-string-core
 dependency, released at core's version and declared as a caret range. pnpm and npm install it with core; with Yarn, add it too. The base
 class, `createSensitive()`, the guards and their kinds are imported from lite.
 
+## Entry points
+
+The root loads what `SensitiveString` loads and three small modules more (itself, the brand check
+and lite's `/derive` entry), and exports the class and the base it extends,
+the context functions, the process-wide configuration it reads, the keyed derivation, the brand
+checks, `ownOptions`, `refuseUnreadKeys` and the errors but the handoff's (on `/worker`) and
+`DeterministicRedactionNotAllowedError` (on `/deterministic`). The names that would load more are
+subpaths, loaded only when imported:
+
+| Subpath | What it holds |
+| --- | --- |
+| `/redact` | `safeLog`, `safeStringify`, `redactInStructure`, `redactCopy`, `containsSensitive`, `sensitiveClassesIn`, `createSensitiveSerializer`, `UNREADABLE` |
+| `/wrap` | `wrapSensitiveByPath`, `unwrapSensitiveByPath`, `wrapSensitiveByClassification` and their checks |
+| `/classification` | `compileClassification`, `classifyField` |
+| `/template` | `st`, `sensitiveTemplate` |
+| `/worker` | `toWorkerPayload`, `fromWorkerPayload`, `withWorkerPayload` and the handoff's errors |
+| `/redaction-marker` | `containsRedactionMarker`, `redactionMatchers`, `MARKER_PREFIX` |
+| `/reference` | the secret reference format |
+| `/deterministic` | `deterministicRedaction`, `createDeterministicRedactor`, `DeterministicRedactionNotAllowedError` |
+| `/winston` | `sensitiveFormat` |
+| `/patterns` | `patterns` |
+| `/testing` | the five resets of the process-wide state |
+
 ## Requirements
 
 - Node.js 22.12+
@@ -22,11 +45,8 @@ class, `createSensitive()`, the guards and their kinds are imported from lite.
 
 ```typescript
 import { readFileSync } from 'node:fs';
-import {
-  SensitiveString,
-  safeLog,
-  withRevealContext
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, withRevealContext } from '@platform-sec/sensitive-string-core';
+import { safeLog } from '@platform-sec/sensitive-string-core/redact';
 
 // Read secret from vault-injected file mount (e.g., Kubernetes secrets, HashiCorp Vault)
 const apiKey = new SensitiveString(
@@ -84,10 +104,10 @@ const raw = apiKey.reveal({ name: 'api-call', reason: 'authenticating' });
 When receiving data from external services (payment gateways, identity providers, etc.), use `wrapSensitiveByPath` to protect sensitive fields:
 
 ```typescript
-import { 
+import {
   wrapSensitiveByPath,
   SensitiveFieldConfig,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/wrap';
 
 // 1. Define which fields are sensitive
 const WEBHOOK_SENSITIVE_FIELDS: SensitiveFieldConfig = {
@@ -144,7 +164,7 @@ body supplied and `wrapped.isAdmin` reads what the body read. The same rule appl
 Use `validateSensitiveFieldConfig` in tests to catch path typos:
 
 ```typescript
-import { validateSensitiveFieldConfig } from '@platform-sec/sensitive-string-core';
+import { validateSensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 
 test('sensitive field config matches payload structure', () => {
   const samplePayload = { /* your sample webhook */ };
@@ -180,7 +200,10 @@ default. Its spec is the classification spec the secrets and env layers use,
 string leaf the spec does not call `'plain'` is wrapped:
 
 ```typescript
-import { wrapSensitiveByClassification, checkClassifiedFieldsWrapped } from '@platform-sec/sensitive-string-core';
+import {
+  wrapSensitiveByClassification,
+  checkClassifiedFieldsWrapped,
+} from '@platform-sec/sensitive-string-core/wrap';
 
 // Keep two headers readable, wrap every other one, named or not.
 const headers = wrapSensitiveByClassification(req.headers, {

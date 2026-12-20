@@ -1,9 +1,9 @@
 import { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
+import type { SensitivityClass } from '@platform-sec/sensitive-string-core';
 import type {
   SensitiveFieldConfig,
   SensitiveFieldOptions,
-  SensitivityClass,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/wrap';
 
 /**
  * Path segments that core's `getByPath` and `setByPath` refuse to walk.

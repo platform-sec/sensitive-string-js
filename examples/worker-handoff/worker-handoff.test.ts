@@ -1,10 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import {
-  SensitiveString,
-  UnauditedWorkerError,
-  withRevealContext,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, withRevealContext } from '@platform-sec/sensitive-string-core';
+import { UnauditedWorkerError } from '@platform-sec/sensitive-string-core/worker';
 import type { RevealDetails } from '@platform-sec/sensitive-string-core';
 
 import { SIGNER_FILE, signBatch, signerPayload } from './worker-handoff.js';

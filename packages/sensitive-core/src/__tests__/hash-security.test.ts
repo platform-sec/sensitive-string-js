@@ -18,9 +18,9 @@ import {
   RevokedSensitiveValueError,
   SensitiveString,
   registerPolicy,
-  safeStringify,
   withRevealContext,
 } from '../index.js';
+import { safeStringify } from '../entry/redact.js';
 import type { RevealAccess, RevealContext, SensitivityClass } from '../index.js';
 import { resetPolicies } from '../testing.js';
 

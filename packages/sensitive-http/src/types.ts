@@ -1,9 +1,9 @@
 import type {
   RevealContext,
-  SensitiveFieldConfig,
   SensitivityClass,
   SensitiveString,
 } from '@platform-sec/sensitive-string-core';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 
 import type { AuthHeader } from './auth.js';
 

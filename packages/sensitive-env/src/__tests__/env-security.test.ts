@@ -2,16 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  SensitiveString,
-  redactInStructure,
-  safeStringify,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { redactInStructure, safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import {
   containsSensitive,
   redactCopy,
   sensitiveClassesIn,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/redact';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 
 import { commonSecretNameRules } from '../classify.js';

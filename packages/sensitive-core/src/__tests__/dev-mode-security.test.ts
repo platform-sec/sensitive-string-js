@@ -1,12 +1,7 @@
 import * as util from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  safeStringify,
-  SensitiveString,
-  setDevMode,
-  withDevMode,
-  redactInStructure,
-} from '../index.js';
+import { SensitiveString, setDevMode, withDevMode } from '../index.js';
+import { safeStringify, redactInStructure } from '../entry/redact.js';
 import type { DevInfo } from '../index.js';
 
 const CANARY = 'LEAKED_SECRET_dev_test_xyz789';

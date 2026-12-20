@@ -10,12 +10,8 @@
  * See `worker-consume.mjs` for why this imports the package by name.
  */
 import { parentPort } from 'node:worker_threads';
-import {
-  SensitiveString,
-  toWorkerPayload,
-  withRevealContext,
-  withWorkerPayload,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString, withRevealContext } from '@platform-sec/sensitive-string-core';
+import { toWorkerPayload, withWorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 parentPort.on('message', (message) => {
   if (message?.mode === 'build') {

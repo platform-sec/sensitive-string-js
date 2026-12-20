@@ -51,12 +51,12 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { writeHeapSnapshot } from 'node:v8';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
 import {
-  SensitiveString,
   fromWorkerPayload,
   toWorkerPayload,
   withWorkerPayload,
-} from '@platform-sec/sensitive-string-core';
+} from '@platform-sec/sensitive-string-core/worker';
 
 /** Collect hard enough that a released representation is actually gone. */
 function collect() {

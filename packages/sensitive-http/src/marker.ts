@@ -1,4 +1,8 @@
-import { MARKER_PREFIX, ownOptions, redactionMatchers } from '@platform-sec/sensitive-string-core';
+import { ownOptions } from '@platform-sec/sensitive-string-core';
+import {
+  MARKER_PREFIX,
+  redactionMatchers,
+} from '@platform-sec/sensitive-string-core/redaction-marker';
 
 import { MarkerLeakError } from './errors.js';
 

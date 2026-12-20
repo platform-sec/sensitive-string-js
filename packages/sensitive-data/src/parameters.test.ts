@@ -1,4 +1,5 @@
-import { SensitiveString, containsRedactionMarker } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 import { describe, expect, it } from 'vitest';
 import type { Offence } from './parameters.js';
 import { findUnsafeParameter, parameterEntries, redactParameters } from './parameters.js';

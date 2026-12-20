@@ -6,9 +6,9 @@ import {
   RevealLimitExceededError,
   RevealRateLimitError,
   SensitiveString,
-  st,
   withRevealContext,
 } from '../index.js';
+import { st } from '../entry/template.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
 import { resetPolicies } from '../testing.js';
 

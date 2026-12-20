@@ -746,11 +746,11 @@ export function checkClassifiedFieldsWrapped(
  * `unwrapSensitiveByPath()` with the context required: pass `undefined` to
  * state that there is none. Each instance is read through the base's gate under
  * exactly this context, a `SensitiveString` included, whose own `reveal()` would
- * fill a missing one from the ambient context. The root's `unwrapSensitiveByPath` is this with a
- * missing context filled from the ambient one, and documents what both do.
+ * fill a missing one from the ambient context. Core's `unwrapSensitiveByPath`, from its `/wrap`
+ * subpath, is this with a missing context filled from the ambient one, and documents what both do.
  *
- * Not exported from the package root, which has the facade's function under
- * this name; lite's `/wrap` entry point exports it.
+ * Lite's `/wrap` entry point exports it; core's `/wrap` has the facade's function under this
+ * name.
  */
 export function unwrapSensitiveByPath<T extends object>(
   obj: T,

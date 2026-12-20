@@ -1,18 +1,16 @@
 import { inspect } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SensitiveString, observeRedactions, registerPolicy } from './index.js';
 import {
-  SensitiveString,
   containsSensitive,
   createSensitiveSerializer,
-  observeRedactions,
   redactCopy,
   redactInStructure,
-  registerPolicy,
   safeLog,
   safeStringify,
   sensitiveClassesIn,
-  sensitiveFormat,
-} from './index.js';
+} from './entry/redact.js';
+import { sensitiveFormat } from './entry/winston.js';
 import type { RedactionEvent } from './index.js';
 import { redactionObservers } from '../../sensitive-lite/src/redaction-observer.js';
 import { resetPolicies, resetSealing } from './testing.js';

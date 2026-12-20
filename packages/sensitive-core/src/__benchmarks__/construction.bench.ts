@@ -17,7 +17,7 @@ import {
   hasPolicy,
   getRegisteredClasses,
 } from '../../../sensitive-lite/src/policy.js';
-import { st } from '../facade-functions.js';
+import { st } from '../facade-template.js';
 import { benchFloor, consume, LENGTHS, TOKEN, valueOfLength } from './fixtures.js';
 
 /**

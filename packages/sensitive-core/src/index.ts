@@ -12,9 +12,15 @@
  * - AsyncLocalStorage context propagation
  * - An explicit handoff across worker threads and child processes
  *
+ * The root loads what `SensitiveString` loads, itself, the brand check and
+ * lite's `/derive` entry, and nothing more. The rest is a subpath, loaded only when imported: `/redact` (`safeLog`,
+ * `safeStringify` and the other structure walks), `/wrap`, `/classification`,
+ * `/template` (`st`), `/worker`, `/redaction-marker`, `/reference`,
+ * `/deterministic`, `/winston` and `/patterns`.
+ *
  * @example
  * ```ts
- * import { SensitiveString, safeLog, withRevealContext } from '@platform-sec/sensitive-string-core';
+ * import { SensitiveString, withRevealContext } from '@platform-sec/sensitive-string-core';
  *
  * // Create a sensitive value
  * const apiKey = new SensitiveString(process.env.API_KEY!, 'credential', 'api_key');
@@ -161,43 +167,6 @@ export type { DestinationKind } from '@platform-sec/sensitive-string-lite/destin
 export { UnreleasedSensitiveValueError } from '@platform-sec/sensitive-string-lite/release';
 export type { ReleaseStatus } from '@platform-sec/sensitive-string-lite/release';
 
-// Worker thread and child process handoff
-export { toWorkerPayload, fromWorkerPayload, withWorkerPayload } from './facade-functions.js';
-export type {
-  AnySensitiveValues,
-  SensitiveStringValues as SensitiveValues,
-  WorkerPayload,
-} from './facade-functions.js';
-export {
-  MalformedWorkerPayloadError,
-  ConsumedWorkerPayloadError,
-  MissingWorkerValueError,
-  UnregisteredClassError,
-  UnauditedWorkerError,
-  UnportableDataError,
-  UnshareableConstraintError,
-} from '@platform-sec/sensitive-string-lite/worker';
-export type {
-  WorkerTransport,
-  PortableRevealContext,
-  WorkerPayloadOptions,
-  WorkerPayloadValues,
-  FromWorkerPayloadOptions,
-  ReceivedWorkerPayload,
-} from '@platform-sec/sensitive-string-lite/worker';
-
-// The reference wire format. Minting and resolving live in
-// `@platform-sec/sensitive-string-secrets`, which is the layer that knows the
-// store, the version and the credentials; the format lives here because the
-// walks that meet one on the way to a log line do.
-export {
-  REFERENCE_VERSION,
-  carriesReferenceMarker,
-  isSensitiveValueReference,
-  referenceFormatVersion,
-} from '@platform-sec/sensitive-string-lite/reference';
-export type { SensitiveValueReference } from '@platform-sec/sensitive-string-lite/reference';
-
 // Memory hygiene. `clear()` drops the library's reference to the plaintext and
 // nothing else: JavaScript cannot zero a string, and whether the library held
 // the last reference is a property of the calling code. The two switches are
@@ -254,9 +223,6 @@ export type {
   RedactionSurface,
 } from '@platform-sec/sensitive-string-lite/redaction-observer';
 
-// Anchored patterns for common sensitive-value formats
-export { patterns } from '@platform-sec/sensitive-string-lite/patterns';
-
 // Keyed derivation, shared by deterministic redaction and by LLM entity
 // handles. One implementation, because a truncated keyed HMAC over a
 // low-entropy value has exactly one correct shape.
@@ -270,25 +236,6 @@ export {
 } from '@platform-sec/sensitive-string-lite/derive';
 export type { KeyedDerivationOptions } from '@platform-sec/sensitive-string-lite/derive';
 
-// Deterministic redaction, the first caller of that derivation inside core. It
-// changes what redacted output means, so it is opt-in through a registered
-// policy and never a default.
-export {
-  createDeterministicRedactor,
-  deterministicRedaction,
-  DeterministicRedactionNotAllowedError,
-} from '@platform-sec/sensitive-string-lite/deterministic';
-export type { DeterministicRedactorOptions } from '@platform-sec/sensitive-string-lite/deterministic';
-
-// Template literals
-export { sensitiveTemplate, st } from './facade-functions.js';
-export type {
-  SensitiveTemplateOptions,
-  SensitiveTemplateTag,
-  SensitiveTemplate,
-} from './facade-functions.js';
-export type { TemplateValue } from '@platform-sec/sensitive-string-lite/template';
-
 // Policy management
 export { defaultCombineClasses } from '@platform-sec/sensitive-string-lite';
 export {
@@ -301,15 +248,6 @@ export {
 } from '@platform-sec/sensitive-string-lite/registry';
 export type { RegisterPolicyOptions } from '@platform-sec/sensitive-string-lite/registry';
 
-// Recognizing this library's own redacted output, for the guards that refuse to
-// hand a redaction onward: a write that would persist one, a request body that
-// would transmit one, a column read that hands one back as if it were a value.
-export {
-  containsRedactionMarker,
-  redactionMatchers,
-  MARKER_PREFIX,
-} from '@platform-sec/sensitive-string-lite/redaction-marker';
-
 // Context management
 export {
   withRevealContext,
@@ -317,60 +255,3 @@ export {
   createChildContext,
   withAuditedReveals,
 } from './context.js';
-
-// The marker a redaction substitutes for an object it could not read at all.
-// Exported because it appears in output, so a caller asserting on redacted
-// values needs a name for it rather than a string literal.
-export { UNREADABLE } from '@platform-sec/sensitive-string-lite/redact';
-
-// Redaction helpers
-export {
-  redactInStructure,
-  safeLog,
-  safeStringify,
-  createSensitiveSerializer,
-  containsSensitive,
-  sensitiveClassesIn,
-} from '@platform-sec/sensitive-string-lite/redact';
-export type { SafeStringifyOptions } from '@platform-sec/sensitive-string-lite/redact';
-export { redactCopy } from '@platform-sec/sensitive-string-lite/redact';
-
-// Winston format
-export { sensitiveFormat } from '@platform-sec/sensitive-string-lite/winston';
-export type {
-  SensitiveFormatOptions,
-  WinstonFormat,
-  WinstonInfo,
-} from '@platform-sec/sensitive-string-lite/winston';
-
-// Field classification, shared by the integrations that decide which keys of a
-// decoded payload get wrapped
-export {
-  compileClassification,
-  classifyField,
-} from '@platform-sec/sensitive-string-lite/classification';
-export type {
-  FieldClass,
-  ClassificationRule,
-  ClassificationSpec,
-  CompiledClassification,
-} from '@platform-sec/sensitive-string-lite/classification';
-
-// Bulk wrapping: by an enumerated path list when the payload's shape is known,
-// and by classification when its keys are not the caller's to enumerate
-export {
-  wrapSensitiveByPath,
-  unwrapSensitiveByPath,
-  wrapSensitiveByClassification,
-} from './facade-functions.js';
-export {
-  validateSensitiveFieldConfig,
-  checkSensitiveFieldsWrapped,
-  checkClassifiedFieldsWrapped,
-} from '@platform-sec/sensitive-string-lite/wrap';
-export type {
-  SensitiveFieldConfig,
-  SensitiveFieldOptions,
-  WrappedResult,
-  ClassifiedWrapOptions,
-} from '@platform-sec/sensitive-string-lite/wrap';

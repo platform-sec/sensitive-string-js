@@ -6,7 +6,7 @@ import {
   TypeOrmMarkerReadError,
   TypeOrmWriteRefusedError,
 } from '../errors.js';
-import { redactionMatchers } from '@platform-sec/sensitive-string-core';
+import { redactionMatchers } from '@platform-sec/sensitive-string-core/redaction-marker';
 import { defineSchema } from '../schema.js';
 import { sensitiveColumn } from '../transformer.js';
 import { CANARY, KEY_CANARY, makeDataSource, rawRows, testSchema } from './fixtures.js';

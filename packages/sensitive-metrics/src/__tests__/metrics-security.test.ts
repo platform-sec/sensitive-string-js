@@ -2,10 +2,8 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -13,17 +11,18 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { createSocket } from 'node:dgram';
 import type { Socket } from 'node:dgram';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import * as ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   RevealLimitExceededError,
   RevokedSensitiveValueError,
   SensitiveString,
-  deterministicRedaction,
   observeRedactions,
   registerPolicy,
 } from '@platform-sec/sensitive-string-core';
+import { deterministicRedaction } from '@platform-sec/sensitive-string-core/deterministic';
 import type { RedactionEvent } from '@platform-sec/sensitive-string-core';
 import { createMetricsCollector } from '../collector.js';
 import type { MetricsCollector } from '../collector.js';
@@ -514,51 +513,171 @@ describe('the collector never reads the value it counts', () => {
       'SensitivityClass',
     ]);
 
-    const imported = coreImports(resolve(process.cwd(), 'packages/sensitive-metrics/src'));
+    const packageDir = resolve(process.cwd(), 'packages/sensitive-metrics');
+    const imported = coreImports(packageDir);
+
+    expect(shippedSources(packageDir).map((file) => file.slice(packageDir.length + 1))).toContain(
+      'src/collector.ts'
+    );
+    expect(shippedSources(packageDir).filter((file) => /\.test\.ts$|__tests__/.test(file))).toEqual(
+      []
+    );
 
     expect(imported.filter((name) => !allowed.has(name))).toEqual([]);
     // An empty pass is impossible: the walk has to have found the real ones.
     expect(imported).toContain('observeRedactions');
     expect(imported).toContain('trackedInstanceCount');
   });
+
+  it('sees an import from a core subpath, which shipped source has none of yet', () => {
+    expect(
+      coreNamesIn(
+        [
+          "import { safeLog } from '@platform-sec/sensitive-string-core/redact';",
+          "import * as walks from '@platform-sec/sensitive-string-core/redact';",
+          'export { st } from "@platform-sec/sensitive-string-core/template";',
+          "import { safeLog as log } from '@platform-sec/sensitive-string-core/redact';",
+          "import walk, { redactCopy } from '@platform-sec/sensitive-string-core/redact';",
+          "import '@platform-sec/sensitive-string-core/redact';",
+          "const r = require('@platform-sec/sensitive-string-core/redact');",
+          "import {\n  // the 'walks' } here\n  redactInStructure,\n} from '@platform-sec/sensitive-string-core/redact';",
+          "import{safeStringify}from'@platform-sec/sensitive-string-core/redact';",
+          "/** import { containsSensitive } from '@platform-sec/sensitive-string-core/redact'; */",
+        ].join('\n')
+      )
+    ).toEqual([
+      'safeLog',
+      '*',
+      'st',
+      'safeLog',
+      '*',
+      'redactCopy',
+      '*',
+      '*',
+      'redactInStructure',
+      'safeStringify',
+    ]);
+  });
 });
 
 /**
- * Every name shipped source imports from core, tests excluded.
- *
- * Deliberately crude: a regex over the import statements rather than a parse,
- * which is enough because this package has a handful of files and one import
- * style. A name it cannot see is a name in a file written differently, which
- * is a reason to widen the list here rather than to loosen the pattern.
+ * The source files the package's build compiles, which is what ships: the
+ * files its tsconfig includes, and every file one of them imports, wherever it
+ * sits. A file is chosen by what the compiler would emit rather than by its
+ * folder, since `exclude` does not keep out a file an included one imports.
  */
-function coreImports(dir: string): string[] {
-  const found: string[] = [];
+function shippedSources(packageDir: string): string[] {
+  const configPath = join(packageDir, 'tsconfig.json');
+  const config = ts.parseJsonConfigFileContent(
+    ts.readConfigFile(configPath, (path) => ts.sys.readFile(path)).config,
+    ts.sys,
+    packageDir
+  );
+  const seen = new Set<string>();
+  const pending = [...config.fileNames];
 
-  for (const entry of readdirSync(dir)) {
-    const path = `${dir}/${entry}`;
-
-    if (statSync(path).isDirectory()) {
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    if (seen.has(file)) {
       continue;
     }
+    seen.add(file);
 
-    if (!entry.endsWith('.ts') || entry.endsWith('.test.ts')) {
-      continue;
-    }
+    const { importedFiles } = ts.preProcessFile(readFileSync(file, 'utf8'), true, true);
 
-    const source = readFileSync(path, 'utf8');
-    const pattern =
-      /import(?:\s+type)?\s*\{([^}]*)\}\s*from\s*'@platform-sec\/sensitive-string-core'/g;
+    for (const { fileName } of importedFiles) {
+      if (!fileName.startsWith('.')) {
+        continue;
+      }
+      const base = resolve(dirname(file), fileName).replace(/\.js$/, '');
+      const target = [`${base}.ts`, join(base, 'index.ts')].find((path) => existsSync(path));
 
-    for (const match of source.matchAll(pattern)) {
-      for (const name of (match[1] ?? '').split(',')) {
-        const trimmed = name.trim().replace(/^type\s+/, '');
-
-        if (trimmed !== '') {
-          found.push(trimmed);
-        }
+      if (target !== undefined) {
+        pending.push(target);
       }
     }
   }
 
+  return [...seen].sort();
+}
+
+/**
+ * Every name the shipped source imports from core or lite.
+ *
+ * Read with the TypeScript parser: a pattern over the text missed a default
+ * import, a comment inside a clause and a statement with no spaces, each of
+ * which compiles. Lite counts as core: its subpaths carry the same names, and
+ * it resolves from every package in the workspace. A name it cannot see now is
+ * one reached without naming either package in a literal, which no reading of
+ * the text can follow.
+ */
+function coreImports(packageDir: string): string[] {
+  const found = shippedSources(packageDir).flatMap((file) =>
+    coreNamesIn(readFileSync(file, 'utf8'))
+  );
+
   return [...new Set(found)].sort();
+}
+
+/**
+ * The names one source text imports or re-exports from core or lite, root or
+ * subpath, `type`-only ones included. A default binding, a namespace import,
+ * an `export *`, a side-effect import, `import x = require()`, `require()` and
+ * `import()` are `*`, which no allowlist holds; an alias is reported by the
+ * name it imports.
+ */
+function coreNamesIn(source: string): string[] {
+  const file = ts.createSourceFile('module.ts', source, ts.ScriptTarget.Latest, false);
+  const fromCore = (node: ts.Node | undefined): boolean =>
+    node !== undefined &&
+    ts.isStringLiteralLike(node) &&
+    /^@platform-sec\/sensitive-string-(?:core|lite)(?:\/|$)/.test(node.text);
+  const found: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && fromCore(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+
+      if (clause === undefined || clause.name !== undefined) {
+        found.push('*');
+      }
+      if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
+        found.push('*');
+      }
+      if (bindings !== undefined && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          found.push((element.propertyName ?? element.name).text);
+        }
+      }
+    } else if (ts.isExportDeclaration(node) && fromCore(node.moduleSpecifier)) {
+      const clause = node.exportClause;
+
+      if (clause !== undefined && ts.isNamedExports(clause)) {
+        for (const element of clause.elements) {
+          found.push((element.propertyName ?? element.name).text);
+        }
+      } else {
+        found.push('*');
+      }
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      fromCore(node.moduleReference.expression)
+    ) {
+      found.push('*');
+    } else if (
+      ts.isCallExpression(node) &&
+      fromCore(node.arguments[0]) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require') ||
+        ts.isCallExpression(node.expression))
+    ) {
+      found.push('*');
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(file);
+  return found;
 }

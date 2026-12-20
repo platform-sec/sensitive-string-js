@@ -24,12 +24,10 @@
  */
 
 import { createHmac } from 'node:crypto';
-import {
-  SensitiveString,
-  toWorkerPayload,
-  withWorkerPayload,
-} from '@platform-sec/sensitive-string-core';
-import type { RevealContext, WorkerPayload } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { toWorkerPayload, withWorkerPayload } from '@platform-sec/sensitive-string-core/worker';
+import type { RevealContext } from '@platform-sec/sensitive-string-core';
+import type { WorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 /** The worker's entry file, recorded in the audit record as the destination. */
 export const SIGNER_FILE = './signer.js';

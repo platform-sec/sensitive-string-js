@@ -1,9 +1,9 @@
 import {
   ownOptions,
-  sensitiveTemplate,
   type SensitiveString,
   type SensitivityClass,
 } from '@platform-sec/sensitive-string-core';
+import { sensitiveTemplate } from '@platform-sec/sensitive-string-core/template';
 
 import { handlePattern } from './handle.js';
 import type { RehydrateOptions, RehydrateResult } from './types.js';

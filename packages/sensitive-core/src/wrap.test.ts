@@ -9,7 +9,7 @@ import {
   wrapSensitiveByPath,
   unwrapSensitiveByPath,
   wrapSensitiveByClassification,
-} from './facade-functions.js';
+} from './facade-wrap.js';
 import { SensitiveString } from './facade.js';
 import { withRevealContext } from './context.js';
 import { safeStringify } from '../../sensitive-lite/src/redact.js';

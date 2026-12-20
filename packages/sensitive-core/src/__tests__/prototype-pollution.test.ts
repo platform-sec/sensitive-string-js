@@ -21,7 +21,6 @@ import {
   deriveKeyedToken,
   DestinationRestrictedError,
   EnvironmentRestrictedError,
-  fromWorkerPayload,
   getEnvironmentInfo,
   getPolicy,
   ownOptions,
@@ -31,14 +30,13 @@ import {
   setDevMode,
   setEnvironmentInfo,
   setSealing,
-  sensitiveTemplate,
-  toWorkerPayload,
-  UnauditedWorkerError,
   withRevealContext,
-  wrapSensitiveByClassification,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import { sensitiveTemplate } from '../entry/template.js';
+import { fromWorkerPayload, toWorkerPayload, UnauditedWorkerError } from '../entry/worker.js';
+import { wrapSensitiveByClassification } from '../entry/wrap.js';
 import { resetEnvironmentInfo, resetPolicies, resetSealing } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_pollution_q8w7e6';

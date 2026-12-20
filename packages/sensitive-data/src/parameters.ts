@@ -1,8 +1,5 @@
-import {
-  Sensitive,
-  containsRedactionMarker,
-  isSensitiveValue,
-} from '@platform-sec/sensitive-string-core';
+import { Sensitive, isSensitiveValue } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 
 /**
  * The bound parameters of a statement, on their way to a driver or to a log.

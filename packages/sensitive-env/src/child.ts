@@ -1,4 +1,5 @@
-import { containsRedactionMarker, Sensitive } from '@platform-sec/sensitive-string-core';
+import { Sensitive } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 import type { RevealContext } from '@platform-sec/sensitive-string-core';
 
 import { ChildEnvRefusedError } from './types.js';

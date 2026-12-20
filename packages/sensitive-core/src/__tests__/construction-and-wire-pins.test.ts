@@ -25,9 +25,9 @@ import {
   revokeByLabel,
   revokeByPattern,
   setEnvironmentInfo,
-  st,
   withDevMode,
 } from '../index.js';
+import { st } from '../entry/template.js';
 import type {
   RevealContext,
   RevealDetails,

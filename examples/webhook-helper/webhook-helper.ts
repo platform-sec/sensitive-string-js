@@ -21,12 +21,12 @@
  * ```
  */
 
-import { wrapSensitiveByPath, unwrapSensitiveByPath } from '@platform-sec/sensitive-string-core';
-import type {
-  SensitiveFieldConfig,
-  RevealContext,
-  SensitiveString,
-} from '@platform-sec/sensitive-string-core';
+import {
+  wrapSensitiveByPath,
+  unwrapSensitiveByPath,
+} from '@platform-sec/sensitive-string-core/wrap';
+import type { RevealContext, SensitiveString } from '@platform-sec/sensitive-string-core';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 
 // ============================================================
 // Generic Helper Functions

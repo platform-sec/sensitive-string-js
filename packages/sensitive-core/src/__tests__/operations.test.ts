@@ -17,19 +17,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   getPolicy,
   registerPolicy,
-  fromWorkerPayload,
   SensitiveString,
-  st,
-  toWorkerPayload,
-  unwrapSensitiveByPath,
   withDevMode,
   withRevealContext,
-  wrapSensitiveByPath,
   type RevealContext,
   type RevealDetails,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import { st } from '../entry/template.js';
+import { fromWorkerPayload, toWorkerPayload } from '../entry/worker.js';
+import { unwrapSensitiveByPath, wrapSensitiveByPath } from '../entry/wrap.js';
 import { createSensitive } from '@platform-sec/sensitive-string-lite';
 import { devModeObserver } from '@platform-sec/sensitive-string-lite/dev-mode';
 import { revocationGuardKind, revoke } from '@platform-sec/sensitive-string-lite/revocation';
@@ -571,7 +569,9 @@ describe('development mode names the caller of a builder, not the builder', () =
     'template.ts',
     'wrap.ts',
     'worker.ts',
-    'facade-functions.ts',
+    'facade-template.ts',
+    'facade-wrap.ts',
+    'facade-worker.ts',
     'facade.ts',
     'sensitive-string.ts',
     'observer.ts',

@@ -89,7 +89,8 @@ dependency, released at core's version and declared as a caret range. pnpm and n
 ### Basic Usage
 
 ```typescript
-import { SensitiveString, safeLog } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { safeLog } from '@platform-sec/sensitive-string-core/redact';
 
 // Create sensitive values
 const token = new SensitiveString('sk-abc123secret', 'credential', 'session_token');
@@ -566,7 +567,8 @@ source uses the group name itself. The returned group record has a null prototyp
 named-group records and preventing special group names from altering an object prototype.
 
 ```typescript
-import { patterns, SensitiveString } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { patterns } from '@platform-sec/sensitive-string-core/patterns';
 
 const email = new SensitiveString('user@example.com', 'sensitive', 'email');
 
@@ -832,7 +834,8 @@ and the result inherits the most restrictive interpolated class through the same
 `concat()` uses.
 
 ```typescript
-import { SensitiveString, st } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { st } from '@platform-sec/sensitive-string-core/template';
 
 const apiKey = new SensitiveString('sk_live_abc123', 'credential', 'api_key');
 const userId = new SensitiveString('user_456', 'sensitive', 'user_id');
@@ -1960,7 +1963,8 @@ usually the question being asked. Registering this policy replaces the constant 
 derived from the value, so the lines that share a subject look like they do:
 
 ```typescript
-import { deterministicRedaction, registerPolicy } from '@platform-sec/sensitive-string-core';
+import { registerPolicy } from '@platform-sec/sensitive-string-core';
+import { deterministicRedaction } from '@platform-sec/sensitive-string-core/deterministic';
 
 registerPolicy(
   deterministicRedaction('sensitive', { key: process.env.REDACTION_HMAC_KEY! }),
@@ -2728,20 +2732,28 @@ no ambient context, no process-global switch. Each
 feature is a subpath loaded only when it is imported: the guards (`/ttl`, `/budget`, `/revocation`,
 `/environment`, `/destination`, `/release`), the operations (`/strings`, `/regex`, `/hash`,
 `/mask`), `/sealing`, `/dev-mode`, `/hygiene`, `/redaction-observer`, the builders made for a class
-(`/template`, `/wrap`, `/worker`), the adapters (`/winston`, `/bson`) and the rest. Core's root
-exports what it always has, and the names below come from lite.
+(`/template`, `/wrap`, `/worker`), the adapters (`/winston`, `/bson`) and the rest.
+
+Core works the same way. Its root loads what `SensitiveString` loads and three small modules more
+(itself, the brand check and lite's `/derive` entry), and exports the class and the base it extends, the context functions, the process-wide configuration it reads (policies,
+environment, revocation, sealing, development mode, memory hygiene, redaction observers), the keyed
+derivation, the brand checks, `ownOptions`, `refuseUnreadKeys` and the errors but the handoff's and
+deterministic redaction's. The names that would load more are
+subpaths of core, named as lite's are: `/redact` (`safeLog`, `safeStringify` and the other
+structure walks), `/wrap`, `/classification`, `/template` (`st`), `/worker`, `/redaction-marker`,
+`/reference`, `/deterministic`, `/winston` and `/patterns`.
 
 Most names mean the same thing from either package, because core re-exports lite's. Five do not:
 core's take or describe a context that may be left out and is filled from the ambient one, and
 lite's require it, since lite has no ambient context.
 
-| Name | From core's root | From lite |
+| Name | From core | From lite |
 | --- | --- | --- |
-| `toWorkerPayload()` | context optional, ambient filled | `/worker`, context required |
-| `unwrapSensitiveByPath()` | context optional, ambient filled | `/wrap`, context required |
-| `WorkerPayload` | a payload of `SensitiveString` values | `/worker`, a payload of any class's values |
-| `SensitiveValues` | a record of `SensitiveString` values | `/worker`, a record of any class's values |
-| `AnySensitiveValues` | a record of `SensitiveString` values, of any sensitivity class | `/worker`, a record of any class's values |
+| `toWorkerPayload()` | `/worker`, context optional, ambient filled | `/worker`, context required |
+| `unwrapSensitiveByPath()` | `/wrap`, context optional, ambient filled | `/wrap`, context required |
+| `WorkerPayload` | `/worker`, a payload of `SensitiveString` values | `/worker`, a payload of any class's values |
+| `SensitiveValues` | `/worker`, a record of `SensitiveString` values | `/worker`, a record of any class's values |
+| `AnySensitiveValues` | `/worker`, a record of `SensitiveString` values, of any sensitivity class | `/worker`, a record of any class's values |
 
 A class's constructor takes `SensitiveOptions`: `guards` and `sealed`. The options that build a
 guard for you (`ttl`, `maxReveals`, `restrictions` and the rest of `SensitiveStringOptions`) are
@@ -2928,10 +2940,10 @@ storage, because one is handed the plaintext of every value it seals. `isSealed`
 
 A class from `createSensitive()` never reads the ambient context. Its values are read under the
 context each call passes and no other, so `withRevealContext()` reaches them only through a
-function that fills the context: the root's `toWorkerPayload()` and `unwrapSensitiveByPath()`, and
+function that fills the context: core's `toWorkerPayload()` (`/worker`) and `unwrapSensitiveByPath()` (`/wrap`), and
 a `SensitiveString`'s `equals()` reading one as its operand. Anywhere else no audit hook it
 installs is called and no policy sees it. `SensitiveString` fills a missing context from the
-ambient one in each of its members, as it always has. So do the root functions, whatever the class
+ambient one in each of its members, as it always has. So do core's `/worker` and `/wrap` functions, whatever the class
 of the values they are handed: `toWorkerPayload()` and `unwrapSensitiveByPath()` fill the context,
 `fromWorkerPayload()` forwards the ambient audit hook, and `withWorkerPayload()` installs the
 payload's context as the ambient one. The builders made for a class follow the class: a tag from `templateFor(cls)` has only the
@@ -3063,8 +3075,8 @@ an instance knows a path and not which store it is in. Minting takes the record.
 
 A reference carries no secret material, so every redaction walk emits it as it is and
 `containsSensitive()` answers false for one: being able to see which secret a job refers to is the
-point of passing references at all. `@platform-sec/sensitive-string-core` exports the format and the
-`isSensitiveValueReference()` guard; minting and resolving live in
+point of passing references at all. `@platform-sec/sensitive-string-core/reference` exports the
+format and the `isSensitiveValueReference()` guard; minting and resolving live in
 `@platform-sec/sensitive-string-secrets`, which is the layer that knows the store, the version and
 the credentials. Full documentation is in [that package's
 README](packages/sensitive-secrets/README.md#references-send-a-pointer-not-a-value).
@@ -3084,7 +3096,7 @@ instances on the far side, with the context's `name`, `reason` and `tags` carrie
 ```typescript
 // main thread
 import { Worker } from 'node:worker_threads';
-import { toWorkerPayload } from '@platform-sec/sensitive-string-core';
+import { toWorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 const worker = new Worker(workerFile, {
   workerData: toWorkerPayload({ token }, { worker: workerFile, data: { batchSize: 100 } }),
@@ -3094,7 +3106,7 @@ const worker = new Worker(workerFile, {
 ```typescript
 // worker
 import { workerData } from 'node:worker_threads';
-import { withWorkerPayload } from '@platform-sec/sensitive-string-core';
+import { withWorkerPayload } from '@platform-sec/sensitive-string-core/worker';
 
 await withWorkerPayload<{ token: SensitiveString<'credential'> }>(
   workerData,
@@ -3231,7 +3243,7 @@ async login(
 
 ```typescript
 import winston from 'winston';
-import { sensitiveFormat } from '@platform-sec/sensitive-string-core';
+import { sensitiveFormat } from '@platform-sec/sensitive-string-core/winston';
 
 const logger = winston.createLogger({
   format: winston.format.combine(sensitiveFormat(), winston.format.json()),
@@ -3274,7 +3286,7 @@ const logger = winston.createLogger({
 
 ```typescript
 import pino from 'pino';
-import { createSensitiveSerializer } from '@platform-sec/sensitive-string-core';
+import { createSensitiveSerializer } from '@platform-sec/sensitive-string-core/redact';
 
 const logger = pino({
   serializers: {

@@ -1,9 +1,9 @@
 import {
   SensitiveString,
-  containsRedactionMarker,
   isSensitiveStringValue,
   ownOptions,
 } from '@platform-sec/sensitive-string-core';
+import { containsRedactionMarker } from '@platform-sec/sensitive-string-core/redaction-marker';
 import type { RevealContext, SensitivityClass } from '@platform-sec/sensitive-string-core';
 
 import { SecretWriteRefusedError } from './errors.js';

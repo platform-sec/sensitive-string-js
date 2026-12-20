@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Core's root loads what `SensitiveString` loads and three modules more (the root, the brand check
+  and lite's `/derive` entry), 63 modules where it loaded 86. The
+  structure walks (`safeLog`, `safeStringify` and the rest), the bulk wrapping, the template tags,
+  the worker handoff, classification, the redaction-marker checks, the reference format,
+  deterministic redaction, the winston format and `patterns` moved to subpaths of core named as
+  lite's are (`/redact`, `/wrap`, `/template`, `/worker`, `/classification`, `/redaction-marker`,
+  `/reference`, `/deterministic`, `/winston`, `/patterns`), each loaded only when imported. Every
+  name behaves as before; only its import path changed.
 - `zSensitiveDeserialize()` passes every key of a payload through to `deserialize()` instead of
   stripping the ones it does not list, so a field no guard kind owns is reported as an issue rather
   than dropped before core could refuse it. A payload carrying a constraint the receiving side does
@@ -92,9 +100,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises itself, and nothing ambient: no policy registry, no reveal context, no process-global switch. Each feature is a subpath
   loaded only when imported: the six guards and their kinds, the operations as functions of a value,
   sealing, development mode, memory hygiene, the redaction observers, the builders made for a class,
-  the registry, the walkers and the adapters. Core's root exports every name it exported in 0.6.1,
-  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`,
-  `DuplicateCopyError` and `ForeignCopyError`, and the type `CopyBrand`.
+  the registry, the walkers and the adapters. Core's root exported every name it exported in 0.6.1
+  (until the walks and builders moved to subpaths of core, above),
+  plus `GuardRefusal`, `UnserializableGuardError`, `UnknownWireFieldError`, `SensitiveTemplate`
+  (now on `/template`), `DuplicateCopyError` and `ForeignCopyError`, and the type `CopyBrand`.
   The names the entries below add for a class of one's own (`Sensitive`, `createSensitive()`,
   `bindSensitive()`, `defineGuard()`, the kinds, the guards, the observers, `sealedStorage`,
   `templateFor()`, `wrapFor()`, `workerFor()`) are imported from lite, not from core. The two
@@ -142,16 +151,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passes and no other, so neither an audit hook nor a policy sees a context `withRevealContext()`
   set unless the call passes it, or a `SensitiveString` member passes it on: `equals()` reads
   its other operand under the context it filled. `SensitiveString` fills a missing context from the ambient one in
-  every member, `clear()`, `renew()` and `revoke()` included, and so do the root functions that take
-  a context: `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
+  every member, `clear()`, `renew()` and `revoke()` included, and so do core's functions that take
+  a context (from `/worker` and `/wrap` now): `toWorkerPayload()`, `fromWorkerPayload()` (which forwards the ambient audit hook),
   `withWorkerPayload()` and `unwrapSensitiveByPath()`, whatever the class of the values they are
   handed. `renewGuard()` takes what it is given, on a `SensitiveString` too. A tag from
   `templateFor()` has only its configured form, `templateFor(cls)({ ctx })`, with `ctx` required,
   and refuses the direct form and options without `ctx` at runtime too;
   `workerFor()` returns `fromWorkerPayload` alone, with no ambient hook forwarded and no
   `withWorkerPayload`, since installing an ambient context reaches no value of such a class.
-  `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and the root's
-  functions made for it import the ambient store. `SensitiveString`'s behaviour is unchanged.
+  `Sensitive.clear()` takes its context as a required argument. Only `SensitiveString` and core's
+  functions made for it that take a context import the ambient store. `SensitiveString`'s behaviour is unchanged.
 
 - Moved revocation, the expiry, `maxReveals`, the rate limit, `restrictions`, `destinations` and
   `releasedBy` out of the gate into guards of the reserved `revocation`, `ttl`, `budget`,

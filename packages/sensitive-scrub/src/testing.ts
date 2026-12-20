@@ -17,16 +17,22 @@ import { join } from 'node:path';
  * outgoing envelope.
  */
 
-/** The core names one package's shipped source imports, and where from. */
+/** The core or lite names one package's shipped source imports, and where from. */
 export interface CoreImport {
   /** The file, relative to the directory that was scanned. */
   readonly file: string;
-  /** One imported binding, `type` prefixes stripped. */
+  /**
+   * One imported binding, `type` prefixes stripped, or `*` for a form that
+   * reaches the whole module: a default or namespace binding, `export *`, a
+   * side-effect import, `require()` or `import()`.
+   */
   readonly name: string;
 }
 
 /**
- * Every name a package's shipped source imports from core.
+ * Every name a package's shipped source imports from core or lite. Lite counts
+ * as core: its subpaths carry the same names, and it resolves from every
+ * package in this workspace whether or not the package declares it.
  *
  * A scrubbing package that calls `reveal()` has inverted its own purpose. The
  * import list is where that becomes visible without trying to tell
@@ -36,7 +42,9 @@ export interface CoreImport {
  *
  * Only shipped source is scanned. A test that imports `redactInStructure` to
  * pin how it differs from `redactCopy` is doing its job, and nothing it
- * imports reaches a published artifact.
+ * imports reaches a published artifact. Shipped source is chosen by name: a
+ * `.ts` file outside `__tests__` that is not a `.test.ts` or `.test-d.ts`. A
+ * file in `__tests__` that shipped source imports ships too, and is not read.
  *
  * @param dir - A package's `src` directory
  */
@@ -47,13 +55,21 @@ export function findCoreImports(dir: string): CoreImport[] {
     const text = readFileSync(join(dir, file), 'utf8');
 
     for (const match of text.matchAll(CORE_IMPORT)) {
-      const clause = match[1];
+      const [, defaultBinding, clause] = match;
+
+      // A default binding, a namespace import, an `export *`, a side-effect
+      // import, a `require()` and an `import()` each reach the whole module, so
+      // each is reported as `*`, which no allowlist holds: it needs a decision
+      // of its own rather than passing for having no named binding.
+      if (defaultBinding !== undefined || clause === undefined) {
+        found.push({ file, name: '*' });
+      }
 
       if (clause === undefined) {
         continue;
       }
 
-      for (const binding of clause.split(',')) {
+      for (const binding of clause.replace(COMMENT, '').split(',')) {
         const name = binding
           .replace(/^\s*type\s+/, '')
           .split(/\s+as\s+/)[0]
@@ -69,9 +85,34 @@ export function findCoreImports(dir: string): CoreImport[] {
   return found;
 }
 
-/** A named import from core, in either the value or the type position. */
+/**
+ * An import, re-export or `require()` of core's or lite's root or one of their
+ * subpaths, in either the value or the type position: a default binding
+ * (group 1), a named clause (group 2, comments allowed inside it), a namespace
+ * import, `export *`, a side-effect import, `import x = require()`,
+ * `require()`, `import()` and a call of a call's result
+ * (`createRequire(f)(...)`), with any quote and with or without spaces between
+ * the tokens. A subpath counts: `safeLog` and the walks moved off core's root,
+ * and an import the pattern did not see would pass the invariant unread.
+ *
+ * It reads text, not syntax, because this module ships without a parser. Not
+ * seen: a comment outside the braces (between `import` and `{`, between `}`
+ * and `from`, or between a call's parenthesis and the specifier); a specifier
+ * spelled with an escape (`\u002f` for its slash), which the compiler decodes;
+ * a specifier built at runtime; and a `require` reached as a property
+ * (`require.call`) or held in a variable and called later. An import inside a
+ * string or a comment is reported, which fails closed. Each whitespace run
+ * sits between two tokens, so a long run costs linear time; an unclosed `{`
+ * repeated is quadratic, as with any pattern of this shape. A block comment in
+ * a clause is matched in the one way it can end, at its first `*` + `/`: a
+ * lazy body could also run on through the next comment, which split a run of
+ * them two ways each and cost exponential time.
+ */
 const CORE_IMPORT =
-  /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'@platform-sec\/sensitive-string-core'/g;
+  /(?:(?:import|export)(?:\s+type)?(?:\s+([\w$]+))?\s*(?:,\s*)?(?:(?:\{((?:[^}/]|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\n]*\n)*)\}|\*(?:\s*as\s+[\w$]+)?)\s*)?from\s*|\bimport\s*(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|(?:\b(?:import|require)|\))\s*\(\s*)(['"`])@platform-sec\/sensitive-string-(?:core|lite)(?:\/[a-z-]+)?\3/g;
+
+/** A block or line comment, removed from a clause before its names are read. */
+const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 
 function sourceFiles(dir: string, prefix = ''): string[] {
   const files: string[] = [];

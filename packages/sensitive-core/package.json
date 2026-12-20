@@ -9,15 +9,85 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./classification": {
+      "types": "./dist/entry/classification.d.ts",
+      "default": "./dist/entry/classification.js"
+    },
+    "./deterministic": {
+      "types": "./dist/entry/deterministic.d.ts",
+      "default": "./dist/entry/deterministic.js"
+    },
+    "./patterns": {
+      "types": "./dist/entry/patterns.d.ts",
+      "default": "./dist/entry/patterns.js"
+    },
+    "./redact": {
+      "types": "./dist/entry/redact.d.ts",
+      "default": "./dist/entry/redact.js"
+    },
+    "./redaction-marker": {
+      "types": "./dist/entry/redaction-marker.d.ts",
+      "default": "./dist/entry/redaction-marker.js"
+    },
+    "./reference": {
+      "types": "./dist/entry/reference.d.ts",
+      "default": "./dist/entry/reference.js"
+    },
+    "./template": {
+      "types": "./dist/entry/template.d.ts",
+      "default": "./dist/entry/template.js"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
+    },
+    "./winston": {
+      "types": "./dist/entry/winston.d.ts",
+      "default": "./dist/entry/winston.js"
+    },
+    "./worker": {
+      "types": "./dist/entry/worker.d.ts",
+      "default": "./dist/entry/worker.js"
+    },
+    "./wrap": {
+      "types": "./dist/entry/wrap.d.ts",
+      "default": "./dist/entry/wrap.js"
     }
   },
   "typesVersions": {
     "*": {
+      "classification": [
+        "./dist/entry/classification.d.ts"
+      ],
+      "deterministic": [
+        "./dist/entry/deterministic.d.ts"
+      ],
+      "patterns": [
+        "./dist/entry/patterns.d.ts"
+      ],
+      "redact": [
+        "./dist/entry/redact.d.ts"
+      ],
+      "redaction-marker": [
+        "./dist/entry/redaction-marker.d.ts"
+      ],
+      "reference": [
+        "./dist/entry/reference.d.ts"
+      ],
+      "template": [
+        "./dist/entry/template.d.ts"
+      ],
       "testing": [
         "./dist/testing.d.ts"
+      ],
+      "winston": [
+        "./dist/entry/winston.d.ts"
+      ],
+      "worker": [
+        "./dist/entry/worker.d.ts"
+      ],
+      "wrap": [
+        "./dist/entry/wrap.d.ts"
       ]
     }
   },

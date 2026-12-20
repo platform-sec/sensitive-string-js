@@ -1,8 +1,10 @@
 import { Writable } from 'node:stream';
 import winston from 'winston';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { redactInStructure, SensitiveString, sensitiveFormat } from './index.js';
-import type { WinstonFormat, WinstonInfo } from './index.js';
+import { SensitiveString } from './index.js';
+import { redactInStructure } from './entry/redact.js';
+import { sensitiveFormat } from './entry/winston.js';
+import type { WinstonFormat, WinstonInfo } from './entry/winston.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 

@@ -1,4 +1,5 @@
-import { SensitiveString, type SensitiveFieldConfig } from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { type SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { sensitiveHeaders } from '../headers.js';

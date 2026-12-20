@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compileClassification } from '@platform-sec/sensitive-string-core';
+import { compileClassification } from '@platform-sec/sensitive-string-core/classification';
 
 import { K8S_SECRET_TYPES, isKnownSecretType, k8sSecretTypeSpec } from './types.js';
 

@@ -9,12 +9,14 @@ import {
   defaultCombineClasses,
   withRevealContext,
   getCurrentRevealContext,
+} from './index.js';
+import {
   redactInStructure,
   safeLog,
   safeStringify,
   containsSensitive,
   sensitiveClassesIn,
-} from './index.js';
+} from './entry/redact.js';
 import { resetPolicies } from './testing.js';
 
 // Canary value for leak detection - if this appears in output, redaction failed

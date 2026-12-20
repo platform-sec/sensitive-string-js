@@ -20,7 +20,7 @@ import {
   checkSensitiveFieldsWrapped,
   validateSensitiveFieldConfig,
 } from '../../../sensitive-lite/src/wrap.js';
-import { unwrapSensitiveByPath, wrapSensitiveByPath } from '../facade-functions.js';
+import { unwrapSensitiveByPath, wrapSensitiveByPath } from '../facade-wrap.js';
 import {
   classifyField,
   compileClassification,

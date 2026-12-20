@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  registerPolicy,
-  SensitiveString,
-  sensitiveTemplate,
-  st,
-  withRevealContext,
-} from './index.js';
+import { registerPolicy, SensitiveString, withRevealContext } from './index.js';
+import { sensitiveTemplate, st } from './entry/template.js';
 import type { ISensitiveString } from './index.js';
 import { resetPolicies } from './testing.js';
 

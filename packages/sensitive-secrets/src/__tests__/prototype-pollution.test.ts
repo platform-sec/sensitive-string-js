@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { RenewalNotAllowedError, SensitiveString } from '@platform-sec/sensitive-string-core';
-import type { SensitiveValueReference } from '@platform-sec/sensitive-string-core';
+import type { SensitiveValueReference } from '@platform-sec/sensitive-string-core/reference';
 import { describe, expect, it } from 'vitest';
 
 import { SecretCache } from '../cache.js';

@@ -10,33 +10,37 @@
 import * as util from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  ConsumedWorkerPayloadError,
   DestinationRestrictedError,
   ExpiredSensitiveValueError,
-  MalformedWorkerPayloadError,
-  MissingWorkerValueError,
   RenewalNotAllowedError,
   RevealLimitExceededError,
   RevokedSensitiveValueError,
   SensitiveString,
+  getCurrentRevealContext,
+  registerPolicy,
+  setMemoryHygiene,
+  trackedInstanceCount,
+  withRevealContext,
+} from '../index.js';
+import {
+  containsSensitive,
+  redactCopy,
+  redactInStructure,
+  safeStringify,
+} from '../entry/redact.js';
+import { sensitiveFormat } from '../entry/winston.js';
+import {
+  ConsumedWorkerPayloadError,
+  MalformedWorkerPayloadError,
+  MissingWorkerValueError,
   UnauditedWorkerError,
   UnportableDataError,
   UnregisteredClassError,
   UnshareableConstraintError,
-  containsSensitive,
   fromWorkerPayload,
-  getCurrentRevealContext,
-  redactCopy,
-  redactInStructure,
-  registerPolicy,
-  safeStringify,
-  sensitiveFormat,
-  setMemoryHygiene,
   toWorkerPayload,
-  trackedInstanceCount,
-  withRevealContext,
   withWorkerPayload,
-} from '../index.js';
+} from '../entry/worker.js';
 import { createSensitive, type Sensitive } from '@platform-sec/sensitive-string-lite';
 import { memoryHygieneObserver } from '@platform-sec/sensitive-string-lite/hygiene';
 import { isSealed, sealedStorage } from '@platform-sec/sensitive-string-lite/sealing';
@@ -47,8 +51,8 @@ import type {
   RevealDetails,
   SensitivityClass,
   WorkerHandoffAuditDetails,
-  WorkerPayload,
 } from '../index.js';
+import type { WorkerPayload } from '../entry/worker.js';
 import { resetMemoryHygiene, resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';

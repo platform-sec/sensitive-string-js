@@ -21,15 +21,14 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   RevokedSensitiveValueError,
   SensitiveString,
-  UnauditedWorkerError,
-  fromWorkerPayload,
   pruneRevocations,
   registerPolicy,
   revokeByLabel,
-  toWorkerPayload,
   withRevealContext,
 } from '../index.js';
-import type { RevealDetails, SensitivityClass, WorkerPayload } from '../index.js';
+import { UnauditedWorkerError, fromWorkerPayload, toWorkerPayload } from '../entry/worker.js';
+import type { RevealDetails, SensitivityClass } from '../index.js';
+import type { WorkerPayload } from '../entry/worker.js';
 import { resetPolicies } from '../testing.js';
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';

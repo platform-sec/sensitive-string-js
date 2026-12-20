@@ -7,14 +7,51 @@
  * only worth anything if they hold for every error, including the next one
  * somebody adds.
  *
- * So this suite drives off the module's own export list rather than a list
+ * So this suite drives off the package's own export lists rather than a list
  * written here: an error added without the base, without a code, or with a
  * code that collides with an existing one fails, and so does one added
  * without a row in the sample table below.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import * as core from '../index.js';
+import * as root from '../index.js';
 import { SensitiveStringError } from '../index.js';
+import * as testing from '../testing.js';
+import * as classification from '../entry/classification.js';
+import * as deterministic from '../entry/deterministic.js';
+import * as patterns from '../entry/patterns.js';
+import * as redact from '../entry/redact.js';
+import * as redactionMarker from '../entry/redaction-marker.js';
+import * as reference from '../entry/reference.js';
+import * as template from '../entry/template.js';
+import * as winston from '../entry/winston.js';
+import * as worker from '../entry/worker.js';
+import * as wrap from '../entry/wrap.js';
+
+/** Every subpath of the package, by the key its `exports` map gives it. */
+const SUBPATHS: Readonly<Record<string, Record<string, unknown>>> = {
+  './classification': classification,
+  './deterministic': deterministic,
+  './patterns': patterns,
+  './redact': redact,
+  './redaction-marker': redactionMarker,
+  './reference': reference,
+  './template': template,
+  './testing': testing,
+  './winston': winston,
+  './worker': worker,
+  './wrap': wrap,
+};
+
+/**
+ * The root and every subpath of the package, as one export list: an error
+ * that ships from a subpath is part of the taxonomy too.
+ */
+const core = Object.assign({}, root, ...Object.values(SUBPATHS)) as typeof root &
+  typeof classification &
+  typeof deterministic &
+  typeof worker;
 
 const CANARY = 'LEAKED_SECRET_abc123xyz';
 
@@ -173,6 +210,19 @@ const SAMPLES: readonly (readonly [string, SensitiveStringError, string])[] = [
 ];
 
 describe('the error taxonomy', () => {
+  it('reads every subpath the package exports', () => {
+    // An error on a subpath this file does not import would go unsampled.
+    const manifest = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    };
+
+    expect(Object.keys(SUBPATHS).sort()).toEqual(
+      Object.keys(manifest.exports)
+        .filter((key) => key !== '.')
+        .sort()
+    );
+  });
+
   it('samples every concrete error the package exports', () => {
     // The check that makes this file self-maintaining. A new error class
     // exported without a row here fails, rather than shipping with none of
@@ -203,7 +253,7 @@ describe('the error taxonomy', () => {
     const slots = Object.fromEntries(
       SAMPLES.filter(([name]) => GUARD_REFUSALS.has(name)).map(([name, error]) => {
         expect(error).toBeInstanceOf(core.GuardRefusal);
-        return [name, (error as core.GuardRefusal).slot];
+        return [name, (error as root.GuardRefusal).slot];
       })
     );
 

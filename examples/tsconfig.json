@@ -4,6 +4,8 @@
     "noEmit": true,
     "paths": {
       "@platform-sec/sensitive-string-core": ["../packages/sensitive-core/src/index.ts"],
+      "@platform-sec/sensitive-string-core/testing": ["../packages/sensitive-core/src/testing.ts"],
+      "@platform-sec/sensitive-string-core/*": ["../packages/sensitive-core/src/entry/*.ts"],
       "@platform-sec/sensitive-string-lite": ["../packages/sensitive-lite/src/index.ts"],
       "@platform-sec/sensitive-string-lite/*": ["../packages/sensitive-lite/src/entry/*.ts"],
       "@platform-sec/sensitive-string-zod": ["../packages/sensitive-zod/src/index.ts"],

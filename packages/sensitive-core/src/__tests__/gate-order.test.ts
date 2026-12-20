@@ -30,9 +30,9 @@ import {
   pruneRevocations,
   registerPolicy,
   revokeByLabel,
-  safeStringify,
   setEnvironmentInfo,
 } from '../index.js';
+import { safeStringify } from '../entry/redact.js';
 import type { RevealAccess, RevealContext, SensitiveStringOptions } from '../index.js';
 // Internal: the one way to hold an unreleased state and a spent budget in one
 // value. Every public derivation reads its sources through the gate, so a source

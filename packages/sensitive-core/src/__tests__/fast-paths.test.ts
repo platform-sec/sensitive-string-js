@@ -10,21 +10,22 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkClassifiedFieldsWrapped,
-  compileClassification,
-  containsSensitive,
   ExpiredSensitiveValueError,
-  redactCopy,
-  redactInStructure,
   RevealLimitExceededError,
-  safeStringify,
-  sensitiveClassesIn,
   SensitiveString,
-  wrapSensitiveByClassification,
   type RevealContext,
   type SensitivityClass,
   type SensitivityPolicy,
 } from '../index.js';
+import { compileClassification } from '../entry/classification.js';
+import {
+  containsSensitive,
+  redactCopy,
+  redactInStructure,
+  safeStringify,
+  sensitiveClassesIn,
+} from '../entry/redact.js';
+import { checkClassifiedFieldsWrapped, wrapSensitiveByClassification } from '../entry/wrap.js';
 import {
   createSensitive,
   defineGuard,

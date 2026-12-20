@@ -17,13 +17,15 @@ import * as util from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SensitiveString,
-  containsSensitive,
   registerPolicy,
-  safeStringify,
-  sensitiveClassesIn,
   withRevealContext,
   type RevealContext,
 } from '@platform-sec/sensitive-string-core';
+import {
+  containsSensitive,
+  safeStringify,
+  sensitiveClassesIn,
+} from '@platform-sec/sensitive-string-core/redact';
 import { Sensitive, WithRevealContext } from '../index.js';
 import { resetPolicies } from '@platform-sec/sensitive-string-core/testing';
 

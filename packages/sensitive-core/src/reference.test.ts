@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { SensitiveString } from './index.js';
 import {
-  REFERENCE_VERSION,
-  SensitiveString,
-  carriesReferenceMarker,
   containsSensitive,
-  isSensitiveValueReference,
   redactCopy,
   redactInStructure,
-  referenceFormatVersion,
   safeStringify,
   sensitiveClassesIn,
-  sensitiveFormat,
-} from './index.js';
-import type { SensitiveValueReference } from './index.js';
+} from './entry/redact.js';
+import {
+  REFERENCE_VERSION,
+  carriesReferenceMarker,
+  isSensitiveValueReference,
+  referenceFormatVersion,
+} from './entry/reference.js';
+import { sensitiveFormat } from './entry/winston.js';
+import type { SensitiveValueReference } from './entry/reference.js';
 
 const CANARY = 'LEAKED_SECRET_ref_9f31';
 

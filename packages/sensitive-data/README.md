@@ -146,7 +146,7 @@ knows its connection's host can pass it in `tags`, which win.
 There is no refusal when no context is ambient. A row write happens on every request, and a package
 that turns a missing context into a failed signup gets removed. What does not depend on this at all
 is the redaction-marker refusal, which is what actually prevents corruption, and which lives in
-`@platform-sec/sensitive-string-core`.
+`@platform-sec/sensitive-string-core/redaction-marker`.
 
 `WriteOperation` has six members and no consumer reaches all six. An entity mapper reaches every
 one; a query builder reaches `insert`, `update` and `predicate` and has no state with which to

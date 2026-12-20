@@ -1,8 +1,5 @@
-import {
-  SensitiveString,
-  redactInStructure,
-  safeStringify,
-} from '@platform-sec/sensitive-string-core';
+import { SensitiveString } from '@platform-sec/sensitive-string-core';
+import { redactInStructure, safeStringify } from '@platform-sec/sensitive-string-core/redact';
 import { toChildEnv } from '@platform-sec/sensitive-string-env';
 import {
   assertNoCanary,

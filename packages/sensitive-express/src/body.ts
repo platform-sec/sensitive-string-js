@@ -1,8 +1,5 @@
-import {
-  ownOptions,
-  refuseUnreadKeys,
-  wrapSensitiveByPath,
-} from '@platform-sec/sensitive-string-core';
+import { ownOptions, refuseUnreadKeys } from '@platform-sec/sensitive-string-core';
+import { wrapSensitiveByPath } from '@platform-sec/sensitive-string-core/wrap';
 import type { RequestHandler } from 'express';
 import { compilePathFields } from './fields.js';
 import type { SensitiveBodyOptions } from './types.js';

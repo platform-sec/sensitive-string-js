@@ -22,15 +22,15 @@
 import { inspect } from 'node:util';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SensitiveString } from '../index.js';
 import {
-  SensitiveString,
   containsSensitive,
   redactCopy,
   redactInStructure,
   safeLog,
   safeStringify,
   sensitiveClassesIn,
-} from '../index.js';
+} from '../entry/redact.js';
 import {
   changedPrototypes,
   snapshotPrototypes,

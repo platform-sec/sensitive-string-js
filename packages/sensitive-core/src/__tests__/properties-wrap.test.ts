@@ -18,18 +18,20 @@
 
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SensitiveString } from '../index.js';
 import {
-  SensitiveString,
+  compileClassification,
+  type ClassificationSpec,
+  type FieldClass,
+} from '../entry/classification.js';
+import {
   checkClassifiedFieldsWrapped,
   checkSensitiveFieldsWrapped,
-  compileClassification,
   unwrapSensitiveByPath,
   wrapSensitiveByClassification,
   wrapSensitiveByPath,
-  type ClassificationSpec,
-  type FieldClass,
   type SensitiveFieldConfig,
-} from '../index.js';
+} from '../entry/wrap.js';
 import {
   changedPrototypes,
   snapshotPrototypes,

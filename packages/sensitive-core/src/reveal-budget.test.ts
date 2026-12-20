@@ -6,11 +6,11 @@ import {
   RevealLimitExceededError,
   RevealRateLimitError,
   SensitiveString,
-  st,
   withDevMode,
   withRevealContext,
   UnknownWireFieldError,
 } from './index.js';
+import { st } from './entry/template.js';
 import {
   chargeReveal,
   checkRevealBudget,

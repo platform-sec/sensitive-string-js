@@ -18,15 +18,14 @@ import {
   RevealLimitExceededError,
   revokeByLabel,
   RevokedSensitiveValueError,
-  safeStringify,
   SensitiveString,
   setEnvironmentInfo,
-  st,
-  toWorkerPayload,
   UnserializableRestrictionError,
-  UnshareableConstraintError,
   withRevealContext,
 } from '../index.js';
+import { safeStringify } from '../entry/redact.js';
+import { st } from '../entry/template.js';
+import { toWorkerPayload, UnshareableConstraintError } from '../entry/worker.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
 import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 

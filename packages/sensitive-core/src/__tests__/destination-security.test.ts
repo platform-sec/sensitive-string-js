@@ -16,17 +16,16 @@ import {
   DestinationRestrictedError,
   EnvironmentRestrictedError,
   ExpiredSensitiveValueError,
-  fromWorkerPayload,
   revokeByLabel,
   RevealLimitExceededError,
   RevokedSensitiveValueError,
-  safeStringify,
   SensitiveString,
   setEnvironmentInfo,
-  st,
-  toWorkerPayload,
   withRevealContext,
 } from '../index.js';
+import { safeStringify } from '../entry/redact.js';
+import { st } from '../entry/template.js';
+import { fromWorkerPayload, toWorkerPayload } from '../entry/worker.js';
 import type { RevealContext, RevealDetails, SensitivityClass } from '../index.js';
 import { resetEnvironmentInfo, resetPolicies } from '../testing.js';
 

@@ -1,7 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { SensitiveString, ownOptions } from '@platform-sec/sensitive-string-core';
-import type { ClassificationSpec } from '@platform-sec/sensitive-string-core';
+import type { ClassificationSpec } from '@platform-sec/sensitive-string-core/classification';
 import {
   BaseSecretSource,
   SecretPayloadError,

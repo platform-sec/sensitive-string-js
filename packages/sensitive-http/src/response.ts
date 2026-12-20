@@ -1,5 +1,5 @@
-import { wrapSensitiveByPath } from '@platform-sec/sensitive-string-core';
-import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core';
+import { wrapSensitiveByPath } from '@platform-sec/sensitive-string-core/wrap';
+import type { SensitiveFieldConfig } from '@platform-sec/sensitive-string-core/wrap';
 
 import { ResponseDecodeError } from './errors.js';
 import type { DecodeSite } from './errors.js';
