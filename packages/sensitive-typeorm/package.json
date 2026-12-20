@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-typeorm",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "TypeORM integration for SensitiveString - classified columns read back wrapped, writes unwrap through an audited reveal, and the query builder's parameter bypass is refused",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -48,9 +48,9 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-data": "^0.2.1",
-    "@platform-sec/sensitive-string-scrub": "^0.2.1",
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-data": "^0.3.0",
+    "@platform-sec/sensitive-string-scrub": "^0.3.0",
     "typeorm": ">=0.3.20 <2"
   },
   "peerDependenciesMeta": {

@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-gcp-secrets",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "GCP Secret Manager secret source - CRC32C verification, resolved version numbers, every value wrapped as a SensitiveString",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -37,8 +37,8 @@
   },
   "peerDependencies": {
     "@google-cloud/secret-manager": "^5.0.0 || ^6.0.0 || ^7.0.0",
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-secrets": "^0.3.0"
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-secrets": "^0.4.0"
   },
   "devDependencies": {
     "@google-cloud/secret-manager": "^7.2.0",

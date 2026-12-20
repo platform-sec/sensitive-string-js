@@ -1,5 +1,12 @@
 # @platform-sec/sensitive-string-testing
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [5008279]
+  - @platform-sec/sensitive-string-core@0.8.0
+
 ## 0.3.0
 
 ### Minor Changes

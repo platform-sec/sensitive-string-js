@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-core",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Core library for handling sensitive string data with automatic redaction",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -117,7 +117,7 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-lite": "^0.7.0"
+    "@platform-sec/sensitive-string-lite": "^0.8.0"
   },
   "devDependencies": {
     "@opentelemetry/api": "~1.9.1",

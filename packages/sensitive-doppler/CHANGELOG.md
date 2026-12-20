@@ -1,5 +1,14 @@
 # @platform-sec/sensitive-string-doppler
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [5008279]
+- Updated dependencies [2483778]
+  - @platform-sec/sensitive-string-core@0.8.0
+  - @platform-sec/sensitive-string-secrets@0.4.0
+
 ## 0.2.0
 
 ### Minor Changes

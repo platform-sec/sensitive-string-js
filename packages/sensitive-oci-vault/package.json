@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-oci-vault",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "OCI Vault secret source - the secret retrieval data plane, base64 bundle validation, every value wrapped as a SensitiveString",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -36,8 +36,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-secrets": "^0.3.0",
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-secrets": "^0.4.0",
     "oci-secrets": "^2.0.0"
   },
   "devDependencies": {

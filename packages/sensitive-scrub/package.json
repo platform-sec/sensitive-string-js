@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-scrub",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Shared payload scrubbing for error tracking and APM integrations - structural redaction, key denylist, and a never-throw contract",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -48,7 +48,7 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0"
+    "@platform-sec/sensitive-string-core": "^0.8.0"
   },
   "devDependencies": {
     "@platform-sec/sensitive-string-core": "workspace:*",

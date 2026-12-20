@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-fastify",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Fastify integration for SensitiveString - schema keyword wrapping, body field maps, header extraction, reveal context, and response redaction",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,7 +39,7 @@
     "fastify-plugin": "^5.1.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
+    "@platform-sec/sensitive-string-core": "^0.8.0",
     "fastify": "^5.0.0"
   },
   "devDependencies": {

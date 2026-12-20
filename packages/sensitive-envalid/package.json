@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-envalid",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "envalid integration for SensitiveString - sensitive validators, the construction-time refusals, and a cleanEnv whose report never prints a value",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -36,8 +36,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-env": "^0.2.0",
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-env": "^0.3.0",
     "envalid": "^8.0.0"
   },
   "devDependencies": {

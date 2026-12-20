@@ -1,5 +1,24 @@
 # @platform-sec/sensitive-string-scrub
 
+## 0.3.0
+
+### Minor Changes
+
+- 2483778: Imports the names core's root no longer exports from the core subpaths that hold them, each package
+  from the ones it uses (`/redact`, `/wrap`, `/classification`, `/template`, `/redaction-marker` or
+  `/reference`). Needs core 0.8.0.
+
+### Patch Changes
+
+- add9d92: `findCoreImports()` sees an import from a core subpath, and also a default import, a namespace
+  import, `export *`, a side-effect import, `require()`, `import x = require()`, a dynamic `import()`
+  and `createRequire(f)(...)`, each of which it reports as the name `*` so that no allowlist passes
+  one. An `export { name } from` core is reported by name. It reads a statement written without
+  spaces, and a clause with a comment inside its braces. It reports an import from lite as one from
+  core, since lite's subpaths carry the same names.
+- Updated dependencies [5008279]
+  - @platform-sec/sensitive-string-core@0.8.0
+
 ## 0.2.1
 
 ### Patch Changes

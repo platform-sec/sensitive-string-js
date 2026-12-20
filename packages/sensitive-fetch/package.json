@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-fetch",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "fetch integration for SensitiveString - one reveal point at the wire for Node's global fetch and undici.fetch, the marker guard, the redirect host policy, and the response decoder",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -37,8 +37,8 @@
     "node": ">=22.12.0"
   },
   "peerDependencies": {
-    "@platform-sec/sensitive-string-core": "^0.7.0",
-    "@platform-sec/sensitive-string-http": "^0.2.1"
+    "@platform-sec/sensitive-string-core": "^0.8.0",
+    "@platform-sec/sensitive-string-http": "^0.3.0"
   },
   "devDependencies": {
     "@platform-sec/sensitive-string-core": "workspace:*",

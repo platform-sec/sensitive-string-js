@@ -1,6 +1,6 @@
 {
   "name": "@platform-sec/sensitive-string-nestjs",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "NestJS integration for SensitiveString - decorator-driven wrapping, reveal context, and response redaction",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -39,7 +39,7 @@
   "peerDependencies": {
     "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0",
     "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0",
-    "@platform-sec/sensitive-string-core": "^0.7.0",
+    "@platform-sec/sensitive-string-core": "^0.8.0",
     "reflect-metadata": "^0.1.13 || ^0.2.0",
     "rxjs": "^7.0.0"
   },
