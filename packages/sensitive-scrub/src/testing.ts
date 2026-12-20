@@ -103,10 +103,13 @@ export function findCoreImports(dir: string): CoreImport[] {
  * (`require.call`) or held in a variable and called later. An import inside a
  * string or a comment is reported, which fails closed. Each whitespace run
  * sits between two tokens, so a long run costs linear time; an unclosed `{`
- * repeated is quadratic, as with any pattern of this shape.
+ * repeated is quadratic, as with any pattern of this shape. A block comment in
+ * a clause is matched in the one way it can end, at its first `*` + `/`: a
+ * lazy body could also run on through the next comment, which split a run of
+ * them two ways each and cost exponential time.
  */
 const CORE_IMPORT =
-  /(?:(?:import|export)(?:\s+type)?(?:\s+([\w$]+))?\s*(?:,\s*)?(?:(?:\{((?:[^}/]|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*)\}|\*(?:\s*as\s+[\w$]+)?)\s*)?from\s*|\bimport\s*(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|(?:\b(?:import|require)|\))\s*\(\s*)(['"`])@platform-sec\/sensitive-string-(?:core|lite)(?:\/[a-z-]+)?\3/g;
+  /(?:(?:import|export)(?:\s+type)?(?:\s+([\w$]+))?\s*(?:,\s*)?(?:(?:\{((?:[^}/]|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\n]*\n)*)\}|\*(?:\s*as\s+[\w$]+)?)\s*)?from\s*|\bimport\s*(?=['"])|\bimport\s+[\w$]+\s*=\s*require\s*\(\s*|(?:\b(?:import|require)|\))\s*\(\s*)(['"`])@platform-sec\/sensitive-string-(?:core|lite)(?:\/[a-z-]+)?\3/g;
 
 /** A block or line comment, removed from a clause before its names are read. */
 const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;

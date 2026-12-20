@@ -111,6 +111,41 @@ describe('core import surface', () => {
     }
   });
 
+  it('reads a run of block comments in a clause in linear time', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scrub-imports-'));
+
+    try {
+      // Each `*` + `/` + `/` + `*` could end one comment and open the next, or
+      // sit inside one comment that runs on. A pattern that allows both took
+      // 0.8 s at 26 of them and 53 s at 30, so the budget fails it plainly
+      // while the linear pattern takes well under a millisecond. The file
+      // holds nothing else, so the pattern has to fail on it, which is the
+      // case that backtracks: a later import gave the lazy body a match.
+      writeFileSync(
+        join(dir, 'comments.ts'),
+        `import{/*${'*//*'.repeat(30)}*/}x '@platform-sec/sensitive-string-core';\n`
+      );
+
+      const started = performance.now();
+      const names = findCoreImports(dir).map((entry) => entry.name);
+      const elapsed = performance.now() - started;
+
+      expect(names).toEqual([]);
+      expect(elapsed).toBeLessThan(1000);
+
+      // Each comment still ends at its own first `*` + `/`, whatever it holds.
+      rmSync(join(dir, 'comments.ts'));
+      writeFileSync(
+        join(dir, 'clause.ts'),
+        "import { /* a */ safeLog, /***/ redactCopy /* *\\/ */ } from '@platform-sec/sensitive-string-core';\n"
+      );
+
+      expect(findCoreImports(dir).map((entry) => entry.name)).toEqual(['safeLog', 'redactCopy']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('skips tests, which may import what shipped source may not', () => {
     const imports = findCoreImports(`${packagesDir}/sensitive-sentry/src`);
 
